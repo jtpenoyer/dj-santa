@@ -1,0 +1,13 @@
+{
+  "SongsBetweenClips": 3,
+  "BrowserAppIdMatch": "chrome|msedge|firefox|microsoftedge",
+  "CacheDir": "",
+  "Volume": 0.85,
+  "DryRun": true,
+  "SyncIntervalSeconds": 60,
+  "ManifestUrl": "https://raw.githubusercontent.com/jtpenoyer/dj-santa/main/manifest.json",
+  "LeaderboardMaxAgeMinutes": 10,
+  "AllowExampleLeaderboard": true,
+  "PlayIntroOnFirstTrackChange": true,
+  "PollIntervalMilliseconds": 400
+}

@@ -1,0 +1,75 @@
+{
+  "updated": "2026-12-01T01:37:57Z",
+  "clips": [
+    {
+      "id": "welcome-001",
+      "type": "intro",
+      "file": "clips/welcome.mp3",
+      "text": "Ho ho ho! DJ Santa coming at you live from the sleigh. Welcome to Christmas Lights Bingo! Eyes peeled, pencils ready, and if you see an inflatable snowman, wave — that's my intern. Let's roll!",
+      "created": "2026-12-01T01:37:44Z",
+      "duration": 17.189,
+      "example": false,
+      "voice": "en-US-GuyNeural"
+    },
+    {
+      "id": "intro-classic-001",
+      "type": "intro",
+      "file": "clips/intro-classic.mp3",
+      "text": "Up next: a holiday classic so catchy even my reindeer are hoof-tapping on the roof. Don't blame me if you hum this at the next red light. Here it comes!",
+      "created": "2026-12-01T01:37:46Z",
+      "duration": 11.886,
+      "example": false,
+      "voice": "en-US-GuyNeural"
+    },
+    {
+      "id": "intro-cookies-001",
+      "type": "intro",
+      "file": "clips/intro-cookies.mp3",
+      "text": "Hold onto your Santa hats, folks. The next number is coming in hotter than a tray of fresh cookies left out... and I do appreciate the cookies. Let's spin it!",
+      "created": "2026-12-01T01:37:48Z",
+      "duration": 12.042,
+      "example": false,
+      "voice": "en-US-GuyNeural"
+    },
+    {
+      "id": "evergreen-rudolph-001",
+      "type": "evergreen",
+      "file": "clips/evergreen-rudolph.mp3",
+      "text": "Quick North Pole news: Rudolph's nose is not a decoration. It's a union-mandated safety light. Drive safe out there, keep those bingo cards handy, and we'll be right back with more cheer!",
+      "created": "2026-12-01T01:37:50Z",
+      "duration": 13.871,
+      "example": false,
+      "voice": "en-US-GuyNeural"
+    },
+    {
+      "id": "evergreen-snowmen-001",
+      "type": "evergreen",
+      "file": "clips/evergreen-snowmen.mp3",
+      "text": "Elf update: I asked the workshop for a traffic report. They said, Looks lit. That's not helpful, Gary. Keep your eyes peeled for inflatable snowmen, and stay sharp on those cards!",
+      "created": "2026-12-01T01:37:52Z",
+      "duration": 14.942,
+      "example": false,
+      "voice": "en-US-GuyNeural"
+    },
+    {
+      "id": "leaderboard-example-001",
+      "type": "leaderboard",
+      "file": "clips/leaderboard-example.mp3",
+      "text": "Last I checked, the Jingle Belters had five squares marked, and the Candy Cane Crew were right behind with four. Nobody is locked in, and the final results are pending North Pole review. Keep those pencils moving!",
+      "created": "2026-12-01T01:37:54Z",
+      "duration": 14.994,
+      "example": true,
+      "voice": "en-US-GuyNeural"
+    },
+    {
+      "id": "signoff-001",
+      "type": "signoff",
+      "file": "clips/signoff.mp3",
+      "text": "That's a wrap from DJ Santa! Great route, great lights, great company. Final standings are pending North Pole review, so no gloating yet. Get home safe, hug your people, and ho ho ho... I'm out!",
+      "created": "2026-12-01T01:37:57Z",
+      "duration": 17.136,
+      "example": false,
+      "voice": "en-US-GuyNeural"
+    }
+  ]
+}
