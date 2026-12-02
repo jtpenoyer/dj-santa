@@ -1,8 +1,21 @@
 {
-  "updated": "2026-12-01T05:20:47Z",
-  "event_key": "clb-2026-12-18",
+  "updated": "2026-12-02T01:52:15Z",
+  "event_key": "gh-test",
   "final": false,
-  "live": [],
+  "live": [
+    {
+      "slot": "03",
+      "event_key": "gh-test",
+      "file": "live/gh-test/03-20261202T015215Z.mp3",
+      "size": 287808,
+      "sha256": "a75e64a9f0d478d2958650c03fbcfe175fc5d0ac5e3761a0af50f607bb459856",
+      "created_at": "2026-12-02T01:52:15Z",
+      "final": false,
+      "example": true,
+      "duration": 11.964,
+      "text": "GitHub pull test (example leaderboard)"
+    }
+  ],
   "clips": [
     {
       "id": "welcome-001",
