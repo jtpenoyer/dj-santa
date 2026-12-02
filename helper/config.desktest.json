@@ -1,0 +1,17 @@
+{
+  "DryRun": true,
+  "EventKey": "desk-test",
+  "SongsBetweenSpots": 1,
+  "MinGapMinutes": 0,
+  "MaxGapMinutes": 4,
+  "MaxBoundaryWaitSeconds": 60,
+  "TrackStuckMinutes": 6,
+  "FirstSpotMaxWaitMinutes": 2,
+  "AllowExampleLeaderboard": true,
+  "LiveSource": "local",
+  "LocalLiveDir": "",
+  "SyncIntervalSeconds": 20,
+  "LiveMaxAgeMinutes": 120,
+  "ResumeState": false,
+  "StatusEverySeconds": 10
+}

@@ -9,3 +9,8 @@ helper/cache/
 config.local.json
 .DS_Store
 Thumbs.db
+.venv-clone*/
+voice-ref/
+clone-work/
+helper/logs/
+helper/desktest-live/

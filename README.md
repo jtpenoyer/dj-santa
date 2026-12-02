@@ -1,16 +1,16 @@
-# DJ Santa
+# DJ Elf King (repo: dj-santa)
 
-A Windows helper and a set of short DJ Santa clips for **Christmas Lights Bingo** (December 18, 2026).
+A Windows helper and a set of short **DJ Elf King** clips (Santa's swamped, so his elf is running the North Pole radio booth) for **Christmas Lights Bingo** (December 18, 2026).
 
-Jeff's PC plays an Apple Music playlist in a browser and already shares that computer's audio into a Discord voice channel. This helper does not log into Discord and does not stream Apple Music. It just pauses the browser at the right moment, plays a Santa clip through the default Windows sound output (so it rides along with everything else you are sharing), and starts the music again.
+Jeff's PC plays an Apple Music playlist in a browser and already shares that computer's audio into a Discord voice channel. This helper does not log into Discord and does not stream Apple Music. It just pauses the browser at the right moment, plays a DJ clip through the default Windows sound output (so it rides along with everything else you are sharing), and starts the music again.
 
 No installs are required on the Windows PC. Windows PowerShell 5.1 is enough.
 
-## 1. First test: make sure Discord can hear Santa
+## 1. First test: make sure Discord can hear the DJ
 
 This is the most important check. Do it before anything else.
 
-If you use Discord **Go Live on the browser window only**, Discord captures **that app's audio** and will not hear Santa. Clips played by this helper would be silent in the voice channel.
+If you use Discord **Go Live on the browser window only**, Discord captures **that app's audio** and will not hear the DJ. Clips played by this helper would be silent in the voice channel.
 
 **Share your entire screen with sound** (system audio), or otherwise confirm that non-browser sounds are included. Then:
 
@@ -18,9 +18,9 @@ If you use Discord **Go Live on the browser window only**, Discord captures **th
 2. Double-click `helper\Play-TestClip.bat`.
 3. Ask someone in the voice channel whether they heard the welcome clip.
 
-- If they heard Santa: you are on the right share mode. Continue with the helper.
+- If they heard the DJ: you are on the right share mode. Continue with the helper.
 - If they only heard Apple Music, or heard nothing: change the Discord share to the entire screen with sound and run the test clip again.
-- If you hear Santa locally but Discord does not, it is almost always the share mode, not the helper.
+- If you hear the DJ locally but Discord does not, it is almost always the share mode, not the helper.
 
 If Windows SmartScreen or a "this file came from another computer" warning appears, right-click the `.bat`, choose **Properties**, check **Unblock**, then run it again. You can also run this in PowerShell from the `helper` folder:
 
@@ -30,105 +30,125 @@ Unblock-File -Path .\*
 
 The helper also calls `Unblock-File` on its own files at startup.
 
-## 2. Desk rehearsal with the helper
+## 2. Autopilot (the night) and desk test
 
-1. Leave `helper\config.json` with `"DryRun": true` for the first pass. In dry-run the helper plays clips **without** pausing Apple Music, and it logs what it would do.
-2. Open Apple Music in **Chrome, Edge, or Firefox** and start the playlist.
-3. Double-click `helper\Start-DJSanta.bat`. A console window opens.
-4. Confirm the status line shows the current track title. If it says "no browser session", make sure the music is actually playing in a browser (not only a minimized background tab) and that `BrowserAppIdMatch` in the config still matches your browser.
-5. Click the helper window so it is focused, then press **N**. Santa should talk. Because this is dry-run, the song keeps going.
-6. If that feels good, edit `helper\config.json` and set `"DryRun": false`, or start the helper with:
+The helper runs the whole show unattended: Jeff is in the car playing bingo. **Full details, the live-clip manifest schema, the timing contract and the desk-test checklist are in [docs/autopilot.md](docs/autopilot.md).**
 
-   ```text
-   Start-DJSanta.bat -Live
-   ```
-
-7. Press **N** again and confirm the music pauses, the clip plays, and the music resumes.
-8. Skip ahead a few tracks (or let songs finish) and confirm a clip plays automatically at a track change, at most once every 3 songs (configurable).
-9. Press **K** to turn interjections off, skip another track, and confirm Santa stays quiet. Press **K** again to re-enable.
-10. Press **S** to hear the sign-off, then **Q** to quit.
-
-Do a full rehearsal on this PC, in the same Discord channel and share mode you will use on December 18.
+- **Desk test:** `helper\Start-DeskTest.bat` (DryRun, a spot after every song, fake live clips from `helper\Add-TestLiveClip.bat 03`, `... 15 -Final`).
+- **The night:** set `"DryRun": false` in `helper\config.json` (or run `Start-DJSanta.bat -Live`), double-click `helper\Start-DJSanta.bat`, start the Apple Music playlist, and leave it. Press **Q** to quit. There are no other keys.
+- Logs for the post-mortem go to `helper\logs\autopilot-<time>.log`.
 
 ## 3. How it behaves on the night
 
-- The helper watches the browser's media session (title, artist, playing vs paused) and pauses or resumes **that** session. It does not blindly poke whichever app last handled a media key, unless the session API fails, in which case it falls back to the Play/Pause media key and tells you so.
-- After the helper starts, the song that is already playing is not interrupted. Press **N** if you want the welcome clip right away. Otherwise the first automatic clip is due on the next track change (welcome/intro, unless a fresh leaderboard clip is waiting). After that, a clip is due at most once every 3 songs.
-- Clip priority is **leaderboard, then intro, then evergreen**. The sign-off is only played when you press **S**.
-- Live leaderboard clips expire about 10 minutes after their `created` timestamp and are phrased as "last I checked." Santa never declares a winner; final results stay "pending North Pole review." Example leaderboard clips (like the one in this repo) do not expire, so you can use them in rehearsal. Set `"AllowExampleLeaderboard": false` before the real drive if you do not want the fake standings example on the air.
-- Every 60 seconds the helper downloads `manifest.json` from GitHub and caches any new MP3s. If the download fails, it keeps playing cached evergreen clips. Already-played clip IDs are stored in `helper\cache\played.json` so they are not repeated. Delete that file if you want to hear the same clips again in a later rehearsal.
-- Clips are played with `System.Windows.Media.MediaPlayer` (no second player window). Volume is `0.85` by default (0.0–1.0 in the config).
-- A kill-switch hotkey (**K**) stops all DJ interjections until you press **K** again.
-- Hotkeys are **not** global. The helper console must be the focused window.
+- It watches the browser's media session. After every **2 songs** (and at least 5 min, at most 10 min since the last spot) it pauses at the song boundary, plays the next spot, and resumes. If the session API fails, it falls back to the Play/Pause media key on a timer.
+- Spots follow `helper\run-of-show.json` (mirrors `docs/run-of-show.md`): 15 spots plus OT1 to OT4. Canned spots are files in `clips/show/`. Live leaderboard slots (03, 05, 07, 09, 11, 13, 14, OT2, OT4) play the newest live clip published by `tools/publish_live_clip.py`.
+- If a live clip isn't ready, the next canned spot plays instead and the live slot waits for the next gap. Newest live clip wins, and superseded clips are skipped.
+- Live clips are only played if their `event_key` matches tonight's and their size and sha256 match the manifest. Example (made-up) standings play only with `"AllowExampleLeaderboard": true`, which is for desk tests.
+- When the manifest's `final` flag is set (after the 3rd-place bingo), it plays the final live clip and the sign-off, then stops and leaves the music playing.
+- Out of canned spots before the game ends? It alternates any new overtime live boards with spare clips.
+- Live leaderboard lines say "last I checked". The DJ never declares a winner, and final results stay "pending North Pole review."
 
 ## 4. Configuration
 
-`helper\config.json` (see also `helper\config.example.json`):
+`helper\config.json` (night) and `helper\config.desktest.json` (desk test). The main keys:
 
-| Key | Default | Meaning |
+| Key | Night default | Meaning |
 | --- | --- | --- |
-| `SongsBetweenClips` | `3` | Play a clip at most once every N songs |
-| `BrowserAppIdMatch` | `chrome\|msedge\|firefox\|microsoftedge` | Regex matched against the media session's `SourceAppUserModelId` |
-| `CacheDir` | blank = `helper\cache` | Local clip cache and played log |
-| `Volume` | `0.85` | Clip loudness, 0.0–1.0 |
-| `DryRun` | `true` | Play clips without pausing Apple Music |
-| `SyncIntervalSeconds` | `60` | How often to refresh the GitHub manifest |
-| `ManifestUrl` | the raw GitHub URL for this repo's `manifest.json` | |
-| `LeaderboardMaxAgeMinutes` | `10` | Live (non-example) leaderboard clips older than this are skipped |
-| `AllowExampleLeaderboard` | `true` | Allow the rehearsal standings example to be selected |
-| `PlayIntroOnFirstTrackChange` | `true` | First track change can trigger the welcome/intro |
-| `PollIntervalMilliseconds` | `400` | How often to poll the current track and keys |
+| `DryRun` | `true` until the night | Play spots without pausing Apple Music |
+| `EventKey` | `clb-2026-12-18` | Only live clips with this event_key are played |
+| `SongsBetweenSpots` | `2` | Songs between spots |
+| `MinGapMinutes` / `MaxGapMinutes` | `5` / `10` | Spacing limits between spots |
+| `MaxBoundaryWaitSeconds` | `240` | After the max gap, how long to wait for a song change before playing mid-song |
+| `UseTimelineForTrackEnd` / `EndOfTrackLeadSeconds` | `true` / `1.0` | Pause just before a song ends, if the browser reports position |
+| `AssumedSongMinutes` / `TrackStuckMinutes` | `3.5` / `8` | Elapsed-time fallback when track changes stop arriving |
+| `PausedGraceSeconds` | `90` | If music is paused when a spot is due, wait this long, then play the spot anyway |
+| `AllowExampleLeaderboard` | `false` | Allow made-up example live clips (desk test only) |
+| `LiveSource` | `github` | `github` (contents API with raw fallback) or `local` (desk test folder) |
+| `SyncIntervalSeconds` | `60` | Manifest poll interval |
+| `LiveMaxAgeMinutes` | `25` | Skip live clips older than this |
+| `Volume` | `0.85` | Clip loudness, 0.0 to 1.0 |
+| `BrowserAppIdMatch` | `chrome\|msedge\|firefox\|...` | Regex for the browser's media session app id |
 
-Command-line overrides (passed through the `.bat`): `-DryRun`, `-Live`, `-ConfigPath path`.
+Command-line overrides (passed through the `.bat`): `-DryRun`, `-Live`, `-ConfigPath path`, `-ResetState`.
 
 ## 5. Voice and clip scripts
 
-Clips were generated with [edge-tts](https://pypi.org/project/edge-tts/) plus a light ffmpeg pass (about 1.5 semitones down, a short echo/reverb, and loudness normalized to about **-16 LUFS** so they sit with the music). Each clip is under 20 seconds.
+**Persona:** DJ Elf King, broadcasting from the North Pole because Santa's swamped. High energy, a little snarky, always family-friendly: workshop overtime, being short, pointy shoes, Santa's management style, reindeer drama. Scripts live in `tools/clip_scripts.json`. Keep each line around 150 to 200 characters (credits), and avoid words TTS tends to flub, such as "live" (say "lyve" if you must) and "intern".
 
-**Voice:** `en-US-GuyNeural`, rate `-8%`, pitch `-8Hz`, then the ffmpeg pitch-down. `en-US-DavisNeural` was not in the catalog. `en-GB-RyanNeural`, `en-US-ChristopherNeural`, and `en-US-AndrewNeural` were also tried; Guy sounded the most like a jolly, slightly older North Pole DJ after the processing.
+**Voice (awaiting Jeff's OK):** [ElevenLabs](https://elevenlabs.io) `eleven_multilingual_v2`, library voice **Tyler Cruz - Cool Energetic DJ** (`SA7eD52NRr8WAehitVt1`). Post-processing is light: a high-pass filter, a touch of room echo, and two-pass loudness normalization to about **-16 LUFS** so clips sit with the music. Every clip is whisper-checked against its script, and only re-rolled for a real word error.
+
+**Credits:** ElevenLabs charges about 1 credit per character on this model (a 175-character line costs about 175 credits). The free account has 10,000 credits and no reset before December 18, so spend them carefully. The current set used 1,907 credits (7 lines plus 3 lines rewritten for tone); the 4-voice audition before that used 432.
+
+**Backends** in `tools/generate_clip.py`:
+- `--backend elevenlabs` (default). With `ELEVENLABS_API_KEY` set it calls the API directly. Without a key, make the take with the ElevenLabs connector and post-process it with `--from-audio take.mp3`.
+- `--backend edge --preset dj`: free edge-tts fallback (`en-US-RogerNeural` +10% +2Hz). Fast, but it mispronounced "live" and "intern", so it is only a backup.
+- `--preset santa`, `--backend f5`, `--backend xtts`: earlier experiments (pitched-down edge Santa, and F5-TTS / XTTS-v2 voice clones, both non-commercial licenses). Kept in the code, not in use. The clone reference recording stays in `voice-ref/` on the build machine and is not in this repo.
+
+**Leaderboard clips:** real team names and standings won't exist until the night of the drive (December 18), so no standings clips are pre-generated. Live leaderboard clips get made on the night from fresh standings; the exact approach is still being decided. An ElevenLabs line takes seconds, so it fits easily between interjections (every 2 to 3 songs), but each one costs credits. The only leaderboard clip in the repo is `leaderboard-example`, which uses made-up team names and is marked `"example": true`.
 
 Scripts:
 
-- **welcome-001** (intro, 17.2s): "Ho ho ho! DJ Santa coming at you live from the sleigh. Welcome to Christmas Lights Bingo! Eyes peeled, pencils ready, and if you see an inflatable snowman, wave — that's my intern. Let's roll!"
-- **intro-classic-001** (intro, 11.9s): "Up next: a holiday classic so catchy even my reindeer are hoof-tapping on the roof. Don't blame me if you hum this at the next red light. Here it comes!"
-- **intro-cookies-001** (intro, 12.0s): "Hold onto your Santa hats, folks. The next number is coming in hotter than a tray of fresh cookies left out... and I do appreciate the cookies. Let's spin it!"
-- **evergreen-rudolph-001** (evergreen, 13.9s): "Quick North Pole news: Rudolph's nose is not a decoration. It's a union-mandated safety light. Drive safe out there, keep those bingo cards handy, and we'll be right back with more cheer!"
-- **evergreen-snowmen-001** (evergreen, 14.9s): "Elf update: I asked the workshop for a traffic report. They said, Looks lit. That's not helpful, Gary. Keep your eyes peeled for inflatable snowmen, and stay sharp on those cards!"
-- **leaderboard-example-001** (leaderboard, example, 15.0s): "Last I checked, the Jingle Belters had five squares marked, and the Candy Cane Crew were right behind with four. Nobody is locked in, and the final results are pending North Pole review. Keep those pencils moving!"
-- **signoff-001** (signoff, 17.1s): "That's a wrap from DJ Santa! Great route, great lights, great company. Final standings are pending North Pole review, so no gloating yet. Get home safe, hug your people, and ho ho ho... I'm out!"
+- **welcome-001** (intro, 13.4s): "Hey hey, North Pole! DJ Elf King on the mic! Santa's stuck in a meeting about the naughty list, so the short guy in pointy shoes is running the show. Welcome to Christmas Lights Bingo, let's roll!"
+- **intro-classic-001** (intro, 9.5s): "Up next, a holiday classic the workshop has played four thousand times this week. Yes, we're on overtime. No, Santa didn't approve it. Crank it up anyway!"
+- **intro-cookies-001** (intro, 10.5s): "Hold onto your hats, folks! This next one is hotter than a tray of fresh cookies, and yes, I already ate two. Don't tell Santa. DJ Elf King, spinning it now!"
+- **evergreen-rudolph-001** (evergreen, 12.5s): "Reindeer drama update: Rudolph says his nose is a safety light, Dasher says it's showing off. I say keep your bingo cards handy and your eyes on the road. Elf King, back soon!"
+- **evergreen-snowmen-001** (evergreen, 11.1s): "Elf King traffic report: the workshop says the roads look lit. Thanks, Gary, very helpful. Watch out for inflatable snowmen, they're sneaky, and stay sharp on those cards!"
+- **leaderboard-example-001** (leaderboard, example, 12.0s): "Leaderboard check! Last I heard, the Jingle Belters had five squares, and the Candy Cane Crew were right behind with four. Nothing's official until North Pole review. Keep going!"
+- **signoff-001** (signoff, 12.7s): "That's a wrap from DJ Elf King! Santa wants his mic back, and my pointy shoes are killing me. Final standings are pending North Pole review. Drive safe, and happy holidays!"
 
 `clips/demo-welcome.mp3` is a copy of the welcome clip, kept under that name so it is easy to attach or play as a voice demo.
 
 ## 6. Regenerating clips (build machine, not the Windows PC)
 
-```text
-python -m venv .venv
-.venv\Scripts\pip install -r tools/requirements.txt
-# Linux/macOS: source .venv/bin/activate && pip install -r tools/requirements.txt
-# ffmpeg must be on PATH
+The ElevenLabs backend needs only the standard library and ffmpeg (plus `ELEVENLABS_API_KEY`, never committed). The edge fallback needs `.venv` with edge-tts. The optional clone backends run in their own virtual environments next to the repo (gitignored) and need the reference recording in `voice-ref/ref-a.wav`:
 
-python tools/generate_clip.py --id welcome-001 --type intro --output clips/welcome.mp3 --text "..." --rate=-8% --pitch=-8Hz
+```text
+# F5-TTS (optional clone)
+python3 -m venv .venv-clone
+.venv-clone/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+.venv-clone/bin/pip install f5-tts
+
+# XTTS-v2 (fast fallback): needs transformers < 5
+python3 -m venv .venv-clone-xtts
+.venv-clone-xtts/bin/pip install torch torchaudio torchcodec --index-url https://download.pytorch.org/whl/cpu
+.venv-clone-xtts/bin/pip install coqui-tts six "transformers>=4.57,<5"
+
+# edge-tts (fallback)
+python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+
+# ffmpeg must be on PATH. generate_clip.py itself only needs the standard library.
+python3 tools/generate_clip.py --id welcome-001 --type intro --output clips/welcome.mp3 --text "..."            # ElevenLabs (needs ELEVENLABS_API_KEY)
+python3 tools/generate_clip.py --from-audio take.mp3 --id welcome-001 --type intro --output clips/welcome.mp3 --text "..."  # post-process a connector take
+python3 tools/generate_clip.py --backend edge --id ... --type ... --output ... --text "..."                        # free edge DJ fallback
+python3 tools/generate_clip.py --preset santa --id ... --type ... --output ... --text "..."                         # old pitched-down Santa
+python3 tools/generate_clip.py --backend f5 --id ... --type ... --output ... --text "..."                           # clone (slow)
+python3 tools/generate_clip.py --backend xtts --seed 12 --id ... --type ... --output ... --text "..."               # clone (fast)
 ```
 
-Values that start with a minus sign must be passed as `--rate=-8%` and `--pitch=-8Hz`.
+Edge options: `--preset dj|santa`, and `--voice`, `--rate=+10%`, `--pitch=+2Hz` to override a preset (values with a sign must be passed with `=`). Clone options: `--seed N` (re-roll a garbled take), `--speed 0.95` (F5 pace), `--ref-wav`, `--ref-text`.
 
-`tools/leaderboard_snapshot.py` is a **read-only** standings helper for later, live clips. It uses only `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the public anon key). Never put the service role key in the environment for this tool, and never commit secrets. It skips `test=true` rows and the developer stubs **B5SUM / Jeff Test** and **YJQUF / Kat Test**, prints what remains, and suggests a "last I checked..." script that does not declare a winner.
+`tools/leaderboard_snapshot.py` is a **read-only** standings helper for the live clips on the night. It uses only `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the public anon key). Never put the service role key in the environment for this tool, and never commit secrets. It skips `test=true` rows and the developer stubs **B5SUM / Jeff Test** and **YJQUF / Kat Test**, prints what remains, and suggests a "last I checked..." script that does not declare a winner.
 
-The December 2026 snapshot used to record the example clip had no real event teams after those filters (the only leftover rows were still named Test3 / Test4, which were not announced). The example uses clearly fake names and is marked `"example": true` in `manifest.json`.
+The example leaderboard clip uses clearly fake names and is marked `"example": true` in `manifest.json`.
 
 ## 7. Files
 
 ```text
-helper/Start-DJSanta.bat    Double-click this to run the helper
-helper/DJSanta.ps1          The helper itself
+helper/Start-DJSanta.bat    Double-click this to run the autopilot on the night
+helper/DJSanta.ps1          The autopilot
+helper/run-of-show.json     Spot order, finale, spares
+helper/config.json          Settings for the night (DryRun starts on)
+helper/Start-DeskTest.bat   Desk test (config.desktest.json, fake live clips)
+helper/Add-TestLiveClip.*   Fake a live clip for the desk test
 helper/Play-TestClip.bat    Discord audio-path test (welcome clip only)
-helper/config.json          Settings for the PC (DryRun starts on)
-manifest.json               Clip index the helper syncs from GitHub
-clips/*.mp3                 The Santa clips
-tools/generate_clip.py      Text to processed MP3 + manifest entry
+manifest.json               Canned clip catalog + live clip list the helper syncs from GitHub
+clips/*.mp3                 Current DJ Elf King clips (stand-ins / spares)
+clips/show/                 Canned spots for the night, named <spot>-<type>-<slug>.mp3
+live/<event_key>/           Live clips published on the night
+tools/publish_live_clip.py  Box side: add a finished live MP3 to the manifest, commit, push
+tools/generate_clip.py      Text to processed MP3 + manifest entry (f5 / xtts / edge)
+tools/clone_tts.py          Voice-clone worker used by generate_clip.py
 tools/leaderboard_snapshot.py
 ```
 
-The helper downloads updates from:
-
-https://raw.githubusercontent.com/jtpenoyer/dj-santa/main/manifest.json
+The helper reads `manifest.json` through the GitHub contents API (`jtpenoyer/dj-santa`, branch `main`), and falls back to https://raw.githubusercontent.com/jtpenoyer/dj-santa/main/manifest.json.

@@ -34,7 +34,7 @@ if (-not $Path -or -not (Test-Path -LiteralPath $Path)) {
 Add-Type -AssemblyName PresentationCore
 $full = (Resolve-Path -LiteralPath $Path).ProviderPath
 Write-Host "Playing: $full"
-Write-Host "Share your ENTIRE SCREEN with sound in Discord, then listen for DJ Santa."
+Write-Host "Share your ENTIRE SCREEN with sound in Discord, then listen for DJ Elf King."
 Write-Host "If you share only the Apple Music browser window, this clip will be silent for others."
 
 $player = New-Object System.Windows.Media.MediaPlayer

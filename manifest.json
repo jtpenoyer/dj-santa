@@ -1,75 +1,78 @@
 {
-  "updated": "2026-12-01T01:37:57Z",
+  "updated": "2026-12-01T05:20:47Z",
+  "event_key": "clb-2026-12-18",
+  "final": false,
+  "live": [],
   "clips": [
     {
       "id": "welcome-001",
       "type": "intro",
       "file": "clips/welcome.mp3",
-      "text": "Ho ho ho! DJ Santa coming at you live from the sleigh. Welcome to Christmas Lights Bingo! Eyes peeled, pencils ready, and if you see an inflatable snowman, wave — that's my intern. Let's roll!",
+      "text": "Hey hey, North Pole! DJ Elf King on the mic! Santa's stuck in a meeting about the naughty list, so the short guy in pointy shoes is running the show. Welcome to Christmas Lights Bingo, let's roll!",
       "created": "2026-12-01T01:37:44Z",
-      "duration": 17.189,
+      "duration": 13.427,
       "example": false,
-      "voice": "en-US-GuyNeural"
+      "voice": "elevenlabs:Tyler Cruz (SA7eD52NRr8WAehitVt1) eleven_multilingual_v2"
     },
     {
       "id": "intro-classic-001",
       "type": "intro",
       "file": "clips/intro-classic.mp3",
-      "text": "Up next: a holiday classic so catchy even my reindeer are hoof-tapping on the roof. Don't blame me if you hum this at the next red light. Here it comes!",
+      "text": "Up next, a holiday classic the workshop has played four thousand times this week. Yes, we're on overtime. No, Santa didn't approve it. Crank it up anyway!",
       "created": "2026-12-01T01:37:46Z",
-      "duration": 11.886,
+      "duration": 9.482,
       "example": false,
-      "voice": "en-US-GuyNeural"
+      "voice": "elevenlabs:Tyler Cruz (SA7eD52NRr8WAehitVt1) eleven_multilingual_v2"
     },
     {
       "id": "intro-cookies-001",
       "type": "intro",
       "file": "clips/intro-cookies.mp3",
-      "text": "Hold onto your Santa hats, folks. The next number is coming in hotter than a tray of fresh cookies left out... and I do appreciate the cookies. Let's spin it!",
+      "text": "Hold onto your hats, folks! This next one is hotter than a tray of fresh cookies, and yes, I already ate two. Don't tell Santa. DJ Elf King, spinning it now!",
       "created": "2026-12-01T01:37:48Z",
-      "duration": 12.042,
+      "duration": 10.475,
       "example": false,
-      "voice": "en-US-GuyNeural"
+      "voice": "elevenlabs:Tyler Cruz (SA7eD52NRr8WAehitVt1) eleven_multilingual_v2"
     },
     {
       "id": "evergreen-rudolph-001",
       "type": "evergreen",
       "file": "clips/evergreen-rudolph.mp3",
-      "text": "Quick North Pole news: Rudolph's nose is not a decoration. It's a union-mandated safety light. Drive safe out there, keep those bingo cards handy, and we'll be right back with more cheer!",
+      "text": "Reindeer drama update: Rudolph says his nose is a safety light, Dasher says it's showing off. I say keep your bingo cards handy and your eyes on the road. Elf King, back soon!",
       "created": "2026-12-01T01:37:50Z",
-      "duration": 13.871,
+      "duration": 12.46,
       "example": false,
-      "voice": "en-US-GuyNeural"
+      "voice": "elevenlabs:Tyler Cruz (SA7eD52NRr8WAehitVt1) eleven_multilingual_v2"
     },
     {
       "id": "evergreen-snowmen-001",
       "type": "evergreen",
       "file": "clips/evergreen-snowmen.mp3",
-      "text": "Elf update: I asked the workshop for a traffic report. They said, Looks lit. That's not helpful, Gary. Keep your eyes peeled for inflatable snowmen, and stay sharp on those cards!",
+      "text": "Elf King traffic report: the workshop says the roads look lit. Thanks, Gary, very helpful. Watch out for inflatable snowmen, they're sneaky, and stay sharp on those cards!",
       "created": "2026-12-01T01:37:52Z",
-      "duration": 14.942,
+      "duration": 11.128,
       "example": false,
-      "voice": "en-US-GuyNeural"
+      "voice": "elevenlabs:Tyler Cruz (SA7eD52NRr8WAehitVt1) eleven_multilingual_v2"
     },
     {
       "id": "leaderboard-example-001",
       "type": "leaderboard",
       "file": "clips/leaderboard-example.mp3",
-      "text": "Last I checked, the Jingle Belters had five squares marked, and the Candy Cane Crew were right behind with four. Nobody is locked in, and the final results are pending North Pole review. Keep those pencils moving!",
+      "text": "Leaderboard check! Last I heard, the Jingle Belters had five squares, and the Candy Cane Crew were right behind with four. Nothing's official until North Pole review. Keep going!",
       "created": "2026-12-01T01:37:54Z",
-      "duration": 14.994,
+      "duration": 11.964,
       "example": true,
-      "voice": "en-US-GuyNeural"
+      "voice": "elevenlabs:Tyler Cruz (SA7eD52NRr8WAehitVt1) eleven_multilingual_v2"
     },
     {
       "id": "signoff-001",
       "type": "signoff",
       "file": "clips/signoff.mp3",
-      "text": "That's a wrap from DJ Santa! Great route, great lights, great company. Final standings are pending North Pole review, so no gloating yet. Get home safe, hug your people, and ho ho ho... I'm out!",
+      "text": "That's a wrap from DJ Elf King! Santa wants his mic back, and my pointy shoes are killing me. Final standings are pending North Pole review. Drive safe, and happy holidays!",
       "created": "2026-12-01T01:37:57Z",
-      "duration": 17.136,
+      "duration": 12.748,
       "example": false,
-      "voice": "en-US-GuyNeural"
+      "voice": "elevenlabs:Tyler Cruz (SA7eD52NRr8WAehitVt1) eleven_multilingual_v2"
     }
   ]
 }

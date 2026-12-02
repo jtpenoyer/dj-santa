@@ -1,35 +1,44 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    DJ Santa helper for Christmas Lights Bingo.
+    DJ Elf King autopilot for Christmas Lights Bingo.
 
 .DESCRIPTION
-    Watches the browser's Apple Music playback via the Windows media session API,
-    pauses at a track change when a clip is due, plays a pre-recorded Santa MP3
-    with no extra player window, then resumes the music.
+    Runs unattended for the whole event. It watches the browser's Apple Music
+    playback through the Windows media session API, counts songs, and at a song
+    boundary pauses the music, plays the next DJ spot from the run of show
+    (helper\run-of-show.json), then resumes the music.
 
-    Hotkeys work only while this console window is focused (no global hooks):
-      N  Play the next clip now
-      S  Play the sign-off clip now
-      K  Kill switch (toggle automatic and manual interjections)
-      Q  Quit
+    Live leaderboard clips are pulled from the "live" list in manifest.json on
+    GitHub every SyncIntervalSeconds. Only clips whose event_key matches this
+    night's EventKey, and whose size and SHA-256 match the manifest, are played.
+    When the manifest's "final" flag is set, the helper plays the final live clip
+    and the sign-off, resumes the music, and stops.
 
-    Run via Start-DJSanta.bat so the process starts in STA mode with
-    -ExecutionPolicy Bypass. Windows PowerShell 5.1, no installs required.
+    Only one key: Q quits (this console window must be focused).
+    Everything is logged to helper\logs\autopilot-<time>.log.
+    Full details: docs\autopilot.md.
+
+    Run via Start-DJSanta.bat (STA mode, -ExecutionPolicy Bypass).
+    Windows PowerShell 5.1, no installs required.
 
 .PARAMETER DryRun
-    Force dry-run: play clips without pausing Apple Music.
+    Force dry-run: play spots without pausing or resuming Apple Music.
 
 .PARAMETER Live
-    Force live mode even if config.json has DryRun set to true.
+    Force live mode even if the config has DryRun set to true.
 
 .PARAMETER ConfigPath
     Optional path to a config JSON file. Defaults to config.json beside this script.
+
+.PARAMETER ResetState
+    Ignore the saved progress for this EventKey and start the show from spot 1.
 #>
 param(
     [switch]$DryRun,
     [switch]$Live,
-    [string]$ConfigPath
+    [string]$ConfigPath,
+    [switch]$ResetState
 )
 
 # MediaPlayer needs STA. The .bat already passes -STA; this is a safety net.
@@ -37,83 +46,118 @@ if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     $arg = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', $MyInvocation.MyCommand.Path)
     if ($DryRun) { $arg += '-DryRun' }
     if ($Live) { $arg += '-Live' }
+    if ($ResetState) { $arg += '-ResetState' }
     if ($ConfigPath) { $arg += @('-ConfigPath', $ConfigPath) }
     & powershell.exe $arg
     exit $LASTEXITCODE
 }
 
 Set-StrictMode -Version Latest
+# Windows PowerShell 5.1 quirk: without this, ConvertTo-Json can write arrays as {"value":[...],"Count":n}.
+Remove-TypeData System.Array -ErrorAction SilentlyContinue
 
 $script:HelperDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:RepoRoot = Split-Path -Parent $script:HelperDir
 $script:Running = $true
-$script:Killed = $false
+$script:IsDryRun = $true
+$script:LogPath = $null
+
+# Media session
 $script:SessionApiOk = $false
 $script:SessionManager = $null
 $script:AsTaskMethod = $null
-$script:UsedMediaKeyFallback = $false
-$script:Manifest = $null
-$script:LastSyncOk = $false
+$script:TimelineTypeOk = $false
+
+# Show state
+$script:Show = $null              # run-of-show items (ordered)
+$script:Finale = $null
+$script:Spares = @()
+$script:State = $null             # persisted progress
+$script:StartedAt = Get-Date
+$script:LastSpotAt = $null        # $null until the first spot plays
+$script:SongsSinceSpot = 0
+$script:DueSince = $null
+$script:PausedSince = $null
+$script:SkipChangeUntil = $null   # ignore the boundary we already used (pre-end trigger)
+$script:LastTrackKey = $null
+$script:LastTrackChangeAt = Get-Date
+$script:LastPositionSec = -1.0
+$script:CurrentTitle = '(none)'
+$script:CurrentStatus = 'unknown'
+$script:Mode = 'session'          # session | timeonly
+$script:RecentFiles = @()
+$script:SeenPlaying = $false
+$script:SawNotPlaying = $false
+$script:TitleStuck = $false
+$script:RecentBoundaryAt = $null
+
+# Live clips
+$script:LiveClips = @()           # verified, event-matching clips on disk
+$script:FinalFlag = $false
 $script:LastSyncMessage = 'not yet'
 $script:LastSyncAt = $null
-$script:PlayedIds = @()
-$script:LastTrackKey = $null
-$script:HaveSeenTrack = $false
-$script:SongCount = 0
-$script:SongsSinceClip = 0
-$script:CurrentTitle = '(none)'
-$script:CurrentArtist = ''
-$script:CurrentStatus = 'unknown'
-$script:LastClipId = ''
-$script:LastError = ''
-$script:IsDryRun = $true
+$script:RejectedLogged = @{}
+$script:ManifestETag = ''
+$script:ManifestVia = 'local'
+$script:ApiBackoffUntil = $null
 
 # ---------------------------------------------------------------------------
-# Startup housekeeping
+# Config and logging
 # ---------------------------------------------------------------------------
-
-function Unblock-HelperFiles {
-    $targets = @($script:HelperDir)
-    if (Test-Path -LiteralPath $script:RepoRoot) { $targets += $script:RepoRoot }
-    foreach ($dir in $targets) {
-        Get-ChildItem -Path $dir -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -match '\.(ps1|bat|psm1|psd1|json)$' } |
-            ForEach-Object {
-                try { Unblock-File -Path $_.FullName -ErrorAction SilentlyContinue } catch { }
-            }
-    }
-}
 
 function Get-DefaultConfig {
     return @{
-        SongsBetweenClips            = 3
-        BrowserAppIdMatch            = 'chrome|msedge|firefox|microsoftedge'
-        CacheDir                     = ''
-        Volume                       = 0.85
-        DryRun                       = $true
-        SyncIntervalSeconds          = 60
-        ManifestUrl                  = 'https://raw.githubusercontent.com/jtpenoyer/dj-santa/main/manifest.json'
-        LeaderboardMaxAgeMinutes     = 10
-        AllowExampleLeaderboard      = $true
-        PlayIntroOnFirstTrackChange  = $true
-        PollIntervalMilliseconds     = 400
+        SongsBetweenSpots         = 2
+        MinGapMinutes             = 5
+        MaxGapMinutes             = 10
+        MaxBoundaryWaitSeconds    = 240
+        UseTimelineForTrackEnd    = $true
+        EndOfTrackLeadSeconds     = 1.0
+        AssumedSongMinutes        = 3.5
+        TrackStuckMinutes         = 8
+        PausedGraceSeconds        = 90
+        FirstSpotOnFirstBoundary  = $true
+        FirstSpotMaxWaitMinutes   = 4
+        WelcomeAtPlaylistStart    = $true
+        BrowserAppIdMatch         = 'chrome|msedge|firefox|microsoftedge|opera|brave'
+        Volume                    = 0.85
+        DryRun                    = $true
+        AllowExampleLeaderboard   = $false
+        EventKey                  = 'clb-2026-12-18'
+        LiveSource                = 'github'
+        ManifestUrl               = 'https://raw.githubusercontent.com/jtpenoyer/dj-santa/main/manifest.json'
+        ManifestCacheBust         = $true
+        UseGitHubApi              = $true
+        GitHubRepo                = 'jtpenoyer/dj-santa'
+        GitHubBranch              = 'main'
+        LocalLiveDir              = ''
+        SyncIntervalSeconds       = 60
+        LiveMaxAgeMinutes         = 25
+        DownloadMissingCanned     = $true
+        RunOfShowPath             = ''
+        CacheDir                  = ''
+        LogDir                    = ''
+        ResumeState               = $true
+        ResumeStateMaxAgeHours    = 6
+        PollIntervalMilliseconds  = 500
+        StatusEverySeconds        = 15
     }
 }
 
 function Read-Config {
     param([string]$Path)
     $config = Get-DefaultConfig
-    if (-not $Path) {
-        $Path = Join-Path $script:HelperDir 'config.json'
+    if (-not $Path) { $Path = Join-Path $script:HelperDir 'config.json' }
+    elseif (-not [IO.Path]::IsPathRooted($Path)) {
+        $candidate = Join-Path $script:HelperDir $Path
+        if (Test-Path -LiteralPath $candidate) { $Path = $candidate }
     }
+    $script:ConfigFileUsed = $Path
     if (Test-Path -LiteralPath $Path) {
         try {
-            $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
-            $json = $raw | ConvertFrom-Json
+            $json = (Get-Content -LiteralPath $Path -Raw -Encoding UTF8) | ConvertFrom-Json
             foreach ($key in @($config.Keys)) {
-                if ($json.PSObject.Properties.Name -contains $key) {
-                    $config[$key] = $json.$key
-                }
+                if ($json.PSObject.Properties.Name -contains $key) { $config[$key] = $json.$key }
             }
         } catch {
             Write-Host ("WARNING: Could not read config at {0}: {1}. Using defaults." -f $Path, $_.Exception.Message)
@@ -122,19 +166,65 @@ function Read-Config {
         Write-Host ("Config not found at {0}. Using defaults." -f $Path)
     }
 
-    if ([string]::IsNullOrWhiteSpace([string]$config.CacheDir)) {
-        $config.CacheDir = Join-Path $script:HelperDir 'cache'
-    }
-    $config.SongsBetweenClips = [int]$config.SongsBetweenClips
+    if ([string]::IsNullOrWhiteSpace([string]$config.CacheDir)) { $config.CacheDir = Join-Path $script:HelperDir 'cache' }
+    if ([string]::IsNullOrWhiteSpace([string]$config.LogDir)) { $config.LogDir = Join-Path $script:HelperDir 'logs' }
+    if ([string]::IsNullOrWhiteSpace([string]$config.RunOfShowPath)) { $config.RunOfShowPath = Join-Path $script:HelperDir 'run-of-show.json' }
+    if ([string]::IsNullOrWhiteSpace([string]$config.LocalLiveDir)) { $config.LocalLiveDir = Join-Path $script:HelperDir 'desktest-live' }
+
+    $config.SongsBetweenSpots = [int]$config.SongsBetweenSpots
+    $config.MinGapMinutes = [double]$config.MinGapMinutes
+    $config.MaxGapMinutes = [double]$config.MaxGapMinutes
+    $config.MaxBoundaryWaitSeconds = [int]$config.MaxBoundaryWaitSeconds
+    $config.EndOfTrackLeadSeconds = [double]$config.EndOfTrackLeadSeconds
+    $config.AssumedSongMinutes = [double]$config.AssumedSongMinutes
+    $config.TrackStuckMinutes = [double]$config.TrackStuckMinutes
+    $config.PausedGraceSeconds = [int]$config.PausedGraceSeconds
+    $config.FirstSpotMaxWaitMinutes = [double]$config.FirstSpotMaxWaitMinutes
     $config.SyncIntervalSeconds = [int]$config.SyncIntervalSeconds
-    $config.LeaderboardMaxAgeMinutes = [int]$config.LeaderboardMaxAgeMinutes
+    $config.LiveMaxAgeMinutes = [double]$config.LiveMaxAgeMinutes
     $config.PollIntervalMilliseconds = [int]$config.PollIntervalMilliseconds
+    $config.StatusEverySeconds = [int]$config.StatusEverySeconds
+    $config.ResumeStateMaxAgeHours = [double]$config.ResumeStateMaxAgeHours
     $config.Volume = [double]$config.Volume
+    $config.LiveSource = ([string]$config.LiveSource).ToLowerInvariant()
     if ($config.Volume -lt 0) { $config.Volume = 0 }
     if ($config.Volume -gt 1) { $config.Volume = 1 }
-    if ($config.SongsBetweenClips -lt 1) { $config.SongsBetweenClips = 1 }
+    if ($config.SongsBetweenSpots -lt 1) { $config.SongsBetweenSpots = 1 }
+    if ($config.MinGapMinutes -lt 0) { $config.MinGapMinutes = 0 }
+    if ($config.MaxGapMinutes -lt $config.MinGapMinutes) { $config.MaxGapMinutes = $config.MinGapMinutes }
+    if ($config.MaxBoundaryWaitSeconds -lt 10) { $config.MaxBoundaryWaitSeconds = 10 }
+    if ($config.AssumedSongMinutes -lt 0.5) { $config.AssumedSongMinutes = 0.5 }
+    if ($config.SyncIntervalSeconds -lt 15) { $config.SyncIntervalSeconds = 15 }
     if ($config.PollIntervalMilliseconds -lt 200) { $config.PollIntervalMilliseconds = 200 }
+    if ($config.StatusEverySeconds -lt 5) { $config.StatusEverySeconds = 5 }
     return $config
+}
+
+function Ensure-Directory {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return }
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+}
+
+function Write-DjLog {
+    param([string]$Message)
+    $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message
+    Write-Host $line
+    if ($script:LogPath) {
+        try {
+            $stamped = "{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd'), $line
+            Add-Content -LiteralPath $script:LogPath -Value $stamped -Encoding UTF8
+        } catch { }
+    }
+}
+
+function Unblock-HelperFiles {
+    foreach ($dir in @($script:HelperDir, $script:RepoRoot)) {
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        Get-ChildItem -Path $dir -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -match '\.(ps1|bat|psm1|psd1|json)$' } |
+            ForEach-Object { try { Unblock-File -Path $_.FullName -ErrorAction SilentlyContinue } catch { } }
+    }
 }
 
 function Enable-Tls12 {
@@ -143,19 +233,36 @@ function Enable-Tls12 {
     } catch { }
 }
 
-function Write-Info {
-    param([string]$Message)
-    Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message)
-}
-
 function ConvertFrom-Iso8601 {
-    param([string]$Value)
+    # Accepts a string, or a DateTime that PowerShell 7's ConvertFrom-Json already parsed.
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [DateTimeOffset]) { return $Value }
+    if ($Value -is [DateTime]) { return (New-Object DateTimeOffset($Value)) }
+    $Value = [string]$Value
     if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
     try {
-        return [DateTimeOffset]::Parse($Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        return [DateTimeOffset]::Parse($Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal)
     } catch {
         try { return [DateTimeOffset]::Parse($Value) } catch { return $null }
     }
+}
+
+function Get-Prop {
+    param($Object, [string]$Name, $Default = $null)
+    if ($null -eq $Object) { return $Default }
+    if ($Object.PSObject.Properties.Name -contains $Name) {
+        $v = $Object.$Name
+        if ($null -eq $v) { return $Default }
+        return $v
+    }
+    return $Default
+}
+
+function Resolve-RepoPath {
+    param([string]$Rel)
+    if ([string]::IsNullOrWhiteSpace($Rel)) { return $null }
+    return (Join-Path $script:RepoRoot ($Rel.Replace('/', [string][IO.Path]::DirectorySeparatorChar)))
 }
 
 # ---------------------------------------------------------------------------
@@ -175,53 +282,39 @@ function Initialize-WinRtAwaiter {
                 Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
             } elseif (Test-Path -LiteralPath $item) {
                 Add-Type -Path $item -ErrorAction Stop
-            } else {
-                continue
-            }
+            } else { continue }
             $loaded = $true
             break
         } catch { }
     }
-
     if ($loaded) {
         $script:AsTaskMethod = [System.WindowsRuntimeSystemExtensions].GetMethods() |
             Where-Object {
                 $_.Name -eq 'AsTask' -and
                 $_.GetParameters().Count -eq 1 -and
                 $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-            } |
-            Select-Object -First 1
+            } | Select-Object -First 1
     }
 }
 
 function Wait-WinRtAsync {
-    param(
-        [Parameter(Mandatory = $true)]$Operation,
-        [Type]$ResultType
-    )
-
+    param([Parameter(Mandatory = $true)]$Operation, [Type]$ResultType)
     if ($null -ne $script:AsTaskMethod -and $null -ne $ResultType) {
         $asTask = $script:AsTaskMethod.MakeGenericMethod($ResultType)
         $netTask = $asTask.Invoke($null, @($Operation))
-        if (-not $netTask.Wait(10000)) {
-            throw "Timed out waiting for a WinRT operation."
-        }
+        if (-not $netTask.Wait(5000)) { throw "Timed out waiting for a WinRT operation." }
         if ($netTask.IsFaulted) {
             if ($netTask.Exception.InnerException) { throw $netTask.Exception.InnerException }
             throw $netTask.Exception
         }
         return $netTask.Result
     }
-
-    # Fallback if AsTask could not be bound: poll IAsyncOperation.Status.
-    $deadline = (Get-Date).AddSeconds(10)
+    $deadline = (Get-Date).AddSeconds(5)
     while ($Operation.Status.ToString() -eq 'Started') {
         if ((Get-Date) -gt $deadline) { throw "Timed out waiting for a WinRT operation." }
         Start-Sleep -Milliseconds 20
     }
-    if ($Operation.Status.ToString() -ne 'Completed') {
-        throw ("WinRT operation did not complete: {0}" -f $Operation.Status)
-    }
+    if ($Operation.Status.ToString() -ne 'Completed') { throw ("WinRT operation did not complete: {0}" -f $Operation.Status) }
     return $Operation.GetResults()
 }
 
@@ -230,37 +323,32 @@ function Initialize-MediaSessionApi {
         Initialize-WinRtAwaiter
         $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
         $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
+        try {
+            $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionTimelineProperties, Windows.Media.Control, ContentType = WindowsRuntime]
+            $script:TimelineTypeOk = $true
+        } catch { $script:TimelineTypeOk = $false }
         $op = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()
         $script:SessionManager = Wait-WinRtAsync -Operation $op -ResultType ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
         $script:SessionApiOk = $true
-        Write-Info "Media session API ready."
+        Write-DjLog "Media session API ready."
     } catch {
         $script:SessionApiOk = $false
-        $script:LastError = $_.Exception.Message
-        Write-Host "WARNING: Could not initialize the Windows media session API."
-        Write-Host ("  {0}" -f $_.Exception.Message)
-        Write-Host "  Automatic track-change detection is disabled. Press N to play a clip, which will use the Play/Pause media key as a fallback."
+        Write-DjLog ("WARNING: media session API unavailable ({0}). Using TIME-ONLY mode with the Play/Pause media key." -f $_.Exception.Message)
     }
 }
 
 function Get-BrowserMediaSession {
     if (-not $script:SessionApiOk -or $null -eq $script:SessionManager) { return $null }
     try {
-        $sessions = $script:SessionManager.GetSessions()
         $match = [string]$script:Config.BrowserAppIdMatch
         $candidates = @()
-        foreach ($session in $sessions) {
+        foreach ($session in $script:SessionManager.GetSessions()) {
             $appId = ''
             try { $appId = [string]$session.SourceAppUserModelId } catch { $appId = '' }
-            if ([string]::IsNullOrWhiteSpace($appId)) { continue }
-            if ($appId -notmatch $match) { continue }
+            if ([string]::IsNullOrWhiteSpace($appId) -or $appId -notmatch $match) { continue }
             $status = 'Unknown'
             try { $status = $session.GetPlaybackInfo().PlaybackStatus.ToString() } catch { }
-            $candidates += New-Object psobject -Property @{
-                Session = $session
-                AppId   = $appId
-                Status  = $status
-            }
+            $candidates += New-Object psobject -Property @{ Session = $session; AppId = $appId; Status = $status }
         }
         if ($candidates.Count -eq 0) { return $null }
         $playing = @($candidates | Where-Object { $_.Status -eq 'Playing' })
@@ -269,41 +357,52 @@ function Get-BrowserMediaSession {
         if ($paused.Count -gt 0) { return $paused[0] }
         return $candidates[0]
     } catch {
-        $script:LastError = $_.Exception.Message
         return $null
     }
 }
 
-function Get-SessionTrackInfo {
-    param($SessionInfo)
-    $result = @{
-        Title  = ''
-        Artist = ''
-        Status = 'Unknown'
-        AppId  = ''
-    }
-    if ($null -eq $SessionInfo) { return $result }
-    $result.AppId = [string]$SessionInfo.AppId
-    $result.Status = [string]$SessionInfo.Status
+function Get-SessionSnapshot {
+    # Returns a hashtable describing what the browser is playing right now.
+    $snap = @{ Present = $false; Status = 'None'; Title = ''; Artist = ''; Key = ''; HasTimeline = $false; PositionSec = -1.0; EndSec = -1.0; Info = $null }
+    $info = Get-BrowserMediaSession
+    if ($null -eq $info) { return $snap }
+    $snap.Present = $true
+    $snap.Info = $info
+    $snap.Status = [string]$info.Status
     try {
-        $op = $SessionInfo.Session.TryGetMediaPropertiesAsync()
-        $props = Wait-WinRtAsync -Operation $op -ResultType ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+        $props = Wait-WinRtAsync -Operation ($info.Session.TryGetMediaPropertiesAsync()) -ResultType ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
         if ($null -ne $props) {
-            $result.Title = [string]$props.Title
-            $result.Artist = [string]$props.Artist
+            $snap.Title = [string]$props.Title
+            $snap.Artist = [string]$props.Artist
         }
-    } catch {
-        $script:LastError = $_.Exception.Message
+    } catch { }
+    if (-not [string]::IsNullOrWhiteSpace($snap.Title)) { $snap.Key = "{0}|{1}" -f $snap.Title, $snap.Artist }
+    if ($script:TimelineTypeOk) {
+        try {
+            $tl = $info.Session.GetTimelineProperties()
+            $end = $tl.EndTime.TotalSeconds - $tl.StartTime.TotalSeconds
+            $pos = $tl.Position.TotalSeconds - $tl.StartTime.TotalSeconds
+            if ($snap.Status -eq 'Playing') {
+                # Chromium only refreshes Position occasionally; extrapolate from LastUpdatedTime.
+                $age = ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalSeconds
+                if ($age -gt 0 -and $age -lt 900) { $pos = $pos + $age }
+            }
+            if ($end -ge 20 -and $end -le 1800 -and $pos -ge 0) {
+                $snap.HasTimeline = $true
+                $snap.PositionSec = [Math]::Min($pos, $end)
+                $snap.EndSec = $end
+            }
+        } catch { }
     }
-    return $result
+    return $snap
 }
 
 function Initialize-MediaKeys {
-    if (([System.Management.Automation.PSTypeName]'MediaKeys').Type) { return }
+    if (([System.Management.Automation.PSTypeName]'DjMediaKeys').Type) { return }
     Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
-public static class MediaKeys {
+public static class DjMediaKeys {
     public const byte VK_MEDIA_PLAY_PAUSE = 0xB3;
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
@@ -318,327 +417,609 @@ public static class MediaKeys {
 }
 
 function Send-MediaPlayPause {
-    Initialize-MediaKeys
-    [MediaKeys]::PlayPause()
-    $script:UsedMediaKeyFallback = $true
+    try {
+        Initialize-MediaKeys
+        [DjMediaKeys]::PlayPause()
+    } catch {
+        Write-DjLog ("Media key failed: {0}" -f $_.Exception.Message)
+    }
 }
 
+# Returns 'session' or 'mediakey' when we paused the music, or '' when we did not.
 function Pause-BrowserMusic {
     $info = Get-BrowserMediaSession
     if ($null -ne $info) {
-        $status = [string]$info.Status
-        if ($status -ne 'Playing') {
-            Write-Info ("Browser session is {0}; not sending pause." -f $status)
-            return $false
+        if ([string]$info.Status -ne 'Playing') {
+            Write-DjLog ("Browser session is {0}; not pausing." -f $info.Status)
+            return ''
         }
         try {
             $ok = Wait-WinRtAsync -Operation $info.Session.TryPauseAsync() -ResultType ([bool])
-            if ($ok) {
-                Start-Sleep -Milliseconds 250
-                return $true
-            }
-            Write-Info "TryPauseAsync returned false; falling back to the media key."
+            if ($ok) { Start-Sleep -Milliseconds 250; return 'session' }
+            Write-DjLog "TryPauseAsync returned false; using the media key."
         } catch {
-            Write-Info ("TryPauseAsync failed ({0}); falling back to the media key." -f $_.Exception.Message)
+            Write-DjLog ("TryPauseAsync failed ({0}); using the media key." -f $_.Exception.Message)
         }
-    } else {
-        Write-Info "No browser media session found; falling back to the media key."
+        Send-MediaPlayPause
+        Start-Sleep -Milliseconds 250
+        return 'mediakey'
     }
+    if ($script:SessionApiOk) {
+        # API works but no browser session: nothing to pause (no music). Do not toggle blindly.
+        Write-DjLog "No browser media session found; not pausing."
+        return ''
+    }
+    Write-DjLog "Time-only mode: pausing with the Play/Pause media key."
     Send-MediaPlayPause
     Start-Sleep -Milliseconds 250
-    return $true
+    return 'mediakey'
 }
 
 function Resume-BrowserMusic {
+    param([string]$How)
+    if ($How -eq 'mediakey') { Send-MediaPlayPause; return }
     $info = Get-BrowserMediaSession
     if ($null -ne $info) {
         try {
             $ok = Wait-WinRtAsync -Operation $info.Session.TryPlayAsync() -ResultType ([bool])
             if ($ok) { return }
-            Write-Info "TryPlayAsync returned false; falling back to the media key."
+            Write-DjLog "TryPlayAsync returned false; using the media key."
         } catch {
-            Write-Info ("TryPlayAsync failed ({0}); falling back to the media key." -f $_.Exception.Message)
+            Write-DjLog ("TryPlayAsync failed ({0}); using the media key." -f $_.Exception.Message)
         }
+    } else {
+        Write-DjLog "Browser session vanished while paused; using the media key to resume."
     }
     Send-MediaPlayPause
+    # Verify once, so a swallowed key press does not leave dead air.
+    Start-Sleep -Milliseconds 1200
+    $check = Get-BrowserMediaSession
+    if ($null -ne $check -and [string]$check.Status -eq 'Paused') {
+        Write-DjLog "Still paused after resume; retrying TryPlayAsync once."
+        try { [void](Wait-WinRtAsync -Operation $check.Session.TryPlayAsync() -ResultType ([bool])) } catch { }
+    }
 }
 
 # ---------------------------------------------------------------------------
-# Clip cache, sync, selection
+# Run of show and persisted state
 # ---------------------------------------------------------------------------
 
-function Get-CacheClipsDir {
-    return (Join-Path $script:Config.CacheDir 'clips')
-}
-
-function Get-PlayedPath {
-    return (Join-Path $script:Config.CacheDir 'played.json')
-}
-
-function Get-CachedManifestPath {
-    return (Join-Path $script:Config.CacheDir 'manifest.json')
-}
-
-function Ensure-Directory {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) {
-        New-Item -ItemType Directory -Path $Path -Force | Out-Null
-    }
-}
-
-function Read-PlayedLog {
-    $path = Get-PlayedPath
-    $script:PlayedIds = @()
-    if (Test-Path -LiteralPath $path) {
-        try {
-            $json = (Get-Content -LiteralPath $path -Raw -Encoding UTF8) | ConvertFrom-Json
-            if ($json.PSObject.Properties.Name -contains 'played') {
-                foreach ($item in @($json.played)) {
-                    if ($item.PSObject.Properties.Name -contains 'id') {
-                        $script:PlayedIds += [string]$item.id
-                    } elseif ($item -is [string]) {
-                        $script:PlayedIds += $item
-                    }
-                }
-            }
-        } catch {
-            Write-Info ("Could not read played log: {0}" -f $_.Exception.Message)
+function Read-RunOfShow {
+    $path = [string]$script:Config.RunOfShowPath
+    $ros = (Get-Content -LiteralPath $path -Raw -Encoding UTF8) | ConvertFrom-Json
+    $items = @()
+    $index = 0
+    foreach ($it in @($ros.items)) {
+        $items += New-Object psobject -Property @{
+            Id       = [string]$it.id
+            Kind     = [string]$it.kind
+            Type     = [string](Get-Prop $it 'type' '')
+            File     = [string](Get-Prop $it 'file' '')
+            Fallback = [string](Get-Prop $it 'fallback' '')
+            Order    = $index
         }
+        $index += 1
     }
+    $script:Show = $items
+    $script:Finale = New-Object psobject -Property @{
+        LiveSlot        = [string](Get-Prop $ros.finale 'live_slot' '15')
+        SignoffFile     = [string](Get-Prop $ros.finale.signoff 'file' '')
+        SignoffFallback = [string](Get-Prop $ros.finale.signoff 'fallback' '')
+    }
+    $spares = @()
+    foreach ($sp in @(Get-Prop $ros 'spares' @())) {
+        $spares += New-Object psobject -Property @{ File = [string](Get-Prop $sp 'file' ''); Fallback = [string](Get-Prop $sp 'fallback' '') }
+    }
+    $script:Spares = $spares
+    Write-DjLog ("Run of show: {0} items ({1} canned, {2} live), {3} spares." -f $items.Count, @($items | Where-Object { $_.Kind -eq 'canned' }).Count, @($items | Where-Object { $_.Kind -eq 'live' }).Count, $spares.Count)
 }
 
-function Save-PlayedLog {
-    param([string]$ClipId)
-    $script:PlayedIds += $ClipId
-    $entries = @()
-    $path = Get-PlayedPath
-    if (Test-Path -LiteralPath $path) {
-        try {
-            $existing = (Get-Content -LiteralPath $path -Raw -Encoding UTF8) | ConvertFrom-Json
-            if ($existing.PSObject.Properties.Name -contains 'played') {
-                foreach ($item in @($existing.played)) { $entries += $item }
-            }
-        } catch { }
-    }
-    $entries += New-Object psobject -Property @{
-        id       = $ClipId
-        playedAt = [DateTimeOffset]::Now.ToString('o')
-    }
-    Ensure-Directory (Split-Path -Parent $path)
-    $payload = New-Object psobject -Property @{ played = @($entries) }
-    ($payload | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $path -Encoding UTF8
+function Get-CannedPath {
+    param([string]$File, [string]$Fallback)
+    $primary = Resolve-RepoPath $File
+    if ($primary -and (Test-Path -LiteralPath $primary)) { return $primary }
+    $cached = $null
+    if ($File) { $cached = Join-Path (Join-Path $script:Config.CacheDir 'canned') ($File.Replace('/', [string][IO.Path]::DirectorySeparatorChar)) }
+    if ($cached -and (Test-Path -LiteralPath $cached)) { return $cached }
+    $fb = Resolve-RepoPath $Fallback
+    if ($fb -and (Test-Path -LiteralPath $fb)) { return $fb }
+    return $null
 }
 
-function Copy-BundledClipsToCache {
-    $bundled = Join-Path $script:RepoRoot 'manifest.json'
-    if (-not (Test-Path -LiteralPath $bundled)) { return }
-    try {
-        $manifest = (Get-Content -LiteralPath $bundled -Raw -Encoding UTF8) | ConvertFrom-Json
-    } catch { return }
-
-    Ensure-Directory $script:Config.CacheDir
-    Ensure-Directory (Get-CacheClipsDir)
-    $cachedManifest = Get-CachedManifestPath
-    if (-not (Test-Path -LiteralPath $cachedManifest)) {
-        Copy-Item -LiteralPath $bundled -Destination $cachedManifest -Force
-    }
-    foreach ($clip in @($manifest.clips)) {
-        $rel = [string]$clip.file
-        if ([string]::IsNullOrWhiteSpace($rel)) { continue }
-        $src = Join-Path $script:RepoRoot ($rel.Replace('/', '\'))
-        $dest = Join-Path $script:Config.CacheDir ($rel.Replace('/', '\'))
-        $destDir = Split-Path -Parent $dest
-        Ensure-Directory $destDir
-        if ((Test-Path -LiteralPath $src) -and -not (Test-Path -LiteralPath $dest)) {
-            Copy-Item -LiteralPath $src -Destination $dest -Force
-        }
-    }
-    if ($null -eq $script:Manifest) {
-        try { $script:Manifest = (Get-Content -LiteralPath $cachedManifest -Raw -Encoding UTF8) | ConvertFrom-Json } catch { }
-    }
-}
-
-function Get-ManifestBaseUrl {
-    $url = [string]$script:Config.ManifestUrl
-    $trim = $url.TrimEnd('/')
+function Get-RawBaseUrl {
+    $trim = ([string]$script:Config.ManifestUrl).TrimEnd('/')
     $slash = $trim.LastIndexOf('/')
     if ($slash -gt 0) { return $trim.Substring(0, $slash) }
     return $trim
 }
 
-function Invoke-Download {
-    param([string]$Url, [string]$OutFile)
-    $tmp = $OutFile + '.download'
-    $dir = Split-Path -Parent $OutFile
-    Ensure-Directory $dir
-    Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing -UserAgent 'DJSantaHelper/1.0' -TimeoutSec 30
-    if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force }
-    Move-Item -LiteralPath $tmp -Destination $OutFile -Force
-}
-
-function Sync-ClipsFromGitHub {
-    $url = [string]$script:Config.ManifestUrl
-    try {
-        $tmpManifest = Join-Path $script:Config.CacheDir 'manifest.json.download'
-        Invoke-Download -Url $url -OutFile $tmpManifest
-        $fresh = (Get-Content -LiteralPath $tmpManifest -Raw -Encoding UTF8) | ConvertFrom-Json
-        $base = Get-ManifestBaseUrl
-        $downloaded = 0
-        foreach ($clip in @($fresh.clips)) {
-            $rel = [string]$clip.file
-            if ([string]::IsNullOrWhiteSpace($rel)) { continue }
-            $clipUrl = $null
-            if ($clip.PSObject.Properties.Name -contains 'url' -and -not [string]::IsNullOrWhiteSpace([string]$clip.url)) {
-                $clipUrl = [string]$clip.url
-            } else {
-                $clipUrl = ($base.TrimEnd('/') + '/' + ($rel.TrimStart('/')))
-            }
-            $dest = Join-Path $script:Config.CacheDir ($rel.Replace('/', '\'))
-            $needs = $true
-            if (Test-Path -LiteralPath $dest) {
-                $needs = $false
-                # Re-download if the manifest created stamp is newer than the cached file.
-                if ($clip.PSObject.Properties.Name -contains 'created') {
-                    $created = ConvertFrom-Iso8601 ([string]$clip.created)
-                    if ($null -ne $created) {
-                        $localWrite = (Get-Item -LiteralPath $dest).LastWriteTimeUtc
-                        if ($created.UtcDateTime -gt $localWrite.AddSeconds(2)) { $needs = $true }
-                    }
-                }
-            }
-            if ($needs) {
-                Invoke-Download -Url $clipUrl -OutFile $dest
-                $downloaded += 1
-            }
-        }
-        $finalPath = Get-CachedManifestPath
-        if (Test-Path -LiteralPath $finalPath) { Remove-Item -LiteralPath $finalPath -Force }
-        Move-Item -LiteralPath $tmpManifest -Destination $finalPath -Force
-        $script:Manifest = $fresh
-        $script:LastSyncOk = $true
-        $script:LastSyncAt = Get-Date
-        if ($downloaded -gt 0) {
-            $script:LastSyncMessage = ("OK, {0} new clip(s)" -f $downloaded)
-        } else {
-            $script:LastSyncMessage = 'OK, cache up to date'
-        }
-        Write-Info ("Sync {0}." -f $script:LastSyncMessage)
-        return $true
-    } catch {
-        $script:LastSyncOk = $false
-        $script:LastSyncAt = Get-Date
-        $script:LastSyncMessage = ("FAILED: {0}" -f $_.Exception.Message)
-        $script:LastError = $_.Exception.Message
-        Write-Info ("Sync failed; using cached / bundled clips. ({0})" -f $_.Exception.Message)
-        $cached = Get-CachedManifestPath
-        if ($null -eq $script:Manifest -and (Test-Path -LiteralPath $cached)) {
-            try { $script:Manifest = (Get-Content -LiteralPath $cached -Raw -Encoding UTF8) | ConvertFrom-Json } catch { }
-        }
-        return $false
+function Sync-MissingCanned {
+    # Pull any canned show file that is missing locally from GitHub raw (best effort).
+    if (-not [bool]$script:Config.DownloadMissingCanned) { return }
+    $files = @()
+    foreach ($it in $script:Show) { if ($it.Kind -eq 'canned' -and $it.File) { $files += $it.File } }
+    if ($script:Finale.SignoffFile) { $files += $script:Finale.SignoffFile }
+    foreach ($sp in $script:Spares) { if ($sp.File) { $files += $sp.File } }
+    $got = 0
+    foreach ($rel in $files) {
+        $primary = Resolve-RepoPath $rel
+        if (Test-Path -LiteralPath $primary) { continue }
+        $dest = Join-Path (Join-Path $script:Config.CacheDir 'canned') ($rel.Replace('/', [string][IO.Path]::DirectorySeparatorChar))
+        if (Test-Path -LiteralPath $dest) { continue }
+        try {
+            Save-RemoteFile -RepoPath $rel -Url '' -OutFile $dest
+            $got += 1
+        } catch { }
+    }
+    if ($got -gt 0) { Write-DjLog ("Downloaded {0} missing canned clip(s) from GitHub." -f $got) }
+    foreach ($it in $script:Show) {
+        if ($it.Kind -ne 'canned') { continue }
+        $p = Get-CannedPath $it.File $it.Fallback
+        if (-not $p) { Write-DjLog ("WARNING: spot {0} has no audio file ({1}); it will be skipped." -f $it.Id, $it.File) }
+        elseif ($it.Fallback -and $p -eq (Resolve-RepoPath $it.Fallback)) { Write-DjLog ("Note: spot {0} is using the stand-in {1}." -f $it.Id, $it.Fallback) }
     }
 }
 
-function Get-ClipLocalPath {
-    param($Clip)
-    $rel = [string]$Clip.file
-    if ([string]::IsNullOrWhiteSpace($rel)) { return $null }
-    $inCache = Join-Path $script:Config.CacheDir ($rel.Replace('/', '\'))
-    if (Test-Path -LiteralPath $inCache) { return $inCache }
-    $inRepo = Join-Path $script:RepoRoot ($rel.Replace('/', '\'))
-    if (Test-Path -LiteralPath $inRepo) { return $inRepo }
-    return $null
+function Get-StatePath {
+    $safe = ([string]$script:Config.EventKey) -replace '[^A-Za-z0-9_.-]', '_'
+    return (Join-Path $script:Config.CacheDir ("state-{0}.json" -f $safe))
 }
 
-function Test-ClipExpired {
-    param($Clip)
-    $type = [string]$Clip.type
-    if ($type -ne 'leaderboard') { return $false }
-    $example = $false
-    if ($Clip.PSObject.Properties.Name -contains 'example') { $example = [bool]$Clip.example }
-    # Example standings clips stay available for desk tests and do not expire.
-    if ($example) { return $false }
-    if (-not ($Clip.PSObject.Properties.Name -contains 'created')) { return $true }
-    $created = ConvertFrom-Iso8601 ([string]$Clip.created)
-    if ($null -eq $created) { return $true }
-    $age = ([DateTimeOffset]::Now - $created).TotalMinutes
-    return ($age -gt [int]$script:Config.LeaderboardMaxAgeMinutes)
+function New-State {
+    return New-Object psobject -Property @{
+        event_key          = [string]$script:Config.EventKey
+        consumed           = @()
+        played_live        = @()
+        last_live_created  = ''
+        spare_index        = 0
+        spots_played       = 0
+        finale_done        = $false
+        updated            = [DateTimeOffset]::Now.ToString('o')
+    }
 }
 
-function Test-ClipPlayableLeaderboard {
-    param($Clip)
-    $example = $false
-    if ($Clip.PSObject.Properties.Name -contains 'example') { $example = [bool]$Clip.example }
-    if ($example -and -not [bool]$script:Config.AllowExampleLeaderboard) { return $false }
-    if (Test-ClipExpired $Clip) { return $false }
+function Read-State {
+    $script:State = New-State
+    $path = Get-StatePath
+    if ($ResetState -or -not [bool]$script:Config.ResumeState -or -not (Test-Path -LiteralPath $path)) {
+        if ($ResetState) { Write-DjLog "ResetState: starting the show from spot 1." }
+        return
+    }
+    try {
+        $s = (Get-Content -LiteralPath $path -Raw -Encoding UTF8) | ConvertFrom-Json
+        $updated = ConvertFrom-Iso8601 ((Get-Prop $s 'updated' ''))
+        if ($null -eq $updated -or ([DateTimeOffset]::Now - $updated).TotalHours -gt [double]$script:Config.ResumeStateMaxAgeHours) {
+            Write-DjLog "Saved progress is old; starting the show from spot 1."
+            return
+        }
+        if ([bool](Get-Prop $s 'finale_done' $false)) {
+            Write-DjLog "Saved progress says the finale already played; starting fresh. (Use a new EventKey for a new night.)"
+            return
+        }
+        $script:State.consumed = @(Get-Prop $s 'consumed' @())
+        $script:State.played_live = @(Get-Prop $s 'played_live' @())
+        $script:State.last_live_created = (Get-Prop $s 'last_live_created' '')
+        $script:State.spare_index = [int](Get-Prop $s 'spare_index' 0)
+        $script:State.spots_played = [int](Get-Prop $s 'spots_played' 0)
+        if ($script:State.spots_played -gt 0) { $script:LastSpotAt = Get-Date }
+        Write-DjLog ("Resumed saved progress: {0} spot(s) played, done: {1}" -f $script:State.spots_played, ($script:State.consumed -join ','))
+    } catch {
+        Write-DjLog ("Could not read saved progress ({0}); starting fresh." -f $_.Exception.Message)
+    }
+}
+
+function Save-State {
+    try {
+        $script:State.updated = [DateTimeOffset]::Now.ToString('o')
+        $path = Get-StatePath
+        $tmp = $path + '.tmp'
+        $out = New-Object psobject -Property ([ordered]@{
+            event_key         = [string]$script:State.event_key
+            consumed          = [string[]]@($script:State.consumed)
+            played_live       = [string[]]@($script:State.played_live)
+            last_live_created = $script:State.last_live_created
+            spare_index       = [int]$script:State.spare_index
+            spots_played      = [int]$script:State.spots_played
+            finale_done       = [bool]$script:State.finale_done
+            updated           = [string]$script:State.updated
+        })
+        ($out | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $tmp -Encoding UTF8
+        Move-Item -LiteralPath $tmp -Destination $path -Force
+    } catch {
+        Write-DjLog ("Could not save progress: {0}" -f $_.Exception.Message)
+    }
+}
+
+function Test-Consumed { param([string]$Id) return (@($script:State.consumed) -contains $Id) }
+function Set-Consumed { param([string]$Id) if (-not (Test-Consumed $Id)) { $script:State.consumed = @($script:State.consumed) + $Id } }
+
+# ---------------------------------------------------------------------------
+# Live clips: sync, verify, select
+# ---------------------------------------------------------------------------
+
+function Get-FileSha256 {
+    param([string]$Path)
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Get-SlotOrder {
+    param([string]$Slot)
+    if ($Slot -eq 'next') { return -1 }
+    foreach ($it in $script:Show) { if ($it.Id -eq $Slot) { return [int]$it.Order } }
+    if ($Slot -match '^OT(\d+)$') { return 1000 + [int]$Matches[1] }
+    if ($Slot -eq $script:Finale.LiveSlot) { return 5000 }
+    return 4000
+}
+
+function Test-LiveEntryShape {
+    # Returns '' if the entry is acceptable, else a reason string.
+    param($Entry)
+    $slot = [string](Get-Prop $Entry 'slot' '')
+    $ek = [string](Get-Prop $Entry 'event_key' '')
+    $file = [string](Get-Prop $Entry 'file' '')
+    $url = [string](Get-Prop $Entry 'url' '')
+    $sha = [string](Get-Prop $Entry 'sha256' '')
+    $size = [long](Get-Prop $Entry 'size' 0)
+    if (-not $slot) { return 'no slot' }
+    if ($ek -ne [string]$script:Config.EventKey) { return ("event_key '{0}' is not tonight's '{1}'" -f $ek, $script:Config.EventKey) }
+    if (-not $file -and -not $url) { return 'no file/url' }
+    if (-not $sha -and $size -le 0) { return 'no sha256 or size' }
+    if ([bool](Get-Prop $Entry 'example' $false) -and -not [bool]$script:Config.AllowExampleLeaderboard) { return 'example clip (AllowExampleLeaderboard is false)' }
+    $name = [IO.Path]::GetFileName(($file, $url | Where-Object { $_ } | Select-Object -First 1))
+    if (-not $name.StartsWith($slot + '-')) { return ("file name '{0}' does not start with slot '{1}-'" -f $name, $slot) }
+    $created = ConvertFrom-Iso8601 ((Get-Prop $Entry 'created_at' ''))
+    if ($null -eq $created) { return 'no created_at' }
+    return ''
+}
+
+function Invoke-HttpGet {
+    # Small HttpWebRequest wrapper (same behavior on PS 5.1 and 7): supports ETag / 304
+    # and streams to a temp file. Returns @{ Status; ETag; Text }.
+    param([string]$Url, [string]$Accept = '*/*', [string]$ETag = '', [string]$OutFile = '')
+    $req = [System.Net.WebRequest]::Create($Url)
+    $req.Method = 'GET'
+    $req.UserAgent = 'DJElfKingAutopilot/2.0'
+    $req.Accept = $Accept
+    $req.Timeout = 20000
+    $req.ReadWriteTimeout = 30000
+    $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+    $req.Headers['Cache-Control'] = 'no-cache'
+    if ($ETag) { $req.Headers['If-None-Match'] = $ETag }
+    $resp = $null
+    try {
+        $resp = $req.GetResponse()
+    } catch [System.Net.WebException] {
+        $r = $_.Exception.Response
+        if ($null -ne $r) {
+            $code = [int]$r.StatusCode
+            $r.Close()
+            if ($code -eq 304) { return @{ Status = 304; ETag = $ETag; Text = $null } }
+            throw (New-Object System.Exception ("HTTP {0} for {1}" -f $code, $Url))
+        }
+        throw
+    }
+    try {
+        $result = @{ Status = [int]$resp.StatusCode; ETag = [string]$resp.Headers['ETag']; Text = $null }
+        $stream = $resp.GetResponseStream()
+        if ($OutFile) {
+            Ensure-Directory (Split-Path -Parent $OutFile)
+            $tmp = $OutFile + '.download'
+            $fs = [System.IO.File]::Create($tmp)
+            try { $stream.CopyTo($fs) } finally { $fs.Close() }
+            if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force }
+            Move-Item -LiteralPath $tmp -Destination $OutFile -Force
+        } else {
+            $sr = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+            try { $result.Text = $sr.ReadToEnd() } finally { $sr.Close() }
+        }
+        return $result
+    } finally {
+        $resp.Close()
+    }
+}
+
+function Get-GitHubApiUrl {
+    param([string]$RepoPath)
+    return ("https://api.github.com/repos/{0}/contents/{1}?ref={2}" -f $script:Config.GitHubRepo, $RepoPath.TrimStart('/'), $script:Config.GitHubBranch)
+}
+
+function Test-ApiUsable {
+    if ($script:Config.LiveSource -ne 'github' -or -not [bool]$script:Config.UseGitHubApi) { return $false }
+    if ($null -ne $script:ApiBackoffUntil -and (Get-Date) -lt $script:ApiBackoffUntil) { return $false }
     return $true
 }
 
-function Get-AvailableClips {
-    param([string]$Type)
-    if ($null -eq $script:Manifest) { return @() }
-    $list = @()
-    foreach ($clip in @($script:Manifest.clips)) {
-        if ($Type -and [string]$clip.type -ne $Type) { continue }
-        $path = Get-ClipLocalPath $clip
-        if ([string]::IsNullOrWhiteSpace($path)) { continue }
-        $list += $clip
-    }
-    return $list
+function Set-ApiBackoff {
+    param([string]$Why)
+    $script:ApiBackoffUntil = (Get-Date).AddMinutes(10)
+    Write-DjLog ("GitHub API unavailable ({0}); using raw.githubusercontent.com for 10 min (it can lag up to 5 min)." -f $Why)
 }
 
-function Select-NextClip {
-    param(
-        [string]$PreferredType,
-        [switch]$Quiet
-    )
-
-    $pools = @()
-    if ($PreferredType) {
-        $pools = @($PreferredType)
-    } else {
-        $pools = @('leaderboard', 'intro', 'evergreen')
-    }
-
-    foreach ($type in $pools) {
-        $candidates = @(Get-AvailableClips -Type $type)
-        foreach ($clip in $candidates) {
-            if ($type -eq 'leaderboard' -and -not (Test-ClipPlayableLeaderboard $clip)) { continue }
-            if ($script:PlayedIds -contains [string]$clip.id) { continue }
-            return $clip
+function Save-RemoteFile {
+    # Download a repo file (live clip / canned clip): GitHub API first, raw URL as fallback.
+    param([string]$RepoPath, [string]$Url, [string]$OutFile)
+    if (-not $Url -and (Test-ApiUsable)) {
+        try {
+            [void](Invoke-HttpGet -Url (Get-GitHubApiUrl $RepoPath) -Accept 'application/vnd.github.raw' -OutFile $OutFile)
+            return
+        } catch {
+            if ($_.Exception.Message -match 'HTTP (403|429)') { Set-ApiBackoff $_.Exception.Message }
         }
     }
+    if (-not $Url) { $Url = (Get-RawBaseUrl) + '/' + $RepoPath.TrimStart('/') }
+    [void](Invoke-HttpGet -Url $Url -OutFile $OutFile)
+}
 
-    # Offline / exhausted fallback: replay a cached evergreen clip.
-    if (-not $PreferredType -or $PreferredType -eq 'evergreen') {
-        $evergreen = @(Get-AvailableClips -Type 'evergreen')
-        if ($evergreen.Count -gt 0) {
-            if (-not $Quiet) {
-                Write-Info "All unplayed clips are used up; replaying an evergreen clip."
+function Read-LiveManifest {
+    # Returns the parsed manifest, or throws.
+    if ($script:Config.LiveSource -eq 'local') {
+        $p = Join-Path $script:Config.LocalLiveDir 'manifest.json'
+        if (-not (Test-Path -LiteralPath $p)) { return (New-Object psobject -Property @{ live = @(); final = $false }) }
+        return ((Get-Content -LiteralPath $p -Raw -Encoding UTF8) | ConvertFrom-Json)
+    }
+    $cachePath = Join-Path $script:Config.CacheDir 'manifest.json'
+    if (Test-ApiUsable) {
+        try {
+            $etag = ''
+            if ($script:ManifestETag -and (Test-Path -LiteralPath $cachePath)) { $etag = $script:ManifestETag }
+            $r = Invoke-HttpGet -Url (Get-GitHubApiUrl 'manifest.json') -Accept 'application/vnd.github.raw' -ETag $etag
+            if ($r.Status -eq 304) {
+                $script:ManifestVia = 'api (unchanged)'
+            } else {
+                $parsed = $r.Text | ConvertFrom-Json   # validate before caching
+                Set-Content -LiteralPath $cachePath -Value $r.Text -Encoding UTF8
+                $script:ManifestETag = $r.ETag
+                $script:ManifestVia = 'api'
+                return $parsed
             }
-            return $evergreen[0]
+            return ((Get-Content -LiteralPath $cachePath -Raw -Encoding UTF8) | ConvertFrom-Json)
+        } catch {
+            if ($_.Exception.Message -match 'HTTP (403|429)') { Set-ApiBackoff $_.Exception.Message }
+            else { Write-DjLog ("GitHub API manifest fetch failed ({0}); trying raw." -f $_.Exception.Message) }
         }
+    }
+    $url = [string]$script:Config.ManifestUrl
+    if ([bool]$script:Config.ManifestCacheBust) {
+        $sep = '?'
+        if ($url.Contains('?')) { $sep = '&' }
+        $url = "{0}{1}t={2}" -f $url, $sep, [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    }
+    $r2 = Invoke-HttpGet -Url $url
+    $parsed2 = $r2.Text | ConvertFrom-Json
+    Set-Content -LiteralPath $cachePath -Value $r2.Text -Encoding UTF8
+    $script:ManifestETag = ''
+    $script:ManifestVia = 'raw'
+    return $parsed2
+}
+
+function Sync-LiveClips {
+    try {
+        $m = Read-LiveManifest
+        $liveDir = Join-Path (Join-Path $script:Config.CacheDir 'live') (([string]$script:Config.EventKey) -replace '[^A-Za-z0-9_.-]', '_')
+        Ensure-Directory $liveDir
+        $verified = @()
+        $newCount = 0
+        $finalEntry = $false
+        foreach ($e in @(Get-Prop $m 'live' @())) {
+            $why = Test-LiveEntryShape $e
+            $file = [string](Get-Prop $e 'file' '')
+            $url = [string](Get-Prop $e 'url' '')
+            $tag = "{0}:{1}" -f (Get-Prop $e 'slot' '?'), ($file + $url)
+            if ($why) {
+                if (-not $script:RejectedLogged.ContainsKey($tag)) {
+                    $script:RejectedLogged[$tag] = $true
+                    # Other events' clips are expected (old nights, desk tests); log them quietly once.
+                    Write-DjLog ("Ignoring live clip {0}: {1}" -f $tag, $why)
+                }
+                continue
+            }
+            $name = [IO.Path]::GetFileName(($file, $url | Where-Object { $_ } | Select-Object -First 1))
+            $dest = Join-Path $liveDir $name
+            $sha = ([string](Get-Prop $e 'sha256' '')).ToLowerInvariant()
+            $size = [long](Get-Prop $e 'size' 0)
+            $ok = $false
+            if (Test-Path -LiteralPath $dest) { $ok = Test-ClipVerified -Path $dest -Sha $sha -Size $size }
+            if (-not $ok) {
+                try {
+                    if ($script:Config.LiveSource -eq 'local') {
+                        $src = Join-Path $script:Config.LocalLiveDir ($file.Replace('/', [string][IO.Path]::DirectorySeparatorChar))
+                        Copy-Item -LiteralPath $src -Destination ($dest + '.download') -Force
+                        Move-Item -LiteralPath ($dest + '.download') -Destination $dest -Force
+                    } else {
+                        Save-RemoteFile -RepoPath $file -Url $url -OutFile $dest
+                    }
+                    $ok = Test-ClipVerified -Path $dest -Sha $sha -Size $size
+                    if ($ok) { $newCount += 1; Write-DjLog ("Live clip ready: slot {0} -> {1}" -f $e.slot, $name) }
+                    else {
+                        $fk = 'fail:' + $name
+                        if (-not $script:RejectedLogged.ContainsKey($fk)) { $script:RejectedLogged[$fk] = 0 }
+                        $script:RejectedLogged[$fk] = [int]$script:RejectedLogged[$fk] + 1
+                        if ([int]$script:RejectedLogged[$fk] -le 3) { Write-DjLog ("Live clip {0} FAILED verification (size/sha256 mismatch); not playing it, retrying next sync." -f $name) }
+                        Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+                    }
+                } catch {
+                    Write-DjLog ("Live clip {0} download failed: {1}" -f $name, $_.Exception.Message)
+                    $ok = $false
+                }
+            }
+            if (-not $ok) { continue }
+            $isFinal = [bool](Get-Prop $e 'final' $false)
+            if ($isFinal) { $finalEntry = $true }
+            $verified += New-Object psobject -Property @{
+                Name    = $name
+                Slot    = [string]$e.slot
+                Order   = Get-SlotOrder ([string]$e.slot)
+                Created = ConvertFrom-Iso8601 ($e.created_at)
+                Final   = $isFinal
+                Path    = $dest
+                Example = [bool](Get-Prop $e 'example' $false)
+            }
+        }
+        $script:LiveClips = $verified
+        $topFinal = $false
+        $topFinal = [bool](Get-Prop $m 'final' $false)
+        $mEvent = [string](Get-Prop $m 'event_key' '')
+        if ($topFinal -and $mEvent -and $mEvent -ne [string]$script:Config.EventKey) { $topFinal = $false }
+        if (($topFinal -or $finalEntry) -and -not $script:FinalFlag) {
+            $script:FinalFlag = $true
+            Write-DjLog "FINAL flag is set in the manifest: finale at the next song boundary."
+        }
+        $script:LastSyncAt = Get-Date
+        $script:LastSyncMessage = ("OK via {0}, {1} live clip(s) verified" -f $script:ManifestVia, $verified.Count)
+        if ($newCount -gt 0) { $script:LastSyncMessage += (", {0} new" -f $newCount) }
+    } catch {
+        $script:LastSyncAt = Get-Date
+        $script:LastSyncMessage = ("FAILED ({0})" -f $_.Exception.Message)
+        Write-DjLog ("Sync failed, keeping what we have: {0}" -f $_.Exception.Message)
+    }
+}
+
+function Test-ClipVerified {
+    param([string]$Path, [string]$Sha, [long]$Size)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    $len = (Get-Item -LiteralPath $Path).Length
+    if ($len -le 0) { return $false }
+    if ($Size -gt 0 -and $len -ne $Size) { return $false }
+    if ($Sha) { return ((Get-FileSha256 $Path) -eq $Sha) }
+    return $true
+}
+
+function Get-FirstUnconsumed {
+    param([string]$Kind)
+    foreach ($it in $script:Show) {
+        if (Test-Consumed $it.Id) { continue }
+        if ($Kind -and $it.Kind -ne $Kind) { continue }
+        return $it
     }
     return $null
 }
 
-function Get-NextClipPreview {
-    $clip = Select-NextClip -Quiet
-    if ($null -eq $clip) { return '(none ready)' }
-    $label = [string]$clip.id
-    if ($clip.PSObject.Properties.Name -contains 'example' -and [bool]$clip.example) {
-        $label = $label + ' (example)'
+function Get-LiveCandidate {
+    # Newest verified live clip that is not played, not stale and not superseded.
+    $lastCreated = ConvertFrom-Iso8601 ($script:State.last_live_created)
+    $firstLive = Get-FirstUnconsumed -Kind 'live'
+    $minOrder = 999999
+    if ($null -ne $firstLive) { $minOrder = [int]$firstLive.Order }
+    else { $minOrder = 0 }   # no live slots left on the timeline: overtime extras (OT5, OT6...)
+    $best = $null
+    foreach ($c in $script:LiveClips) {
+        if ($c.Final) { continue }                                  # finals wait for the finale
+        if ($c.Slot -eq $script:Finale.LiveSlot) { continue }
+        if (@($script:State.played_live) -contains $c.Name) { continue }
+        if ($null -ne $lastCreated -and $c.Created -le $lastCreated) { continue }   # superseded
+        $age = ([DateTimeOffset]::Now - $c.Created).TotalMinutes
+        if ($age -gt [double]$script:Config.LiveMaxAgeMinutes) { continue }      # stale standings
+        if ($c.Slot -ne 'next' -and $c.Order -lt $minOrder) { continue }         # for a slot already passed
+        if ($null -eq $best -or $c.Created -gt $best.Created) { $best = $c }
     }
-    if (Test-ClipExpired $clip) { $label = $label + ' (expired)' }
-    return $label
+    return $best
+}
+
+function Get-NextSpare {
+    $n = @($script:Spares).Count
+    if ($n -eq 0) { return $null }
+    for ($i = 0; $i -lt $n; $i++) {
+        $idx = ([int]$script:State.spare_index + $i) % $n
+        $sp = $script:Spares[$idx]
+        $p = Get-CannedPath $sp.File $sp.Fallback
+        if (-not $p) { continue }
+        if ($n -gt 1 -and ($script:RecentFiles | Select-Object -Last 1) -eq $p) { continue }
+        $script:State.spare_index = ($idx + 1) % $n
+        return $p
+    }
+    return $null
+}
+
+# Decide what to play at this gap. Returns a plain plan object (Files, Label,
+# Action + data); Apply-SpotPlan updates the saved progress afterwards.
+function New-Plan {
+    param([string[]]$Files, [string]$Label, [string]$Action)
+    return New-Object psobject -Property @{
+        Files = @($Files); Label = $Label; Action = $Action; IsFinale = ($Action -eq 'finale')
+        LiveName = ''; LiveCreated = ''; LiveSlot = ''; LiveOrder = 0; CannedId = ''
+    }
+}
+
+function Get-SpotPlan {
+    if ($script:FinalFlag) {
+        $files = @()
+        $finalClip = $null
+        foreach ($c in $script:LiveClips) {
+            if (-not ($c.Final -or $c.Slot -eq $script:Finale.LiveSlot)) { continue }
+            if ($null -eq $finalClip -or $c.Created -gt $finalClip.Created) { $finalClip = $c }
+        }
+        $label = 'FINALE: '
+        if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0} + " -f $finalClip.Name) }
+        else { $label += '(no final live clip, sign-off only) ' }
+        $signoff = Get-CannedPath $script:Finale.SignoffFile $script:Finale.SignoffFallback
+        if ($signoff) { $files += $signoff; $label += 'sign-off' }
+        $plan = New-Plan -Files $files -Label $label -Action 'finale'
+        if ($null -ne $finalClip) { $plan.LiveName = $finalClip.Name }
+        return $plan
+    }
+
+    $live = Get-LiveCandidate
+    $current = Get-FirstUnconsumed
+    if ($null -ne $live -and ($live.Slot -eq 'next' -or $null -eq $current -or $current.Kind -eq 'live' -or $live.Order -le $current.Order)) {
+        $plan = New-Plan -Files @($live.Path) -Label ("live {0} (slot {1})" -f $live.Name, $live.Slot) -Action 'live'
+        $plan.LiveName = $live.Name
+        $plan.LiveCreated = $live.Created.ToString('o')
+        $plan.LiveSlot = $live.Slot
+        $plan.LiveOrder = $live.Order
+        return $plan
+    }
+
+    # Next canned spot. If the current slot is live (clip not ready), hold it and borrow the next canned one.
+    if ($null -ne $current -and $current.Kind -eq 'live') {
+        Write-DjLog ("Live slot {0} has no clip yet; holding it and playing the next canned spot." -f $current.Id)
+    }
+    foreach ($it in $script:Show) {
+        if ($it.Kind -ne 'canned' -or (Test-Consumed $it.Id)) { continue }
+        $p = Get-CannedPath $it.File $it.Fallback
+        if (-not $p) {
+            Write-DjLog ("Spot {0} has no audio file; skipping it." -f $it.Id)
+            Set-Consumed $it.Id
+            continue
+        }
+        $plan = New-Plan -Files @($p) -Label ("spot {0} ({1})" -f $it.Id, [IO.Path]::GetFileName($p)) -Action 'canned'
+        $plan.CannedId = $it.Id
+        return $plan
+    }
+
+    $spare = Get-NextSpare
+    if ($spare) {
+        return (New-Plan -Files @($spare) -Label ("spare {0}" -f [IO.Path]::GetFileName($spare)) -Action 'spare')
+    }
+    return $null
+}
+
+function Apply-SpotPlan {
+    param($Plan)
+    switch ($Plan.Action) {
+        'finale' {
+            if ($Plan.LiveName) { $script:State.played_live = @($script:State.played_live) + $Plan.LiveName }
+            $script:State.finale_done = $true
+        }
+        'live' {
+            $script:State.played_live = @($script:State.played_live) + $Plan.LiveName
+            $script:State.last_live_created = $Plan.LiveCreated
+            if ($Plan.LiveSlot -eq 'next') {
+                $cur = Get-FirstUnconsumed
+                if ($null -ne $cur -and $cur.Kind -eq 'live') { Set-Consumed $cur.Id }
+            } else {
+                foreach ($it in $script:Show) {
+                    if ($it.Kind -eq 'live' -and $it.Order -le $Plan.LiveOrder) { Set-Consumed $it.Id }
+                }
+            }
+        }
+        'canned' { Set-Consumed $Plan.CannedId }
+        default { }
+    }
 }
 
 # ---------------------------------------------------------------------------
 # Playback
 # ---------------------------------------------------------------------------
-
-function Initialize-MediaPlayerAssembly {
-    Add-Type -AssemblyName PresentationCore
-}
 
 function Play-Mp3File {
     param([string]$Path, [double]$Volume)
@@ -649,23 +1030,21 @@ function Play-Mp3File {
         $player.Open((New-Object System.Uri $full))
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         while (-not $player.NaturalDuration.HasTimeSpan) {
-            if ($sw.ElapsedMilliseconds -gt 8000) {
-                throw ("Timed out opening clip: {0}" -f $full)
-            }
+            if ($sw.ElapsedMilliseconds -gt 8000) { throw ("Timed out opening clip: {0}" -f $full) }
             Start-Sleep -Milliseconds 50
         }
         $duration = $player.NaturalDuration.TimeSpan
-        Write-Info ("Playing {0} ({1:n1}s)" -f ([IO.Path]::GetFileName($full)), $duration.TotalSeconds)
+        Write-DjLog ("  playing {0} ({1:n1}s)" -f ([IO.Path]::GetFileName($full)), $duration.TotalSeconds)
         $player.Play()
-        while ($player.Position -lt $duration) {
+        $hardStop = $duration.TotalMilliseconds + 5000
+        $sw.Restart()
+        while ($player.Position -lt $duration -and $sw.ElapsedMilliseconds -lt $hardStop) {
             if ([Console]::KeyAvailable) {
                 $k = [Console]::ReadKey($true)
                 if ($k.Key -eq 'Q') {
                     $script:Running = $false
-                    Write-Info "Quit requested during clip."
+                    Write-DjLog "Quit requested during a spot; stopping the clip."
                     break
-                } elseif ($k.Key -eq 'K') {
-                    Toggle-KillSwitch
                 }
             }
             Start-Sleep -Milliseconds 80
@@ -677,175 +1056,250 @@ function Play-Mp3File {
     }
 }
 
-function Invoke-DjClip {
-    param(
-        [string]$Reason,
-        [string]$PreferredType
-    )
-    if ($script:Killed) {
-        Write-Info "Kill switch is ON; interjections are stopped. Press K to re-enable."
+function Invoke-Spot {
+    param([string]$Reason)
+    $plan = $null
+    try { $plan = Get-SpotPlan } catch { Write-DjLog ("Could not pick a spot: {0}" -f $_.Exception.Message) }
+    if ($null -eq $plan -or @($plan.Files).Count -eq 0) {
+        Write-DjLog ("Spot due ({0}) but nothing is playable; letting the music run." -f $Reason)
+        Reset-Gap
         return
     }
-
-    $clip = Select-NextClip -PreferredType $PreferredType
-    if ($null -eq $clip) {
-        Write-Info ("No playable clip available ({0})." -f $Reason)
-        return
-    }
-    $path = Get-ClipLocalPath $clip
-    if (-not $path) {
-        Write-Info ("Clip {0} is in the manifest but the file is missing." -f $clip.id)
-        return
-    }
-
-    $script:LastClipId = [string]$clip.id
-    Write-Info ("Clip due ({0}): {1} [{2}]" -f $Reason, $clip.id, $clip.type)
-
-    if ($script:IsDryRun) {
-        Write-Info "DRY RUN: would pause the browser, play this clip, then resume. Playing the clip only."
-        Play-Mp3File -Path $path -Volume ([double]$script:Config.Volume)
-        Save-PlayedLog -ClipId ([string]$clip.id)
-        $script:SongsSinceClip = 0
-        return
-    }
-
-    $didPause = $false
+    Write-DjLog ("SPOT ({0}): {1}" -f $Reason, $plan.Label)
+    $how = ''
+    $played = $false
     try {
-        $didPause = Pause-BrowserMusic
-        Play-Mp3File -Path $path -Volume ([double]$script:Config.Volume)
+        if ($script:IsDryRun) {
+            Write-DjLog "  DRY RUN: not pausing Apple Music."
+        } else {
+            $how = Pause-BrowserMusic
+        }
+        foreach ($f in @($plan.Files)) {
+            if (-not $script:Running) { break }
+            Play-Mp3File -Path $f -Volume ([double]$script:Config.Volume)
+            $script:RecentFiles = @($script:RecentFiles + $f | Select-Object -Last 4)
+            $played = $true
+        }
     } catch {
-        $script:LastError = $_.Exception.Message
-        Write-Info ("Clip playback failed: {0}" -f $_.Exception.Message)
+        Write-DjLog ("Spot playback failed: {0}" -f $_.Exception.Message)
     } finally {
-        if ($didPause) {
-            Resume-BrowserMusic
+        if ($how) {
+            try { Resume-BrowserMusic -How $how } catch { Write-DjLog ("Resume failed: {0}" -f $_.Exception.Message); Send-MediaPlayPause }
         }
     }
-    Save-PlayedLog -ClipId ([string]$clip.id)
-    $script:SongsSinceClip = 0
+    # Apply even on a playback error, so a broken file is not retried forever.
+    try { Apply-SpotPlan $plan } catch { Write-DjLog ("State update failed: {0}" -f $_.Exception.Message) }
+    $script:State.spots_played = [int]$script:State.spots_played + 1
+    Save-State
+    Reset-Gap
+    if (-not $played) { Write-DjLog "  (spot did not play cleanly; moving on)" }
+    if ($plan.IsFinale) {
+        Write-DjLog "Finale done. Autopilot stopping; the music keeps playing."
+        $script:Running = $false
+    }
 }
 
-function Toggle-KillSwitch {
-    $script:Killed = -not $script:Killed
-    if ($script:Killed) {
-        Write-Info "Kill switch ON. Automatic and manual interjections are stopped. Press K again to resume."
-    } else {
-        Write-Info "Kill switch OFF. Interjections are enabled again."
+function Reset-Gap {
+    $script:LastSpotAt = Get-Date
+    $script:SongsSinceSpot = 0
+    $script:DueSince = $null
+    $script:PausedSince = $null
+    $script:RecentBoundaryAt = $null
+}
+
+# ---------------------------------------------------------------------------
+# Timing
+# ---------------------------------------------------------------------------
+
+function Get-GapMinutes {
+    if ($null -eq $script:LastSpotAt) { return ((Get-Date) - $script:StartedAt).TotalMinutes }
+    return ((Get-Date) - $script:LastSpotAt).TotalMinutes
+}
+
+function Test-SpotDue {
+    $gap = Get-GapMinutes
+    if ($script:FinalFlag) { return ($gap -ge 0.5) }
+    if ($null -eq $script:LastSpotAt) {
+        # First spot (welcome): at the first boundary, or after FirstSpotMaxWaitMinutes.
+        if (-not [bool]$script:Config.FirstSpotOnFirstBoundary) { return $true }
+        return ($script:SongsSinceSpot -ge 1 -or $gap -ge [double]$script:Config.FirstSpotMaxWaitMinutes)
+    }
+    if ($gap -ge [double]$script:Config.MaxGapMinutes) { return $true }
+    return ($script:SongsSinceSpot -ge [int]$script:Config.SongsBetweenSpots -and $gap -ge [double]$script:Config.MinGapMinutes)
+}
+
+# Would the boundary that is about to happen make a spot due? (for the pre-end trigger)
+function Test-SpotDueAtNextBoundary {
+    $saved = $script:SongsSinceSpot
+    $script:SongsSinceSpot = $saved + 1
+    try { return (Test-SpotDue) } finally { $script:SongsSinceSpot = $saved }
+}
+
+function Step-Autopilot {
+    if (-not $script:SessionApiOk) {
+        # TIME-ONLY: no track info at all. Space spots by the assumed song length.
+        $script:Mode = 'timeonly'
+        $target = [double]$script:Config.SongsBetweenSpots * [double]$script:Config.AssumedSongMinutes
+        $target = [Math]::Max([double]$script:Config.MinGapMinutes, [Math]::Min([double]$script:Config.MaxGapMinutes, $target))
+        if ($null -eq $script:LastSpotAt) { $target = 1.0 }
+        if ($script:FinalFlag) { $target = 0.5 }
+        if ((Get-GapMinutes) -ge $target) { Invoke-Spot -Reason 'time-only mode' }
+        return
+    }
+
+    $snap = Get-SessionSnapshot
+    $script:CurrentStatus = $snap.Status
+    if ($snap.Title) { $script:CurrentTitle = ("{0} -- {1}" -f $snap.Title, $snap.Artist) }
+    elseif (-not $snap.Present) { $script:CurrentTitle = '(no browser media session)' }
+    $now = Get-Date
+    $boundary = $false
+
+    # 1. Track change detection (title/artist change, or the same song restarting).
+    if ($snap.Key) {
+        if ($null -eq $script:LastTrackKey) {
+            $script:LastTrackKey = $snap.Key
+            $script:LastTrackChangeAt = $now
+            Write-DjLog ("Now watching: {0} [{1}]" -f $script:CurrentTitle, $snap.Status)
+        } elseif ($snap.Key -ne $script:LastTrackKey) {
+            $script:LastTrackKey = $snap.Key
+            $boundary = $true
+        } elseif ($snap.HasTimeline -and $script:LastPositionSec -gt 30 -and $snap.PositionSec -lt 5 -and $snap.Status -eq 'Playing') {
+            $boundary = $true   # same song again (repeat)
+        }
+    }
+    if ($snap.HasTimeline) { $script:LastPositionSec = $snap.PositionSec } else { $script:LastPositionSec = -1.0 }
+
+    # Welcome at playlist start: the first time we see music playing near the top of a song
+    # (or, with no timeline, the first time it starts after the helper saw it stopped/absent).
+    if (-not $script:SeenPlaying -and $snap.Status -ne 'Playing') { $script:SawNotPlaying = $true }
+    if (-not $script:SeenPlaying -and $snap.Status -eq 'Playing' -and $snap.Key) {
+        $script:SeenPlaying = $true
+        $atTop = ($snap.HasTimeline -and $snap.PositionSec -lt 15) -or (-not $snap.HasTimeline -and $script:SawNotPlaying)
+        if ($null -eq $script:LastSpotAt -and [bool]$script:Config.WelcomeAtPlaylistStart -and $atTop) {
+            Write-DjLog "Playlist just started; the welcome goes now."
+            $boundary = $true
+        }
+    }
+
+    if ($boundary) {
+        $script:LastTrackChangeAt = $now
+        if ($script:TitleStuck) { $script:TitleStuck = $false; Write-DjLog "Track changes are back; using song boundaries again." }
+        if ($null -ne $script:SkipChangeUntil -and $now -lt $script:SkipChangeUntil) {
+            Write-DjLog ("Track change (already counted): {0}" -f $script:CurrentTitle)
+            $script:SkipChangeUntil = $null
+            $boundary = $false
+        } else {
+            $script:SongsSinceSpot += 1
+            $script:RecentBoundaryAt = $now
+            Write-DjLog ("Track change ({0} since last spot): {1}" -f $script:SongsSinceSpot, $script:CurrentTitle)
+        }
+    }
+
+    # 2. Fallback when track changes stop arriving (title stuck, untitled, etc.):
+    #    count elapsed time as songs and stop waiting for boundaries that never come.
+    if ($snap.Status -eq 'Playing' -and -not $script:TitleStuck -and (($now - $script:LastTrackChangeAt).TotalMinutes -ge [double]$script:Config.TrackStuckMinutes)) {
+        $script:TitleStuck = $true
+        Write-DjLog ("No track change for {0:n1} min; switching to elapsed-time counting until a real track change shows up." -f ($now - $script:LastTrackChangeAt).TotalMinutes)
+    }
+    if ($script:TitleStuck -and $snap.Status -eq 'Playing') {
+        $ref = $script:LastTrackChangeAt
+        if ($null -ne $script:LastSpotAt -and $script:LastSpotAt -gt $ref) { $ref = $script:LastSpotAt }
+        $virtual = [int][Math]::Floor(($now - $ref).TotalMinutes / [double]$script:Config.AssumedSongMinutes)
+        if ($virtual -gt $script:SongsSinceSpot) {
+            $script:SongsSinceSpot = $virtual
+            Write-DjLog ("Elapsed-time count: {0} song(s) since last spot." -f $virtual)
+        }
+    }
+
+    # 3. Pre-end trigger: pause in the last second of the song, so the next song does not bleed in.
+    if ([bool]$script:Config.UseTimelineForTrackEnd -and $snap.HasTimeline -and $snap.Status -eq 'Playing') {
+        $remaining = $snap.EndSec - $snap.PositionSec
+        if ($remaining -le [double]$script:Config.EndOfTrackLeadSeconds -and $remaining -ge -2 -and (Test-SpotDueAtNextBoundary)) {
+            $script:SongsSinceSpot += 1
+            Invoke-Spot -Reason ("end of track, {0:n1}s left" -f $remaining)
+            # The boundary right after resume belongs to the song we just counted.
+            $script:SkipChangeUntil = (Get-Date).AddSeconds(45)
+            return
+        }
+    }
+
+    if (-not (Test-SpotDue)) { $script:DueSince = $null; $script:PausedSince = $null; return }
+    if ($null -eq $script:DueSince) {
+        $script:DueSince = $now
+        Write-DjLog ("Spot is due ({0} song(s), {1:n1} min since last spot); waiting for a song boundary." -f $script:SongsSinceSpot, (Get-GapMinutes))
+    }
+
+    # 4. Decide when to fire.
+    if (-not $snap.Present) {
+        # API works but the browser session is gone: no music to pause. Avoid long silence.
+        if ((Get-GapMinutes) -ge [double]$script:Config.MaxGapMinutes -or $null -eq $script:LastSpotAt -or $script:FinalFlag) {
+            Invoke-Spot -Reason 'no browser session'
+        }
+        return
+    }
+    if ($snap.Status -ne 'Playing') {
+        if ($null -eq $script:PausedSince) { $script:PausedSince = $now; Write-DjLog ("Music is {0} while a spot is due." -f $snap.Status) }
+        if (($now - $script:PausedSince).TotalSeconds -ge [int]$script:Config.PausedGraceSeconds) {
+            Invoke-Spot -Reason ("music {0}, filling the silence" -f $snap.Status)
+        }
+        return
+    }
+    $script:PausedSince = $null
+    if ($script:TitleStuck) { Invoke-Spot -Reason 'elapsed-time count (no track changes visible)'; return }
+    if ($null -eq $script:LastSpotAt -and (Get-GapMinutes) -ge [double]$script:Config.FirstSpotMaxWaitMinutes) {
+        Invoke-Spot -Reason 'welcome, no song boundary seen in time'
+        return
+    }
+    # A boundary seen while the player was briefly 'Changing' still counts for a few seconds.
+    if ($null -ne $script:RecentBoundaryAt -and ($now - $script:RecentBoundaryAt).TotalSeconds -le 8) {
+        $script:RecentBoundaryAt = $null
+        Invoke-Spot -Reason 'song boundary'
+        return
+    }
+    if ((Get-GapMinutes) -ge [double]$script:Config.MaxGapMinutes -and ($now - $script:DueSince).TotalSeconds -ge [int]$script:Config.MaxBoundaryWaitSeconds) {
+        Invoke-Spot -Reason 'max gap reached, no boundary in time'
+        return
+    }
+    if ($script:FinalFlag -and ($now - $script:DueSince).TotalSeconds -ge [int]$script:Config.MaxBoundaryWaitSeconds) {
+        Invoke-Spot -Reason 'finale, no boundary in time'
     }
 }
 
 # ---------------------------------------------------------------------------
-# Track polling and status
+# Console
 # ---------------------------------------------------------------------------
-
-function Update-TrackWatch {
-    if (-not $script:SessionApiOk) { return }
-    $session = Get-BrowserMediaSession
-    if ($null -eq $session) {
-        $script:CurrentTitle = '(no browser session)'
-        $script:CurrentArtist = ''
-        $script:CurrentStatus = 'none'
-        return
-    }
-    $info = Get-SessionTrackInfo $session
-    $script:CurrentStatus = $info.Status
-    if (-not [string]::IsNullOrWhiteSpace($info.Title)) {
-        $script:CurrentTitle = $info.Title
-        $script:CurrentArtist = $info.Artist
-    } else {
-        $script:CurrentTitle = '(untitled)'
-        $script:CurrentArtist = $info.Artist
-    }
-
-    $key = "{0}|{1}" -f $info.Title, $info.Artist
-    if ([string]::IsNullOrWhiteSpace($info.Title)) {
-        return
-    }
-
-    if (-not $script:HaveSeenTrack) {
-        $script:HaveSeenTrack = $true
-        $script:LastTrackKey = $key
-        $script:SongCount = 1
-        Write-Info ("Now watching: {0} — {1} [{2}]" -f $info.Title, $info.Artist, $info.Status)
-        Write-Info "Press N to play the welcome clip now, or wait for the next track change."
-        return
-    }
-
-    if ($key -eq $script:LastTrackKey) { return }
-
-    $script:LastTrackKey = $key
-    $script:SongCount += 1
-    $script:SongsSinceClip += 1
-    Write-Info ("Track change ({0}): {1} — {2}" -f $script:SongCount, $info.Title, $info.Artist)
-
-    if ($script:Killed) { return }
-
-    $due = $false
-    $reason = ''
-    if ([bool]$script:Config.PlayIntroOnFirstTrackChange -and $script:SongCount -eq 2 -and $script:SongsSinceClip -ge 1) {
-        # First change after the already-playing snapshot.
-        $due = $true
-        $reason = 'first track change'
-    }
-    if ($script:SongsSinceClip -ge [int]$script:Config.SongsBetweenClips) {
-        $due = $true
-        $reason = ('every {0} songs' -f $script:Config.SongsBetweenClips)
-    }
-    if ($due) {
-        Invoke-DjClip -Reason $reason
-    }
-}
 
 function Write-Banner {
+    $mode = 'LIVE (pause, play spot, resume)'
+    if ($script:IsDryRun) { $mode = 'DRY RUN (spots play, Apple Music is not paused)' }
     Write-Host ""
     Write-Host "============================================================"
-    Write-Host " DJ SANTA  |  Christmas Lights Bingo"
+    Write-Host " DJ ELF KING AUTOPILOT  |  Christmas Lights Bingo"
     Write-Host "============================================================"
-    if ($script:IsDryRun) {
-        Write-Host " MODE: DRY RUN  (clips play, Apple Music is not paused)"
-    } else {
-        Write-Host " MODE: LIVE  (pause, play clip, resume)"
-    }
-    Write-Host " A clip is due at most once every $($script:Config.SongsBetweenClips) songs, and on the first track change if an intro is waiting."
-    Write-Host ""
-    Write-Host " Hotkeys (this window must be focused):"
-    Write-Host "   N  Play next clip now"
-    Write-Host "   S  Play sign-off now"
-    Write-Host "   K  Kill switch (stop / resume all interjections)"
-    Write-Host "   Q  Quit"
-    Write-Host "============================================================"
-    Write-Host " Discord check: share your ENTIRE SCREEN with sound."
-    Write-Host " Sharing only the browser window (Go Live on that app) will"
-    Write-Host " not send Santa's clips to the voice channel."
+    Write-Host (" MODE:      {0}" -f $mode)
+    Write-Host (" EVENT KEY: {0}   live source: {1}" -f $script:Config.EventKey, $script:Config.LiveSource)
+    Write-Host (" TIMING:    every {0} songs, min {1} / max {2} min between spots" -f $script:Config.SongsBetweenSpots, $script:Config.MinGapMinutes, $script:Config.MaxGapMinutes)
+    Write-Host (" CONFIG:    {0}" -f $script:ConfigFileUsed)
+    Write-Host (" LOG:       {0}" -f $script:LogPath)
+    Write-Host " Press Q in this window to quit. Nothing else needs touching."
+    Write-Host "------------------------------------------------------------"
+    Write-Host " Discord: share your ENTIRE SCREEN with sound, not just the"
+    Write-Host " browser window, or the DJ will be silent in the channel."
     Write-Host "============================================================"
     Write-Host ""
 }
 
 function Write-Status {
-    $until = [int]$script:Config.SongsBetweenClips - [int]$script:SongsSinceClip
-    if ($until -lt 0) { $until = 0 }
-    $dj = 'ON'
-    if ($script:Killed) { $dj = 'KILLED' }
+    $cur = Get-FirstUnconsumed
+    $next = '(timeline done: overtime extras / spares)'
+    if ($null -ne $cur) { $next = ("{0} [{1}]" -f $cur.Id, $cur.Kind) }
+    $liveReady = @($script:LiveClips | Where-Object { -not (@($script:State.played_live) -contains $_.Name) }).Count
     $syncWhen = 'never'
     if ($null -ne $script:LastSyncAt) { $syncWhen = $script:LastSyncAt.ToString('HH:mm:ss') }
-    $track = $script:CurrentTitle
-    if (-not [string]::IsNullOrWhiteSpace($script:CurrentArtist)) {
-        $track = $script:CurrentTitle + ' -- ' + $script:CurrentArtist
-    }
-    $line = "Track: {0}  |  {1}  |  Songs until clip: {2}  |  Next: {3}  |  Sync: {4} ({5})  |  DJ: {6}" -f `
-        $track, $script:CurrentStatus, $until, (Get-NextClipPreview), $script:LastSyncMessage, $syncWhen, $dj
-    Write-Host $line
-}
-
-function Handle-Key {
-    param($Key)
-    switch ($Key.Key) {
-        'N' { Invoke-DjClip -Reason 'manual N' }
-        'S' { Invoke-DjClip -Reason 'manual sign-off' -PreferredType 'signoff' }
-        'K' { Toggle-KillSwitch }
-        'Q' { $script:Running = $false; Write-Info 'Quitting.' }
-        default { }
-    }
+    $final = ''
+    if ($script:FinalFlag) { $final = '  |  FINAL SET' }
+    Write-DjLog ("Status: {0} [{1}]  |  songs {2}/{3}, {4:n1} min since spot  |  next {5}  |  live ready {6}  |  sync {7} {8}{9}" -f `
+        $script:CurrentTitle, $script:CurrentStatus, $script:SongsSinceSpot, $script:Config.SongsBetweenSpots, (Get-GapMinutes), $next, $liveReady, $script:LastSyncMessage, $syncWhen, $final)
 }
 
 # ---------------------------------------------------------------------------
@@ -854,51 +1308,52 @@ function Handle-Key {
 
 Unblock-HelperFiles
 Enable-Tls12
-Initialize-MediaPlayerAssembly
+Add-Type -AssemblyName PresentationCore
 
 $script:Config = Read-Config -Path $ConfigPath
-if ($DryRun) {
-    $script:IsDryRun = $true
-} elseif ($Live) {
-    $script:IsDryRun = $false
-} else {
-    $script:IsDryRun = [bool]$script:Config.DryRun
-}
+if ($DryRun) { $script:IsDryRun = $true }
+elseif ($Live) { $script:IsDryRun = $false }
+else { $script:IsDryRun = [bool]$script:Config.DryRun }
 
 Ensure-Directory $script:Config.CacheDir
-Ensure-Directory (Get-CacheClipsDir)
-Copy-BundledClipsToCache
-Read-PlayedLog
+Ensure-Directory $script:Config.LogDir
+$script:LogPath = Join-Path $script:Config.LogDir ("autopilot-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+
 Write-Banner
+try {
+    Read-RunOfShow
+} catch {
+    Write-DjLog ("FATAL: could not read the run of show at {0}: {1}" -f $script:Config.RunOfShowPath, $_.Exception.Message)
+    exit 1
+}
+Read-State
+Sync-MissingCanned
 Initialize-MediaSessionApi
-[void](Sync-ClipsFromGitHub)
-Write-Status
+Sync-LiveClips
+Write-DjLog "Autopilot running. Start the Apple Music playlist; the welcome plays at the first song change."
 
 $lastSync = Get-Date
 $lastStatus = Get-Date
-
-Write-Info "Ready. Start (or skip) a song in Apple Music in the browser, then watch this window."
-
 while ($script:Running) {
     try {
         if (((Get-Date) - $lastSync).TotalSeconds -ge [int]$script:Config.SyncIntervalSeconds) {
-            [void](Sync-ClipsFromGitHub)
+            Sync-LiveClips
             $lastSync = Get-Date
         }
-        Update-TrackWatch
-        if (((Get-Date) - $lastStatus).TotalSeconds -ge 5) {
+        Step-Autopilot
+        if (((Get-Date) - $lastStatus).TotalSeconds -ge [int]$script:Config.StatusEverySeconds) {
             Write-Status
             $lastStatus = Get-Date
         }
-        if ([Console]::KeyAvailable) {
+        while ($script:Running -and [Console]::KeyAvailable) {
             $key = [Console]::ReadKey($true)
-            Handle-Key $key
+            if ($key.Key -eq 'Q') { $script:Running = $false; Write-DjLog 'Quit key pressed.' }
         }
     } catch {
-        $script:LastError = $_.Exception.Message
-        Write-Info ("Loop error: {0}" -f $_.Exception.Message)
+        Write-DjLog ("Loop error (continuing): {0}" -f $_.Exception.Message)
+        Start-Sleep -Seconds 2
     }
-    Start-Sleep -Milliseconds ([int]$script:Config.PollIntervalMilliseconds)
+    if ($script:Running) { Start-Sleep -Milliseconds ([int]$script:Config.PollIntervalMilliseconds) }
 }
 
-Write-Info "DJ Santa is off the air. Stay festive."
+Write-DjLog "DJ Elf King is off the air. Stay festive."
