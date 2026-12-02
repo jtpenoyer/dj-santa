@@ -34,17 +34,18 @@ The helper also calls `Unblock-File` on its own files at startup.
 
 The helper runs the whole show unattended: Jeff is in the car playing bingo. **Full details, the live-clip manifest schema, the timing contract and the desk-test checklist are in [docs/autopilot.md](docs/autopilot.md).**
 
-- **Desk test:** `helper\Start-DeskTest.bat` (DryRun, a spot after every song, fake live clips from `helper\Add-TestLiveClip.bat 03`, `... 15 -Final`).
+- **Desk test:** `helper\Start-DeskTest.bat` (DryRun, a spot after every song, fake live clips from `helper\Add-TestLiveClip.bat 03`, `... 15 -Final`). It already starts from spot 1; you do not need to pass `-ResetState`.
 - **The night:** set `"DryRun": false` in `helper\config.json` (or run `Start-DJSanta.bat -Live`), double-click `helper\Start-DJSanta.bat`, start the Apple Music playlist, and leave it. Press **Q** to quit. There are no other keys.
 - Logs for the post-mortem go to `helper\logs\autopilot-<time>.log`.
 
 ## 3. How it behaves on the night
 
-- It watches the browser's media session. After every **2 songs** (and at least 5 min, at most 10 min since the last spot) it pauses at the song boundary, plays the next spot, and resumes. If the session API fails, it falls back to the Play/Pause media key on a timer.
-- Spots follow `helper\run-of-show.json` (mirrors `docs/run-of-show.md`): 15 spots plus OT1 to OT4. Canned spots are files in `clips/show/`. Live leaderboard slots (03, 05, 07, 09, 11, 13, 14, OT2, OT4) play the newest live clip published by `tools/publish_live_clip.py`.
-- If a live clip isn't ready, the next canned spot plays instead and the live slot waits for the next gap. Newest live clip wins, and superseded clips are skipped.
+- It watches the browser's media session. After every **2 songs** (and at least 5 min, at most 10 min since the last spot) it fires at the song boundary — right after the next song starts (Apple Music web does not report song position).
+- **Canned spots** duck the browser's per-app volume to 40% (about -8 dB), talk over the new song's intro, then fade back up, like a radio talk-up. **Live leaderboard clips** and the **finale** still pause the music fully, then resume with a short fade-in. If the browser audio session can't be set, a duck spot falls back to a pause. The original volume is always restored, including after a crash.
+- Spots follow `helper\run-of-show.json` (mirrors `docs/run-of-show.md`): 15 spots plus OT1 to OT4. Each item has a `mode` (`duck` or `pause`). Canned spots are files in `clips/show/`. Live leaderboard slots (03, 05, 07, 09, 11, 13, 14, OT2, OT4) play the newest live clip published by `tools/publish_live_clip.py`.
+- If a live clip isn't ready, the next canned spot plays instead (and is ducked) and the live slot waits for the next gap. Newest live clip wins, and superseded clips are skipped.
 - Live clips are only played if their `event_key` matches tonight's and their size and sha256 match the manifest. Example (made-up) standings play only with `"AllowExampleLeaderboard": true`, which is for desk tests.
-- When the manifest's `final` flag is set (after the 3rd-place bingo), it plays the final live clip and the sign-off, then stops and leaves the music playing.
+- When the manifest's `final` flag is set (after the 3rd-place bingo), it pauses, plays the final live clip and the sign-off, fades the music back in, then stops and leaves the music playing.
 - Out of canned spots before the game ends? It alternates any new overtime live boards with spare clips.
 - Live leaderboard lines say "last I checked". The DJ never declares a winner, and final results stay "pending North Pole review."
 
@@ -66,8 +67,13 @@ The helper runs the whole show unattended: Jeff is in the car playing bingo. **F
 | `LiveSource` | `github` | `github` (contents API with raw fallback) or `local` (desk test folder) |
 | `SyncIntervalSeconds` | `60` | Manifest poll interval |
 | `LiveMaxAgeMinutes` | `25` | Skip live clips older than this |
-| `Volume` | `0.85` | Clip loudness, 0.0 to 1.0 |
-| `BrowserAppIdMatch` | `chrome\|msedge\|firefox\|...` | Regex for the browser's media session app id |
+| `Volume` | `0.85` | Clip loudness in pause mode, 0.0 to 1.0 |
+| `DuckLevel` | `0.40` | Music level during a canned talk-up (~−8 dB, radio practice) |
+| `FadeDownMs` / `FadeUpMs` | `700` / `1800` | Duck fade times |
+| `PreRollMs` / `TailMs` | `200` / `400` | Pause after fade-down / before fade-up |
+| `PauseFadeDownMs` / `PauseFadeInMs` | `250` / `900` | Quiet dip before a pause, fade-in after resume |
+| `DuckVoiceVolume` | `1.0` | Voice level during a duck (music is already ducked; no re-render) |
+| `BrowserAppIdMatch` | `chrome\|msedge\|firefox\|...` | Regex for the browser's media session app id, and for the Core Audio process |
 
 Command-line overrides (passed through the `.bat`): `-DryRun`, `-Live`, `-ConfigPath path`, `-ResetState`.
 
@@ -136,7 +142,8 @@ The example leaderboard clip uses clearly fake names and is marked `"example": t
 ```text
 helper/Start-DJSanta.bat    Double-click this to run the autopilot on the night
 helper/DJSanta.ps1          The autopilot
-helper/run-of-show.json     Spot order, finale, spares
+helper/DjBrowserVolume.cs   Core Audio per-app volume, compiled at start
+helper/run-of-show.json     Spot order, finale, spares, and duck/pause mode
 helper/config.json          Settings for the night (DryRun starts on)
 helper/Start-DeskTest.bat   Desk test (config.desktest.json, fake live clips)
 helper/Add-TestLiveClip.*   Fake a live clip for the desk test

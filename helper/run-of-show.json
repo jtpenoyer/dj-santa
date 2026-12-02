@@ -1,108 +1,126 @@
 {
-  "_comment": "Autopilot order for DJSanta.ps1. Mirrors docs/run-of-show.md. Canned files live in clips/show/ (paths are relative to the repo root). 'fallback' is a stand-in used only while the new recording is missing. Live slots wait for a live clip (manifest.json 'live' list) whose slot matches. See docs/autopilot.md.",
+  "_comment": "Autopilot order for DJSanta.ps1. Mirrors docs/run-of-show.md. Canned files live in clips/show/ (paths relative to the repo root). 'fallback' is a stand-in used only while the new recording is missing. Live slots wait for a live clip (manifest.json 'live' list) whose slot matches. mode: duck (talk over the song intro, radio-style) or pause (stop the music). Defaults: canned/spare = duck, live/finale = pause. See docs/autopilot.md.",
   "items": [
     {
       "id": "01",
       "kind": "canned",
       "type": "welcome",
       "file": "clips/show/01-welcome-booth-lockout.mp3",
-      "fallback": "clips/welcome.mp3"
+      "fallback": "clips/welcome.mp3",
+      "mode": "duck"
     },
     {
       "id": "02",
       "kind": "canned",
       "type": "intro",
       "file": "clips/show/02-intro-locked-door.mp3",
-      "fallback": "clips/intro-classic.mp3"
+      "fallback": "clips/intro-classic.mp3",
+      "mode": "duck"
     },
     {
       "id": "03",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "04",
       "kind": "canned",
       "type": "intro",
       "file": "clips/show/04-intro-door-code.mp3",
-      "fallback": "clips/intro-cookies.mp3"
+      "fallback": "clips/intro-cookies.mp3",
+      "mode": "duck"
     },
     {
       "id": "05",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "06",
       "kind": "canned",
       "type": "evergreen",
       "file": "clips/show/06-evergreen-rudolph.mp3",
-      "fallback": "clips/evergreen-rudolph.mp3"
+      "fallback": "clips/evergreen-rudolph.mp3",
+      "mode": "duck"
     },
     {
       "id": "07",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "08",
       "kind": "canned",
       "type": "intro",
-      "file": "clips/show/08-intro-memo.mp3"
+      "file": "clips/show/08-intro-memo.mp3",
+      "mode": "duck"
     },
     {
       "id": "09",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "10",
       "kind": "canned",
       "type": "evergreen",
-      "file": "clips/show/10-evergreen-maverick.mp3"
+      "file": "clips/show/10-evergreen-maverick.mp3",
+      "mode": "duck"
     },
     {
       "id": "11",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "12",
       "kind": "canned",
       "type": "evergreen",
-      "file": "clips/show/12-evergreen-pattern-full.mp3"
+      "file": "clips/show/12-evergreen-pattern-full.mp3",
+      "mode": "duck"
     },
     {
       "id": "13",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "14",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "OT1",
       "kind": "canned",
       "type": "overtime",
-      "file": "clips/show/OT1-overtime-candy-canes.mp3"
+      "file": "clips/show/OT1-overtime-candy-canes.mp3",
+      "mode": "duck"
     },
     {
       "id": "OT2",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     },
     {
       "id": "OT3",
       "kind": "canned",
       "type": "overtime",
-      "file": "clips/show/OT3-overtime-framed.mp3"
+      "file": "clips/show/OT3-overtime-framed.mp3",
+      "mode": "duck"
     },
     {
       "id": "OT4",
       "kind": "live",
-      "type": "leaderboard"
+      "type": "leaderboard",
+      "mode": "pause"
     }
   ],
   "finale": {
@@ -110,20 +128,24 @@
     "signoff": {
       "file": "clips/show/15-signoff.mp3",
       "fallback": "clips/signoff.mp3"
-    }
+    },
+    "mode": "pause"
   },
   "spares": [
     {
       "file": "clips/show/spare-01-intro-classic.mp3",
-      "fallback": "clips/intro-classic.mp3"
+      "fallback": "clips/intro-classic.mp3",
+      "mode": "duck"
     },
     {
       "file": "clips/show/spare-02-evergreen-snowmen.mp3",
-      "fallback": "clips/evergreen-snowmen.mp3"
+      "fallback": "clips/evergreen-snowmen.mp3",
+      "mode": "duck"
     },
     {
       "file": "clips/show/spare-03-intro-cookies.mp3",
-      "fallback": "clips/intro-cookies.mp3"
+      "fallback": "clips/intro-cookies.mp3",
+      "mode": "duck"
     }
   ]
 }

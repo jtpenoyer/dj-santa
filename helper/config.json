@@ -25,5 +25,15 @@
   "Volume": 0.85,
   "ResumeState": true,
   "PollIntervalMilliseconds": 500,
-  "StatusEverySeconds": 15
+  "StatusEverySeconds": 15,
+  "DuckLevel": 0.4,
+  "FadeDownMs": 700,
+  "FadeUpMs": 1800,
+  "PreRollMs": 200,
+  "TailMs": 400,
+  "PauseFadeDownMs": 250,
+  "PauseFadeInMs": 900,
+  "DuckVoiceVolume": 1.0,
+  "DefaultCannedMode": "duck",
+  "DefaultLiveMode": "pause"
 }

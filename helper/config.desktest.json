@@ -13,5 +13,15 @@
   "SyncIntervalSeconds": 20,
   "LiveMaxAgeMinutes": 120,
   "ResumeState": false,
-  "StatusEverySeconds": 10
+  "StatusEverySeconds": 10,
+  "DuckLevel": 0.4,
+  "FadeDownMs": 700,
+  "FadeUpMs": 1800,
+  "PreRollMs": 200,
+  "TailMs": 400,
+  "PauseFadeDownMs": 250,
+  "PauseFadeInMs": 900,
+  "DuckVoiceVolume": 1.0,
+  "DefaultCannedMode": "duck",
+  "DefaultLiveMode": "pause"
 }

@@ -78,6 +78,8 @@ def main() -> int:
     p.add_argument("--event-key", default=DEFAULT_EVENT_KEY, help=f"Must match the helper's EventKey (default {DEFAULT_EVENT_KEY})")
     p.add_argument("--final", action="store_true", help="Game over: helper plays this clip + the sign-off, then stops")
     p.add_argument("--example", action="store_true", help="Mark as a made-up demo clip (helper plays it only if AllowExampleLeaderboard)")
+    p.add_argument("--mode", choices=["duck", "pause"], default=None,
+                   help="Override helper playback: duck (talk over the intro) or pause (default for live clips)")
     p.add_argument("--text", default="", help="Script text, stored for the post-mortem")
     p.add_argument("--repo", type=Path, default=REPO)
     p.add_argument("--remote", default="origin")
@@ -124,6 +126,8 @@ def main() -> int:
         "final": bool(a.final),
         "example": bool(a.example),
     }
+    if a.mode:
+        entry["mode"] = a.mode
     if a.raw_base:
         entry["url"] = a.raw_base.rstrip("/") + "/" + rel
     dur = probe_duration(dest)

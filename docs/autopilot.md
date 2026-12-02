@@ -6,18 +6,21 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 
 1. **Start.** Double-click `helper\Start-DJSanta.bat` (with `"DryRun": false` in `helper\config.json`, or run `Start-DJSanta.bat -Live`), then start the Apple Music playlist in the browser. Share the **entire screen with sound** in Discord.
 2. **Welcome.** If the helper sees the playlist start (the first time music plays near the top of a song), it plays spot 1 right away. If you start the helper in the middle of a song, the welcome waits for the next song change, or at most `FirstSpotMaxWaitMinutes` (4 min).
-3. **Song-boundary timing.** The helper polls the Windows media session for the browser (title, artist, playing/paused, and the timeline if the site reports one) every 0.5 s. A spot is due when **N songs** (`SongsBetweenSpots`, default 2) have finished **and** at least `MinGapMinutes` (5) have passed, or when `MaxGapMinutes` (10) has passed whatever the song count.
-   - If the browser reports song position, the helper pauses about 1 s before the song ends, so the next song doesn't bleed in. Otherwise it fires on the track change, so a fraction of a second of the next song may play before the pause.
+3. **Song-boundary timing.** The helper polls the Windows media session for the browser (title, artist, playing/paused) every 0.5 s. A spot is due when **N songs** (`SongsBetweenSpots`, default 2) have finished **and** at least `MinGapMinutes` (5) have passed, or when `MaxGapMinutes` (10) has passed whatever the song count.
+   - **Confirmed on Jeff's desk test (Dec 2026): Apple Music web does not report song position.** Spots therefore fire on `'song boundary'`, right after the next song starts — which is the moment a radio DJ would talk up the intro. The pre-end pause (`UseTimelineForTrackEnd`) stays in the code in case another player does report a timeline, but it will not fire for Apple Music web.
    - Once a spot is due because the max gap ran out, the helper waits up to `MaxBoundaryWaitSeconds` (4 min) for a song change, then plays the spot mid-song rather than go longer.
-4. **Each spot:** pause the browser session, play the MP3(s) through the default Windows output, then resume. Resuming is checked once: if the session still says Paused, it retries. If the session API refuses, it falls back to the Play/Pause media key.
+4. **Each spot follows its `mode` (`duck` or `pause`), set on the item in `helper\run-of-show.json` and overridable on a live clip in `manifest.json`.** Defaults: canned spots and spares **duck**; live leaderboard clips and the finale **pause**.
+   - **Duck (radio talk-up):** the helper does **not** pause Apple Music. It finds the browser's Core Audio session (the msedge/chrome/firefox process that is actually playing) and fades that session's per-app volume down to `DuckLevel` (default 0.40, about −8 dB) over `FadeDownMs` (700 ms), waits `PreRollMs` (200 ms), plays the voice over the song intro, waits `TailMs` (400 ms), then fades back to the original volume over `FadeUpMs` (1800 ms). The voice plays at `DuckVoiceVolume` (default 1.0). If the audio session cannot be found or set, that spot **falls back to pause** and the log says so.
+   - **Pause (live boards and the finale):** a quick fade to silence (`PauseFadeDownMs`, 250 ms) if volume control is available, then a full pause, the clip (and for the finale, the sign-off too), a resume, and a short fade-in (`PauseFadeInMs`, 900 ms). Resume is checked once: if the session still says Paused, it retries. If the session API refuses, it falls back to the Play/Pause media key.
+   - **Volume is always restored.** The original per-app volume is written to `helper\cache\duck-state.json` before any change, restored in a `try/finally` after every spot, restored if you press Q, and restored at the next startup if a previous run crashed mid-duck.
 5. **Order.** The spots follow `helper\run-of-show.json`, which mirrors `docs/run-of-show.md`: spots 01 to 14, then OT1 to OT4. The finale (live slot 15 plus the sign-off) is triggered by the final flag, not by position.
 6. **Live slots** (03, 05, 07, 09, 11, 13, 14, OT2, OT4) play the newest verified live clip. **If none is ready, the helper plays the next canned spot instead and holds the live slot** for the next gap. A held slot doesn't block anything, and the music never stops for it.
 7. **Newest live clip wins.** At a live slot it plays the newest eligible clip and marks every live slot up to that clip's slot as done. Older clips, and clips for slots that have already passed, are skipped. A clip with slot `next` (a podium jump-in) plays at the very next gap, whatever was next.
-8. **Final.** When the manifest has `"final": true` (or a live entry has `"final": true`), the helper plays at the next song boundary: the newest final/slot-15 live clip, then the sign-off, in one pause. Then it resumes the music and stops itself. The music keeps playing.
+8. **Final.** When the manifest has `"final": true` (or a live entry has `"final": true`), the helper at the next song boundary pauses, plays the newest final/slot-15 live clip then the sign-off, fades the music back in, and stops itself. The music keeps playing.
 9. **Run out of canned spots before the game ends?** Every gap plays the newest unplayed live clip if there is one (OT5, OT6...). Otherwise it plays a spare (`spares` in run-of-show.json: intro-classic, evergreen-snowmen, intro-cookies), round-robin, never the same file twice in a row. If the box keeps an OT board coming every ~12 min, the night alternates live boards and spares, as run-of-show.md describes.
 10. **Never dead air, never a crash.** Every loop iteration is wrapped in a try/catch. A broken clip is logged and skipped. A failed sync keeps whatever is already verified.
 11. **Quit:** press **Q** in the helper window. No other keys. (The jump hotkeys and kill switch are gone.)
-12. **Crash or restart:** progress is saved after every spot to `helper\cache\state-<EventKey>.json`, so a restart within 6 hours continues where it left off (the next spot follows the usual N-songs / min-gap rule). Use `-ResetState` to start over from spot 1.
+12. **Crash or restart:** progress is saved after every spot to `helper\cache\state-<EventKey>.json`, so a restart within 6 hours continues where it left off (the next spot follows the usual N-songs / min-gap rule). Use `-ResetState` to start over from spot 1. If a run died while the browser was ducked, the next start restores the original volume from `helper\cache\duck-state.json` and logs it.
 
 ### Edge cases
 
@@ -33,6 +36,9 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 | Live clip from another night or a desk test | Ignored. Its `event_key` doesn't match `EventKey`. |
 | Live clip older than `LiveMaxAgeMinutes` (25) | Skipped as stale standings. |
 | A canned file is missing | Downloads it from GitHub at startup if possible. Otherwise uses the stand-in in `fallback`, otherwise skips the spot (logged). |
+| Browser audio session can't be found or set (duck) | That spot falls back to a full pause. The log says `falling back to a full pause for this spot`. |
+| Helper crashes mid-duck (window closed, power loss) | Next start reads `cache\duck-state.json`, sets the browser session back to the saved original volume, and deletes the file. |
+| `Start-DeskTest.bat -ResetState` | Safe. The bat already passes `-ResetState`; a second one is stripped so PowerShell does not error. |
 
 ## Files and naming
 
@@ -40,13 +46,15 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 helper/
   Start-DJSanta.bat          the night: runs DJSanta.ps1 (STA, ExecutionPolicy Bypass)
   DJSanta.ps1                the autopilot
+  DjBrowserVolume.cs         Core Audio per-app volume (compiled at start by Add-Type)
   config.json                settings for the night (EventKey clb-2026-12-18)
-  run-of-show.json           ordered spots, finale, spares (mirrors docs/run-of-show.md)
+  run-of-show.json           ordered spots, finale, spares, and each item's mode
   Start-DeskTest.bat         desk test: config.desktest.json, DryRun, local fake live clips
   config.desktest.json       N=1, no min gap, EventKey desk-test, LiveSource local
   Add-TestLiveClip.ps1/.bat  fake a live clip for the desk test (no GitHub, no credits)
   Play-TestClip.bat/.ps1     Discord audio-path check
   cache/                     (git-ignored) manifest copy, state-<EventKey>.json,
+                             duck-state.json (original volume, if a duck is in flight),
                              live/<EventKey>/<slot>-<stamp>.mp3 verified downloads,
                              canned/ copies of any canned file fetched from GitHub
   logs/                      (git-ignored) autopilot-YYYYMMDD-HHMMSS.log, one per run
@@ -59,6 +67,8 @@ clips/show/                  canned spots for the night (pre-loaded with the rep
   spare-01-intro-classic.mp3  spare-02-evergreen-snowmen.mp3  spare-03-intro-cookies.mp3
 live/<event_key>/<slot>-<YYYYMMDDTHHMMSSZ>.mp3   live clips, written by tools/publish_live_clip.py
 manifest.json                canned clip catalog ("clips") + live list ("live", "event_key", "final")
+tools/publish_live_clip.py    box side: add a finished live MP3, commit, push
+tools/sim_autopilot.ps1       clock-and-player simulation of the helper (no Windows audio)
 ```
 
 Canned names are `<spot id>-<type>-<slug>.mp3`. **None of the new `clips/show/` files are recorded yet**, because they wait for Jeff's script approval (DS-4). Until they exist, `run-of-show.json` points spots 01, 02, 04, 06 and the sign-off at the current clips as stand-ins (`fallback`). Spots 08, 10, 12, OT1 and OT3 have no stand-in, so they're skipped. Spot 06 just needs `clips/evergreen-rudolph.mp3` copied to its show name, since that clip is kept as is.
@@ -85,6 +95,7 @@ Live clip names must start with `<slot>-` and sit under the event key. The helpe
       "created_at": "2026-12-18T19:12:03Z",
       "final": false,
       "example": false,
+      "mode": "pause",
       "duration": 14.2,
       "text": "Lead-in... Last I checked, ... Hit it!"
     }
@@ -104,6 +115,7 @@ Live clip names must start with `<slot>-` and sit under the event key. The helpe
 | `created_at` | yes | UTC ISO-8601. Newest wins. Clips older than the last played live clip are superseded. |
 | `final` | no | `true` on the game-over clip. Same effect as the top-level `final`. |
 | `example` | no | `true` = made-up demo standings. Played only when `AllowExampleLeaderboard` is true. |
+| `mode` | no | `duck` or `pause`. Overrides the run-of-show default for this clip. Live clips default to pause. |
 | top-level `final` | no | Game over: finale at the next song boundary. Ignored if top-level `event_key` is a different night. |
 
 \* `file` or `url`. \*\* at least one of `size`/`sha256`; the publisher always writes both.
@@ -113,6 +125,7 @@ Live clip names must start with `<slot>-` and sit under the event key. The helpe
 ```bash
 tools/publish_live_clip.py out/board-07.mp3 --slot 07 --text "..."
 tools/publish_live_clip.py out/first-bingo.mp3 --slot next          # podium jump-in
+tools/publish_live_clip.py out/bit.mp3 --slot 06 --mode duck         # rare: a live bit that talks over the intro
 tools/publish_live_clip.py out/final.mp3 --slot 15 --final          # game over
 tools/publish_live_clip.py out/x.mp3 --slot 03 --no-commit          # files only, no git
 ```
@@ -129,29 +142,32 @@ The script copies the MP3 to `live/<event_key>/<slot>-<UTC stamp>.mp3` and write
 - **Game over:** publish **one** clip with `--slot 15 --final` that contains the 3rd-place line and the final-standings tease. The finale plays only the newest final clip, then the sign-off. An unplayed `next` clip is dropped when the final arrives. The finale plays at the next song boundary (at least 30 s after the previous spot, and at most 4 min of waiting for a boundary).
 - Standings wording rules stay the same: "last I checked", never declare a winner, finals "pending North Pole review".
 
-## Desk test (this week, about 30 min)
+## Desk test (about 40 min)
 
-Use a **short test playlist** (4 to 6 songs, or skip tracks by hand) in the same browser you'll use on the night.
+Use a **short test playlist** (4 to 6 songs, or skip tracks by hand) in the same browser you'll use on the night. `Start-DeskTest.bat` already starts from spot 1; you do **not** need to pass `-ResetState` (if you do, the extra flag is ignored and it will not error).
 
 1. **Audio path.** Run `helper\Play-TestClip.bat` while sharing the entire screen with sound in Discord. Someone in the channel should hear the DJ.
 2. **DryRun, N=1.** Run `helper\Add-TestLiveClip.bat -Reset`, then `helper\Start-DeskTest.bat`, and start the playlist.
-   - The log shows `Media session API ready` and `Now watching: <song>`.
-   - The welcome plays as the playlist starts, or at the first song change.
-   - From then on there's a spot at every song change (DryRun: the music keeps playing under it).
-   - **Tell the box** whether the log ever says `end of track, 0.Xs left` (the browser reports song position, so the pause is clean) or only `song boundary` (no position, so expect a split-second bleed).
-3. **Live pause/resume.** Quit (Q) and run `Start-DeskTest.bat -Live`. Each spot should pause the music, play, then resume. If it ever stays paused, send the log.
-4. **Missing-live-clip fallback.** Without adding any live clips, let it reach spot 03. The log should say `Live slot 03 has no clip yet; holding it and playing the next canned spot`, and spot 04 plays. Now run `Add-TestLiveClip.bat 03`. Within about 20 s you'll see `Live clip ready: slot 03`, and the next song change plays it (it's the made-up example clip).
-5. **Bad clip is rejected.** In PowerShell from `helper`, run `.\Add-TestLiveClip.ps1 -Slot 05 -BadHash`. The log shows `FAILED verification`, and that clip is never played.
-6. **Final flag.** Run `Add-TestLiveClip.bat 15 -Final`. The log shows `FINAL flag is set`, and at the next song change you hear the fake final clip, then the sign-off, then `Finale done. Autopilot stopping; the music keeps playing.` The music should still be playing.
-7. **No session.** Optional: start the desk test again and close the Apple Music tab mid-song. The helper should log it and keep running.
+   - The log shows `Media session API ready`, `Core Audio per-app volume ready`, and `Now watching: <song>`.
+   - The welcome (a canned spot, mode=duck) plays as the playlist starts, or at the first song change. In DryRun the log says `would duck the browser to 40%` and the music is **not** changed.
+   - From then on there's a spot at every song change. Because Apple Music web has no timeline, the log will say `SPOT (song boundary):` (not `end of track`).
+3. **Duck test (canned, live mode).** Quit (Q) and run `Start-DeskTest.bat -Live`. Do **not** add a live clip yet, so the first few spots stay canned.
+   - At the welcome / next canned spot the log should say `holding browser volume: msedge|chrome|firefox ...` then `fade down to 40% over 700 ms`.
+   - The song should keep playing, quieter, under the voice, then swell back to full volume after the clip (`fade up to original over 1800 ms`, then `restored the original browser volume`).
+   - If instead you see `falling back to a full pause for this spot`, the per-app session was not found — send the log.
+4. **Pause test (live clip).** In a second window run `Add-TestLiveClip.bat 03`. At the next song change the log should say `mode=pause`, the music should stop completely for the clip, then come back with a short fade-in (`fade in after resume`).
+5. **Crash-restore check.** During a later **canned** (duck) spot — while the music is still quiet, mid-clip — close the helper window with the X (don't press Q). The music should stay ducked. Start `Start-DeskTest.bat -Live` again. Within a second the log should say `Restored browser volume after an interrupted duck` and the music should return to full volume. (Pressing Q instead of the X restores volume before exit; that's fine, but it isn't this test.)
+6. **Bad clip is rejected.** In PowerShell from `helper`, run `.\Add-TestLiveClip.ps1 -Slot 05 -BadHash`. The log shows `FAILED verification`, and that clip is never played.
+7. **Final flag.** Run `Add-TestLiveClip.bat 15 -Final`. The log shows `FINAL flag is set`, and at the next song change the helper **pauses**, plays the fake final clip then the sign-off, fades the music back in, and logs `Finale done. Autopilot stopping; the music keeps playing.`
 8. **Send the log** from `helper\logs\` (the newest file) to the box.
 
 **Before the night:** set `"DryRun": false` in `helper\config.json` (or use `Start-DJSanta.bat -Live`) and keep `"AllowExampleLeaderboard": false` and `"EventKey": "clb-2026-12-18"`. Delete `helper\cache\state-clb-2026-12-18.json` if a rehearsal used the real event key. Set Windows to never sleep or lock while plugged in, and pull the latest repo so `clips/show/` is current.
 
 ## Known limits
 
-- **Apple Music web plus Windows media session is untested on Jeff's PC.** Chrome and Edge publish page media sessions to Windows, and Apple Music web should provide title and artist through the Media Session API. Whether it reports song position (needed for the clean pre-end pause) is unknown until the desk test. Without it, the pause happens right after the next song starts.
-- Title changes are the boundary signal. If Apple Music web shows the same title for consecutive tracks, or a generic title, the stuck-title fallback (elapsed time) takes over after 8 min.
+- **Apple Music web does not report song position** (confirmed on Jeff's desk test). Spots fire right after the next song starts, which is what we want for talking over the intro. Title changes are the boundary signal. If consecutive tracks show the same or a generic title, the stuck-title fallback (elapsed time) takes over after 8 min.
+- **Ducking depends on finding the browser's Core Audio session.** Chrome and Edge often have several renderer processes; the helper ducks every matching session that is Active or showing a meter peak. If Windows exposes Apple Music under a name we don't list, or if a store/PWA wrapper is used, ducking falls back to pause. The desk-test duck step is the check.
+- Ducking changes the **per-app** volume of the browser (the same slider as in the Windows volume mixer), not the system volume. A crash-restore looks up that session again; if the tab was closed, you may need to nudge Edge's slider once by hand.
 - The media-key fallback toggles play/pause blindly. It is only used when the session API fails, and in that mode the helper can't tell whether music was playing.
 - Live clip timing depends on GitHub: about 2 min worst case through the API, about 6 min in the raw fallback.
 - If the PC sleeps, locks with media suspended, or loses Discord's screen share, the helper can't fix it.

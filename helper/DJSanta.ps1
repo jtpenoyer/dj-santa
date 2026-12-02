@@ -6,14 +6,19 @@
 .DESCRIPTION
     Runs unattended for the whole event. It watches the browser's Apple Music
     playback through the Windows media session API, counts songs, and at a song
-    boundary pauses the music, plays the next DJ spot from the run of show
-    (helper\run-of-show.json), then resumes the music.
+    boundary plays the next DJ spot from the run of show (helper\run-of-show.json).
+
+    Canned (non-leaderboard) spots duck the browser's audio session to DuckLevel
+    and talk over the new song's intro, like a radio talk-up, then fade the music
+    back up. Live leaderboard updates, and the final clip plus sign-off, pause
+    the music fully and resume with a short fade-in. If the per-app volume
+    session cannot be found, that spot falls back to a full pause.
 
     Live leaderboard clips are pulled from the "live" list in manifest.json on
     GitHub every SyncIntervalSeconds. Only clips whose event_key matches this
     night's EventKey, and whose size and SHA-256 match the manifest, are played.
-    When the manifest's "final" flag is set, the helper plays the final live clip
-    and the sign-off, resumes the music, and stops.
+    When the manifest's "final" flag is set, the helper pauses, plays the final
+    live clip and the sign-off, fades the music back in, and stops.
 
     Only one key: Q quits (this console window must be focused).
     Everything is logged to helper\logs\autopilot-<time>.log.
@@ -101,6 +106,11 @@ $script:ManifestETag = ''
 $script:ManifestVia = 'local'
 $script:ApiBackoffUntil = $null
 
+# Per-app (Core Audio) volume
+$script:VolumeApiOk = $false
+$script:VolumeHeld = $false
+$script:LastVolumeError = ''
+
 # ---------------------------------------------------------------------------
 # Config and logging
 # ---------------------------------------------------------------------------
@@ -141,6 +151,16 @@ function Get-DefaultConfig {
         ResumeStateMaxAgeHours    = 6
         PollIntervalMilliseconds  = 500
         StatusEverySeconds        = 15
+        DuckLevel                 = 0.40
+        FadeDownMs                = 700
+        FadeUpMs                  = 1800
+        PreRollMs                 = 200
+        TailMs                    = 400
+        PauseFadeDownMs           = 250
+        PauseFadeInMs             = 900
+        DuckVoiceVolume           = 1.0
+        DefaultCannedMode         = 'duck'
+        DefaultLiveMode           = 'pause'
     }
 }
 
@@ -186,9 +206,29 @@ function Read-Config {
     $config.StatusEverySeconds = [int]$config.StatusEverySeconds
     $config.ResumeStateMaxAgeHours = [double]$config.ResumeStateMaxAgeHours
     $config.Volume = [double]$config.Volume
+    $config.DuckLevel = [double]$config.DuckLevel
+    $config.FadeDownMs = [int]$config.FadeDownMs
+    $config.FadeUpMs = [int]$config.FadeUpMs
+    $config.PreRollMs = [int]$config.PreRollMs
+    $config.TailMs = [int]$config.TailMs
+    $config.PauseFadeDownMs = [int]$config.PauseFadeDownMs
+    $config.PauseFadeInMs = [int]$config.PauseFadeInMs
+    $config.DuckVoiceVolume = [double]$config.DuckVoiceVolume
+    $config.DefaultCannedMode = (Normalize-PlayMode ([string]$config.DefaultCannedMode) 'duck')
+    $config.DefaultLiveMode = (Normalize-PlayMode ([string]$config.DefaultLiveMode) 'pause')
     $config.LiveSource = ([string]$config.LiveSource).ToLowerInvariant()
     if ($config.Volume -lt 0) { $config.Volume = 0 }
     if ($config.Volume -gt 1) { $config.Volume = 1 }
+    if ($config.DuckLevel -lt 0.05) { $config.DuckLevel = 0.05 }
+    if ($config.DuckLevel -gt 1) { $config.DuckLevel = 1 }
+    if ($config.FadeDownMs -lt 50) { $config.FadeDownMs = 50 }
+    if ($config.FadeUpMs -lt 50) { $config.FadeUpMs = 50 }
+    if ($config.PreRollMs -lt 0) { $config.PreRollMs = 0 }
+    if ($config.TailMs -lt 0) { $config.TailMs = 0 }
+    if ($config.PauseFadeDownMs -lt 0) { $config.PauseFadeDownMs = 0 }
+    if ($config.PauseFadeInMs -lt 0) { $config.PauseFadeInMs = 0 }
+    if ($config.DuckVoiceVolume -lt 0) { $config.DuckVoiceVolume = 0 }
+    if ($config.DuckVoiceVolume -gt 1) { $config.DuckVoiceVolume = 1 }
     if ($config.SongsBetweenSpots -lt 1) { $config.SongsBetweenSpots = 1 }
     if ($config.MinGapMinutes -lt 0) { $config.MinGapMinutes = 0 }
     if ($config.MaxGapMinutes -lt $config.MinGapMinutes) { $config.MaxGapMinutes = $config.MinGapMinutes }
@@ -222,7 +262,7 @@ function Unblock-HelperFiles {
     foreach ($dir in @($script:HelperDir, $script:RepoRoot)) {
         if (-not (Test-Path -LiteralPath $dir)) { continue }
         Get-ChildItem -Path $dir -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -match '\.(ps1|bat|psm1|psd1|json)$' } |
+            Where-Object { $_.Extension -match '\.(ps1|bat|psm1|psd1|json|cs)$' } |
             ForEach-Object { try { Unblock-File -Path $_.FullName -ErrorAction SilentlyContinue } catch { } }
     }
 }
@@ -480,6 +520,177 @@ function Resume-BrowserMusic {
     }
 }
 
+
+function Normalize-PlayMode {
+    param([string]$Value, [string]$Default)
+    $v = ([string]$Value).Trim().ToLowerInvariant()
+    if ($v -eq 'duck' -or $v -eq 'pause') { return $v }
+    return $Default
+}
+
+function Get-DefaultPlayMode {
+    param([string]$Kind)
+    if ($Kind -eq 'live' -or $Kind -eq 'finale') { return [string]$script:Config.DefaultLiveMode }
+    return [string]$script:Config.DefaultCannedMode
+}
+
+function Get-DuckStatePath {
+    return (Join-Path $script:Config.CacheDir 'duck-state.json')
+}
+
+function Initialize-BrowserVolume {
+    if (([System.Management.Automation.PSTypeName]'DjBrowserVolume').Type) {
+        $script:VolumeApiOk = $true
+        return
+    }
+    $cs = Join-Path $script:HelperDir 'DjBrowserVolume.cs'
+    if (-not (Test-Path -LiteralPath $cs)) {
+        Write-DjLog "DjBrowserVolume.cs is missing; ducking will fall back to a full pause."
+        $script:VolumeApiOk = $false
+        return
+    }
+    try {
+        Add-Type -Path $cs -ErrorAction Stop
+        $script:VolumeApiOk = $true
+        Write-DjLog "Core Audio per-app volume ready (radio-style ducking)."
+    } catch {
+        $script:VolumeApiOk = $false
+        $script:LastVolumeError = $_.Exception.Message
+        Write-DjLog ("Core Audio per-app volume unavailable ({0}); ducking will fall back to a full pause." -f $_.Exception.Message)
+    }
+}
+
+function Get-BrowserAppIdHint {
+    $info = Get-BrowserMediaSession
+    if ($null -eq $info) { return '' }
+    return [string]$info.AppId
+}
+
+function Clear-DuckStateFile {
+    $path = Get-DuckStatePath
+    if (Test-Path -LiteralPath $path) {
+        try { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } catch { }
+    }
+}
+
+function Save-DuckStateFile {
+    if (-not $script:VolumeHeld) { return }
+    try {
+        $payload = [DjBrowserVolume]::HeldStateJson()
+        # Stamp EventKey and a time so a stale file from another night is obvious in the log.
+        $obj = $payload | ConvertFrom-Json
+        $obj | Add-Member -NotePropertyName event_key -NotePropertyValue ([string]$script:Config.EventKey) -Force
+        $obj | Add-Member -NotePropertyName savedAt -NotePropertyValue ([DateTimeOffset]::Now.ToString('o')) -Force
+        $path = Get-DuckStatePath
+        $tmp = $path + '.tmp'
+        ($obj | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $tmp -Encoding UTF8
+        Move-Item -LiteralPath $tmp -Destination $path -Force
+    } catch {
+        Write-DjLog ("Could not write duck-state file: {0}" -f $_.Exception.Message)
+    }
+}
+
+function Restore-SavedDuckState {
+    # Called at startup in case a previous run crashed while the browser was ducked.
+    $path = Get-DuckStatePath
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    if (-not $script:VolumeApiOk) {
+        Write-DjLog ("A duck-state file exists at {0} but Core Audio is unavailable; leaving it in place." -f $path)
+        return
+    }
+    try {
+        $obj = (Get-Content -LiteralPath $path -Raw -Encoding UTF8) | ConvertFrom-Json
+        $sessions = @(Get-Prop $obj 'sessions' @())
+        if ($sessions.Count -eq 0) { Clear-DuckStateFile; return }
+        $regex = [string]$script:Config.BrowserAppIdMatch
+        $restored = 0
+        foreach ($row in $sessions) {
+            $instanceId = [string](Get-Prop $row 'instanceId' '')
+            $pid = 0
+            try { $pid = [uint32](Get-Prop $row 'pid' 0) } catch { $pid = 0 }
+            $original = [float](Get-Prop $row 'original' 1)
+            $desc = [DjBrowserVolume]::RestoreSaved($instanceId, $pid, $original, $regex)
+            if ($desc) {
+                Write-DjLog ("Restored browser volume after an interrupted duck: {0}" -f $desc)
+                $restored += 1
+            }
+        }
+        if ($restored -eq 0) {
+            Write-DjLog "A duck-state file was found but the original browser session is gone; music volume may need a manual nudge in the mixer."
+        }
+    } catch {
+        Write-DjLog ("Could not apply saved duck-state: {0}" -f $_.Exception.Message)
+    } finally {
+        Clear-DuckStateFile
+    }
+}
+
+function Enter-BrowserVolume {
+    # Hold the playing browser session(s) and remember their original per-app volume.
+    if ($script:VolumeHeld) { return $true }
+    if (-not $script:VolumeApiOk) { return $false }
+    try {
+        $desc = [DjBrowserVolume]::Hold([string]$script:Config.BrowserAppIdMatch, (Get-BrowserAppIdHint))
+        $script:VolumeHeld = $true
+        Save-DuckStateFile
+        Write-DjLog ("  holding browser volume: {0}" -f $desc)
+        return $true
+    } catch {
+        $script:LastVolumeError = $_.Exception.Message
+        Write-DjLog ("  could not hold the browser audio session ({0})" -f $_.Exception.Message)
+        try { [DjBrowserVolume]::Release() } catch { }
+        $script:VolumeHeld = $false
+        return $false
+    }
+}
+
+function Invoke-VolumeFade {
+    param([double]$FromFactor, [double]$TargetFactor, [int]$Ms, [string]$Label)
+    if (-not $script:VolumeHeld) { return }
+    if ($Ms -le 0 -or $FromFactor -eq $TargetFactor) {
+        [DjBrowserVolume]::SetRelative([float]$TargetFactor)
+        return
+    }
+    $stepMs = 40
+    $steps = [int][Math]::Ceiling($Ms / $stepMs)
+    if ($steps -lt 1) { $steps = 1 }
+    Write-DjLog ("  fade {0} over {1} ms" -f $Label, $Ms)
+    for ($i = 1; $i -le $steps; $i++) {
+        $t = $i / $steps
+        $ease = $t * $t * (3.0 - 2.0 * $t)   # smoothstep
+        $v = $FromFactor + (($TargetFactor - $FromFactor) * $ease)
+        [DjBrowserVolume]::SetRelative([float]$v)
+        if ($i -lt $steps) { Start-Sleep -Milliseconds $stepMs }
+        if (-not $script:Running) { break }
+    }
+    if ($script:Running) { [DjBrowserVolume]::SetRelative([float]$TargetFactor) }
+}
+
+function Restore-BrowserVolume {
+    param([switch]$Silent)
+    $typeReady = [bool]([System.Management.Automation.PSTypeName]'DjBrowserVolume').Type
+    if (-not $script:VolumeHeld -and (-not $typeReady -or -not [DjBrowserVolume]::IsHeld)) {
+        Clear-DuckStateFile
+        return
+    }
+    if (-not $typeReady) {
+        $script:VolumeHeld = $false
+        Clear-DuckStateFile
+        return
+    }
+    try {
+        [DjBrowserVolume]::Restore()
+        if (-not $Silent) { Write-DjLog "  restored the original browser volume." }
+    } catch {
+        Write-DjLog ("  restore of browser volume failed: {0}" -f $_.Exception.Message)
+        try { [DjBrowserVolume]::Release() } catch { }
+    } finally {
+        $script:VolumeHeld = $false
+        Clear-DuckStateFile
+    }
+}
+
+
 # ---------------------------------------------------------------------------
 # Run of show and persisted state
 # ---------------------------------------------------------------------------
@@ -496,6 +707,7 @@ function Read-RunOfShow {
             Type     = [string](Get-Prop $it 'type' '')
             File     = [string](Get-Prop $it 'file' '')
             Fallback = [string](Get-Prop $it 'fallback' '')
+            Mode     = (Normalize-PlayMode ([string](Get-Prop $it 'mode' '')) (Get-DefaultPlayMode ([string]$it.kind)))
             Order    = $index
         }
         $index += 1
@@ -505,10 +717,15 @@ function Read-RunOfShow {
         LiveSlot        = [string](Get-Prop $ros.finale 'live_slot' '15')
         SignoffFile     = [string](Get-Prop $ros.finale.signoff 'file' '')
         SignoffFallback = [string](Get-Prop $ros.finale.signoff 'fallback' '')
+        Mode            = (Normalize-PlayMode ([string](Get-Prop $ros.finale 'mode' '')) (Get-DefaultPlayMode 'finale'))
     }
     $spares = @()
     foreach ($sp in @(Get-Prop $ros 'spares' @())) {
-        $spares += New-Object psobject -Property @{ File = [string](Get-Prop $sp 'file' ''); Fallback = [string](Get-Prop $sp 'fallback' '') }
+        $spares += New-Object psobject -Property @{
+            File     = [string](Get-Prop $sp 'file' '')
+            Fallback = [string](Get-Prop $sp 'fallback' '')
+            Mode     = (Normalize-PlayMode ([string](Get-Prop $sp 'mode' '')) (Get-DefaultPlayMode 'canned'))
+        }
     }
     $script:Spares = $spares
     Write-DjLog ("Run of show: {0} items ({1} canned, {2} live), {3} spares." -f $items.Count, @($items | Where-Object { $_.Kind -eq 'canned' }).Count, @($items | Where-Object { $_.Kind -eq 'live' }).Count, $spares.Count)
@@ -853,6 +1070,7 @@ function Sync-LiveClips {
                 Final   = $isFinal
                 Path    = $dest
                 Example = [bool](Get-Prop $e 'example' $false)
+                Mode    = (Normalize-PlayMode ([string](Get-Prop $e 'mode' '')) '')
             }
         }
         $script:LiveClips = $verified
@@ -937,6 +1155,7 @@ function New-Plan {
     return New-Object psobject -Property @{
         Files = @($Files); Label = $Label; Action = $Action; IsFinale = ($Action -eq 'finale')
         LiveName = ''; LiveCreated = ''; LiveSlot = ''; LiveOrder = 0; CannedId = ''
+        Mode = (Get-DefaultPlayMode $Action)
     }
 }
 
@@ -954,7 +1173,11 @@ function Get-SpotPlan {
         $signoff = Get-CannedPath $script:Finale.SignoffFile $script:Finale.SignoffFallback
         if ($signoff) { $files += $signoff; $label += 'sign-off' }
         $plan = New-Plan -Files $files -Label $label -Action 'finale'
-        if ($null -ne $finalClip) { $plan.LiveName = $finalClip.Name }
+        $plan.Mode = [string]$script:Finale.Mode
+        if ($null -ne $finalClip) {
+            $plan.LiveName = $finalClip.Name
+            if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
+        }
         return $plan
     }
 
@@ -966,6 +1189,10 @@ function Get-SpotPlan {
         $plan.LiveCreated = $live.Created.ToString('o')
         $plan.LiveSlot = $live.Slot
         $plan.LiveOrder = $live.Order
+        $slotItem = $null
+        foreach ($it in $script:Show) { if ($it.Id -eq $live.Slot) { $slotItem = $it; break } }
+        if ($null -ne $slotItem -and $slotItem.Mode) { $plan.Mode = $slotItem.Mode }
+        if ($live.Mode) { $plan.Mode = $live.Mode }
         return $plan
     }
 
@@ -983,12 +1210,19 @@ function Get-SpotPlan {
         }
         $plan = New-Plan -Files @($p) -Label ("spot {0} ({1})" -f $it.Id, [IO.Path]::GetFileName($p)) -Action 'canned'
         $plan.CannedId = $it.Id
+        $plan.Mode = $it.Mode
         return $plan
     }
 
     $spare = Get-NextSpare
     if ($spare) {
-        return (New-Plan -Files @($spare) -Label ("spare {0}" -f [IO.Path]::GetFileName($spare)) -Action 'spare')
+        $plan = New-Plan -Files @($spare) -Label ("spare {0}" -f [IO.Path]::GetFileName($spare)) -Action 'spare'
+        # Get-NextSpare returns a path; look up mode from the matching spare entry if we can.
+        foreach ($sp in $script:Spares) {
+            $cand = Get-CannedPath $sp.File $sp.Fallback
+            if ($cand -eq $spare -and $sp.Mode) { $plan.Mode = $sp.Mode; break }
+        }
+        return $plan
     }
     return $null
 }
@@ -1065,27 +1299,69 @@ function Invoke-Spot {
         Reset-Gap
         return
     }
-    Write-DjLog ("SPOT ({0}): {1}" -f $Reason, $plan.Label)
+    $mode = Normalize-PlayMode ([string]$plan.Mode) (Get-DefaultPlayMode $plan.Action)
+    $plan.Mode = $mode
+    Write-DjLog ("SPOT ({0}): {1}  [mode={2}]" -f $Reason, $plan.Label, $mode)
     $how = ''
     $played = $false
+    $voiceVol = [double]$script:Config.Volume
     try {
         if ($script:IsDryRun) {
-            Write-DjLog "  DRY RUN: not pausing Apple Music."
+            if ($mode -eq 'duck') {
+                Write-DjLog ("  DRY RUN: would duck the browser to {0:n0}% (no volume change, music keeps playing)." -f (100.0 * [double]$script:Config.DuckLevel))
+            } else {
+                Write-DjLog "  DRY RUN: would pause the browser, play this clip, then fade back in."
+            }
+        } elseif ($mode -eq 'duck') {
+            if (Enter-BrowserVolume) {
+                $duck = [double]$script:Config.DuckLevel
+                Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$script:Config.FadeDownMs) -Label ("down to {0:n0}%" -f (100.0 * $duck))
+                if ($script:Running -and [int]$script:Config.PreRollMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.PreRollMs) }
+                $voiceVol = [double]$script:Config.DuckVoiceVolume
+            } else {
+                Write-DjLog "  falling back to a full pause for this spot."
+                $how = Pause-BrowserMusic
+            }
         } else {
+            # Pause mode: optional quick fade to silence, pause, play, resume, fade back in.
+            if (Enter-BrowserVolume) {
+                Invoke-VolumeFade -FromFactor 1.0 -TargetFactor 0.0 -Ms ([int]$script:Config.PauseFadeDownMs) -Label 'down to silence before pause'
+            }
             $how = Pause-BrowserMusic
         }
+
         foreach ($f in @($plan.Files)) {
             if (-not $script:Running) { break }
-            Play-Mp3File -Path $f -Volume ([double]$script:Config.Volume)
+            Play-Mp3File -Path $f -Volume $voiceVol
             $script:RecentFiles = @($script:RecentFiles + $f | Select-Object -Last 4)
             $played = $true
+        }
+
+        if (-not $script:IsDryRun -and $script:Running -and $script:VolumeHeld -and -not $how) {
+            # Duck mode, still playing: short tail, then fade back up.
+            if ([int]$script:Config.TailMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.TailMs) }
+            if ($script:Running) {
+                Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 1.0 -Ms ([int]$script:Config.FadeUpMs) -Label 'up to original'
+            }
         }
     } catch {
         Write-DjLog ("Spot playback failed: {0}" -f $_.Exception.Message)
     } finally {
+        # Always restore music and the original per-app volume, even on error or quit.
         if ($how) {
+            if ($script:VolumeHeld) {
+                try { [DjBrowserVolume]::SetRelative([float]0.0) } catch { }
+            }
             try { Resume-BrowserMusic -How $how } catch { Write-DjLog ("Resume failed: {0}" -f $_.Exception.Message); Send-MediaPlayPause }
+            if ($script:VolumeHeld -and $script:Running) {
+                try {
+                    Invoke-VolumeFade -FromFactor 0.0 -TargetFactor 1.0 -Ms ([int]$script:Config.PauseFadeInMs) -Label 'in after resume'
+                } catch {
+                    Write-DjLog ("  fade-in after resume failed: {0}" -f $_.Exception.Message)
+                }
+            }
         }
+        if ($script:VolumeHeld) { Restore-BrowserVolume }
     }
     # Apply even on a playback error, so a broken file is not retried forever.
     try { Apply-SpotPlan $plan } catch { Write-DjLog ("State update failed: {0}" -f $_.Exception.Message) }
@@ -1270,8 +1546,8 @@ function Step-Autopilot {
 # ---------------------------------------------------------------------------
 
 function Write-Banner {
-    $mode = 'LIVE (pause, play spot, resume)'
-    if ($script:IsDryRun) { $mode = 'DRY RUN (spots play, Apple Music is not paused)' }
+    $mode = 'LIVE (canned spots duck over the intro; live boards pause, then fade in)'
+    if ($script:IsDryRun) { $mode = 'DRY RUN (spots play; no duck, no pause)' }
     Write-Host ""
     Write-Host "============================================================"
     Write-Host " DJ ELF KING AUTOPILOT  |  Christmas Lights Bingo"
@@ -1279,6 +1555,7 @@ function Write-Banner {
     Write-Host (" MODE:      {0}" -f $mode)
     Write-Host (" EVENT KEY: {0}   live source: {1}" -f $script:Config.EventKey, $script:Config.LiveSource)
     Write-Host (" TIMING:    every {0} songs, min {1} / max {2} min between spots" -f $script:Config.SongsBetweenSpots, $script:Config.MinGapMinutes, $script:Config.MaxGapMinutes)
+    Write-Host (" DUCK:      music to {0:n0}% over {1} ms, fade up {2} ms  (fallback: pause)" -f (100.0 * [double]$script:Config.DuckLevel), $script:Config.FadeDownMs, $script:Config.FadeUpMs)
     Write-Host (" CONFIG:    {0}" -f $script:ConfigFileUsed)
     Write-Host (" LOG:       {0}" -f $script:LogPath)
     Write-Host " Press Q in this window to quit. Nothing else needs touching."
@@ -1329,31 +1606,37 @@ try {
 Read-State
 Sync-MissingCanned
 Initialize-MediaSessionApi
+Initialize-BrowserVolume
+Restore-SavedDuckState
 Sync-LiveClips
-Write-DjLog "Autopilot running. Start the Apple Music playlist; the welcome plays at the first song change."
+Write-DjLog "Autopilot running. Start the Apple Music playlist; the welcome plays at the first song change (talking over the intro)."
+Write-DjLog "Apple Music web typically does not report song position, so spots fire right after the next song starts ('song boundary')."
 
 $lastSync = Get-Date
 $lastStatus = Get-Date
-while ($script:Running) {
-    try {
-        if (((Get-Date) - $lastSync).TotalSeconds -ge [int]$script:Config.SyncIntervalSeconds) {
-            Sync-LiveClips
-            $lastSync = Get-Date
+try {
+    while ($script:Running) {
+        try {
+            if (((Get-Date) - $lastSync).TotalSeconds -ge [int]$script:Config.SyncIntervalSeconds) {
+                Sync-LiveClips
+                $lastSync = Get-Date
+            }
+            Step-Autopilot
+            if (((Get-Date) - $lastStatus).TotalSeconds -ge [int]$script:Config.StatusEverySeconds) {
+                Write-Status
+                $lastStatus = Get-Date
+            }
+            while ($script:Running -and [Console]::KeyAvailable) {
+                $key = [Console]::ReadKey($true)
+                if ($key.Key -eq 'Q') { $script:Running = $false; Write-DjLog 'Quit key pressed.' }
+            }
+        } catch {
+            Write-DjLog ("Loop error (continuing): {0}" -f $_.Exception.Message)
+            Start-Sleep -Seconds 2
         }
-        Step-Autopilot
-        if (((Get-Date) - $lastStatus).TotalSeconds -ge [int]$script:Config.StatusEverySeconds) {
-            Write-Status
-            $lastStatus = Get-Date
-        }
-        while ($script:Running -and [Console]::KeyAvailable) {
-            $key = [Console]::ReadKey($true)
-            if ($key.Key -eq 'Q') { $script:Running = $false; Write-DjLog 'Quit key pressed.' }
-        }
-    } catch {
-        Write-DjLog ("Loop error (continuing): {0}" -f $_.Exception.Message)
-        Start-Sleep -Seconds 2
+        if ($script:Running) { Start-Sleep -Milliseconds ([int]$script:Config.PollIntervalMilliseconds) }
     }
-    if ($script:Running) { Start-Sleep -Milliseconds ([int]$script:Config.PollIntervalMilliseconds) }
+} finally {
+    if ($script:VolumeHeld) { Restore-BrowserVolume }
 }
-
 Write-DjLog "DJ Elf King is off the air. Stay festive."
