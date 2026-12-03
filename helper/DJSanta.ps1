@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     DJ Elf King autopilot for Christmas Lights Bingo.
@@ -1501,8 +1501,11 @@ function Play-Mp3File {
             Start-Sleep -Milliseconds 50
         }
         $duration = $player.NaturalDuration.TimeSpan
-        Write-DjLog ("  playing {0} ({1:n1}s)" -f ([IO.Path]::GetFileName($full)), $duration.TotalSeconds)
+        # MediaPlayer can reset Volume when media opens; apply it again now and after Play.
+        $player.Volume = $Volume
+        Write-DjLog ("  playing {0} ({1:n1}s) at voice volume {2:n2}" -f ([IO.Path]::GetFileName($full)), $duration.TotalSeconds, $Volume)
         $player.Play()
+        $player.Volume = $Volume
         $hardStop = $duration.TotalMilliseconds + 5000
         $sw.Restart()
         while ($player.Position -lt $duration -and $sw.ElapsedMilliseconds -lt $hardStop) {
@@ -1541,6 +1544,7 @@ function Invoke-Spot {
     try {
         if ($script:IsDryRun) {
             if ($mode -eq 'duck') {
+                $voiceVol = [double]$script:Config.DuckVoiceVolume
                 Write-DjLog ("  DRY RUN: would duck the browser to {0:n0}% (no volume change, music keeps playing)." -f (100.0 * [double]$script:Config.DuckLevel))
             } else {
                 Write-DjLog "  DRY RUN: would pause the browser, play this clip, then fade back in."
