@@ -10,6 +10,11 @@
     volume, and the device (including whether it is the default console or
     multimedia endpoint).
 
+    The dump starts with a Core Audio enumeration trace: every HRESULT and the
+    device / session count at each step (CoCreateInstance, EnumAudioEndpoints,
+    Activate, GetSessionEnumerator, GetSession, QueryInterface). Then it lists
+    each session (process, parent, display name, session id, peak, volume).
+
     A copy is written to helper\logs\audio-sessions-<time>.txt so you can send
     that file or a screenshot of this window.
 
@@ -37,8 +42,19 @@ if (-not ([System.Management.Automation.PSTypeName]'DjBrowserVolume').Type) {
     }
 }
 
-$text = [DjBrowserVolume]::ListSessionsText()
-$rows = [DjBrowserVolume]::ListSessions()
+try {
+    $text = [DjBrowserVolume]::ListSessionsText()
+    $rows = [DjBrowserVolume]::ListSessions()
+} catch {
+    $trace = ''
+    try { $trace = [DjBrowserVolume]::LastTrace } catch { }
+    Write-Host "ListSessions failed: $($_.Exception.Message)"
+    if ($trace) {
+        Write-Host "=== Core Audio enumeration trace (HRESULT + device/session counts) ==="
+        Write-Host $trace
+    }
+    exit 1
+}
 
 Write-Host $text
 

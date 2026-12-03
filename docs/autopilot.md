@@ -36,7 +36,7 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 | Live clip from another night or a desk test | Ignored. Its `event_key` doesn't match `EventKey`. |
 | Live clip older than `LiveMaxAgeMinutes` (25) | Skipped as stale standings. |
 | A canned file is missing | Downloads it from GitHub at startup if possible. Otherwise uses the stand-in in `fallback`, otherwise skips the spot (logged). |
-| Browser audio session can't be found or set (duck) | That spot falls back to a full pause. The log says `falling back to a full pause for this spot`, plus a one-time dump of every session. Run `helper\List-AudioSessions.bat` while music plays and send the log or a screenshot. You can also set `AudioSessionMatch` in config.json to a regex from that dump (process name, display name, or session id). |
+| Browser audio session can't be found or set (duck) | First the helper retries with official `svcl.exe` if `helper\vendor\svcl.exe` is installed (`Install-SoundVolumeView.bat`). If that is missing or also fails, that spot falls back to a full pause. The log says `falling back to a full pause for this spot`, plus a one-time dump with raw HRESULTs and device counts. Run `helper\List-AudioSessions.bat` while music plays and send the log or a screenshot. You can also set `AudioSessionMatch` in config.json to a regex from that dump. |
 | Helper crashes mid-duck (window closed, power loss) | Next start reads `cache\duck-state.json`, sets the browser session back to the saved original volume, and deletes the file. |
 | `Start-DeskTest.bat -ResetState` | Safe. The bat already passes `-ResetState`; a second one is stripped so PowerShell does not error. |
 
@@ -47,8 +47,10 @@ helper/
   Start-DJSanta.bat          the night: runs DJSanta.ps1 (STA, ExecutionPolicy Bypass)
   DJSanta.ps1                the autopilot
   DjBrowserVolume.cs         Core Audio per-app volume (compiled at start by Add-Type)
-  List-AudioSessions.bat     diagnostic: list every session on every render device
+  List-AudioSessions.bat     diagnostic: list every session + HRESULT/device-count trace
   List-AudioSessions.ps1     (run while music plays; writes helper\logs\audio-sessions-*.txt)
+  Install-SoundVolumeView.bat  optional: official NirSoft svcl.exe (SHA256-checked) fallback
+  vendor\README.md            pinned download URL and SHA256 for svcl.exe
   config.json                settings for the night (EventKey clb-2026-12-18)
   run-of-show.json           ordered spots, finale, spares, and each item's mode
   Start-DeskTest.bat         desk test: config.desktest.json, DryRun, local fake live clips
@@ -157,7 +159,7 @@ Use a **short test playlist** (4 to 6 songs, or skip tracks by hand) in the same
    - At the welcome / next canned spot the log should say `holding browser volume: msedge|chrome|firefox ...` then `fade down to 40% over 700 ms`.
    - The song should keep playing, quieter, under the voice, then swell back to full volume after the clip (`fade up to original over 1800 ms`, then `restored the original browser volume`).
    - The log should say **why** the session was picked, for example `because process name 'chrome' matched` or `because session identifier contains 'chrome.exe'` or `because display name 'Google Chrome'`.
-   - If instead you see `falling back to a full pause for this spot`, run `helper\List-AudioSessions.bat` while the music is still playing and send a screenshot or `helper\logs\audio-sessions-*.txt` (the autopilot log also gets a one-time session dump).
+   - If instead you see `falling back to a full pause for this spot`, run `helper\List-AudioSessions.bat` while the music is still playing and send a screenshot or `helper\logs\audio-sessions-*.txt` (it now starts with a HRESULT + device-count trace). Optionally run `helper\Install-SoundVolumeView.bat` once so the next duck can use `svcl.exe /SetVolume "chrome.exe"` if COM still misses the session.
 4. **Pause test (live clip).** In a second window run `Add-TestLiveClip.bat 03`. At the next song change the log should say `mode=pause`, the music should stop completely for the clip, then come back with a short fade-in (`fade in after resume`).
 5. **Crash-restore check.** During a later **canned** (duck) spot — while the music is still quiet, mid-clip — close the helper window with the X (don't press Q). The music should stay ducked. Start `Start-DeskTest.bat -Live` again. Within a second the log should say `Restored browser volume after an interrupted duck` and the music should return to full volume. (Pressing Q instead of the X restores volume before exit; that's fine, but it isn't this test.)
 6. **Bad clip is rejected.** In PowerShell from `helper`, run `.\Add-TestLiveClip.ps1 -Slot 05 -BadHash`. The log shows `FAILED verification`, and that clip is never played.
@@ -169,7 +171,7 @@ Use a **short test playlist** (4 to 6 songs, or skip tracks by hand) in the same
 ## Known limits
 
 - **Apple Music web does not report song position** (confirmed on Jeff's desk test). Spots fire right after the next song starts, which is what we want for talking over the intro. Title changes are the boundary signal. If consecutive tracks show the same or a generic title, the stuck-title fallback (elapsed time) takes over after 8 min.
-- **Ducking is the same control as Chrome's slider in the Windows Volume Mixer.** Jeff confirmed that slider ducks Apple Music in Chrome. The helper now looks for that session on every active render device (a Discord-routed or non-default endpoint was a likely miss before) and matches on process name, parent process, session id (`chrome.exe`), or the display name `Google Chrome`, even if GetProcessById fails on a utility PID. If a desk test still falls back to pause, the session dump from `List-AudioSessions.bat` is the next clue.
+- **Ducking is the same control as Chrome's slider in the Windows Volume Mixer.** Jeff confirmed that slider ducks Apple Music in Chrome. A 0d8ee59 desk test still listed **zero** Core Audio sessions while Chrome was audibly playing, because the COM interop used widely circulated typo IIDs for `IAudioSessionControl` and `IAudioSessionControl2`. `GetSession` then QueryInterface-failed with E_NOINTERFACE on every session, and swallowed errors looked like "0 sessions". The IIDs are now the official Windows SDK / NAudio values (`F4B1A599-7266-4319-A8CA-E70ACB11E8CD` and `bfb7ff88-7239-4fc9-8fa2-07c950be9c6d`), every HRESULT is logged, and `helper\Install-SoundVolumeView.bat` can install official `svcl.exe` as a secondary ducking backend.
 - Ducking changes the **per-app** volume of that session (the same slider as in the Volume Mixer), not the system volume. A crash-restore looks the session up again across every device; if the tab was closed, you may need to nudge Chrome's slider once by hand.
 - The media-key fallback toggles play/pause blindly. It is only used when the session API fails, and in that mode the helper can't tell whether music was playing.
 - Live clip timing depends on GitHub: about 2 min worst case through the API, about 6 min in the raw fallback.

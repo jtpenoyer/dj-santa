@@ -1,0 +1,6 @@
+# Downloaded by helper/Install-SoundVolumeView.ps1; do not commit the binary.
+svcl.exe
+svcl-x64.zip
+svcl.zip
+*.chm
+readme.txt

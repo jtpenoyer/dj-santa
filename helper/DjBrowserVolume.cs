@@ -2,6 +2,17 @@
 // Windows only. Uses IAudioSessionManager2 / IAudioSessionEnumerator / ISimpleAudioVolume
 // to duck the browser's Core Audio session (the process that is actually playing).
 // C# 5 compatible (Windows PowerShell 5.1 CodeDom compiler).
+//
+// Interface definitions are audited against the Windows SDK audiopolicy.h / mmdeviceapi.h
+// (method order, PreserveSig HRESULT, official IIDs). Every HRESULT is written to LastTrace;
+// nothing is swallowed and reported as "0 sessions".
+//
+// 0d8ee59 used two widely-circulated typo IIDs, which made IAudioSessionEnumerator.GetSession
+// QueryInterface fail with E_NOINTERFACE on every session:
+//   WRONG IAudioSessionControl  F4B1A599-7266-4319-A8B9-C2543D26F917
+//   RIGHT (SDK / NAudio)        F4B1A599-7266-4319-A8CA-E70ACB11E8CD
+//   WRONG IAudioSessionControl2 bfb7ff88-7239-4fc9-8fa9-ca6e82d7e834
+//   RIGHT (SDK / NAudio)        bfb7ff88-7239-4fc9-8fa2-07c950be9c6d
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,11 +25,11 @@ using System.Text.RegularExpressions;
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIMMDeviceEnumerator
 {
-    void EnumAudioEndpoints(int dataFlow, int stateMask, out DjIMMDeviceCollection devices);
-    void GetDefaultAudioEndpoint(int dataFlow, int role, out DjIMMDevice device);
-    void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out DjIMMDevice device);
-    void RegisterEndpointNotificationCallback(IntPtr client);
-    void UnregisterEndpointNotificationCallback(IntPtr client);
+    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out DjIMMDeviceCollection devices);
+    [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out DjIMMDevice device);
+    [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out DjIMMDevice device);
+    [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr client);
+    [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr client);
 }
 
 [ComImport]
@@ -26,8 +37,8 @@ internal interface DjIMMDeviceEnumerator
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIMMDeviceCollection
 {
-    void GetCount(out uint count);
-    void Item(uint index, out DjIMMDevice device);
+    [PreserveSig] int GetCount(out uint count);
+    [PreserveSig] int Item(uint index, out DjIMMDevice device);
 }
 
 [ComImport]
@@ -35,11 +46,11 @@ internal interface DjIMMDeviceCollection
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIMMDevice
 {
-    void Activate(ref Guid iid, int dwClsCtx, IntPtr activationParams,
+    [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr activationParams,
         [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-    void OpenPropertyStore(int access, out DjIPropertyStore properties);
-    void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-    void GetState(out int state);
+    [PreserveSig] int OpenPropertyStore(int access, out DjIPropertyStore properties);
+    [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    [PreserveSig] int GetState(out int state);
 }
 
 [ComImport]
@@ -47,11 +58,11 @@ internal interface DjIMMDevice
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIPropertyStore
 {
-    void GetCount(out uint count);
-    void GetAt(uint index, out DjPropertyKey key);
-    void GetValue(ref DjPropertyKey key, out DjPropVariant value);
-    void SetValue(ref DjPropertyKey key, ref DjPropVariant value);
-    void Commit();
+    [PreserveSig] int GetCount(out uint count);
+    [PreserveSig] int GetAt(uint index, out DjPropertyKey key);
+    [PreserveSig] int GetValue(ref DjPropertyKey key, out DjPropVariant value);
+    [PreserveSig] int SetValue(ref DjPropertyKey key, ref DjPropVariant value);
+    [PreserveSig] int Commit();
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -68,18 +79,31 @@ internal struct DjPropVariant
     [FieldOffset(8)] public IntPtr pointerValue;
 }
 
+// Official SDK: BFA971F1-4D5E-40BB-935E-967039BFBEE4 (audiopolicy.h). Flattened, no C# inheritance.
+[ComImport]
+[Guid("BFA971F1-4D5E-40BB-935E-967039BFBEE4")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface DjIAudioSessionManager
+{
+    [PreserveSig] int GetAudioSessionControl(IntPtr sessionId, int streamFlags, out IntPtr sessionControl);
+    [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionId, int streamFlags, out IntPtr volume);
+}
+
+// Official SDK / NAudio: 77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F
+// Flattened vtable: IAudioSessionManager methods, then GetSessionEnumerator and the rest.
+// Do not inherit the ComImport base in C# (avoids a doubled vtable on some runtimes).
 [ComImport]
 [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIAudioSessionManager2
 {
-    void GetAudioSessionControl(IntPtr sessionId, int streamFlags, out IntPtr sessionControl);
-    void GetSimpleAudioVolume(IntPtr sessionId, int streamFlags, out IntPtr volume);
-    void GetSessionEnumerator(out DjIAudioSessionEnumerator enumerator);
-    void RegisterSessionNotification(IntPtr n);
-    void UnregisterSessionNotification(IntPtr n);
-    void RegisterDuckNotification(IntPtr sessionId, IntPtr n);
-    void UnregisterDuckNotification(IntPtr n);
+    [PreserveSig] int GetAudioSessionControl(IntPtr sessionId, int streamFlags, out IntPtr sessionControl);
+    [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionId, int streamFlags, out IntPtr volume);
+    [PreserveSig] int GetSessionEnumerator(out DjIAudioSessionEnumerator enumerator);
+    [PreserveSig] int RegisterSessionNotification(IntPtr n);
+    [PreserveSig] int UnregisterSessionNotification(IntPtr n);
+    [PreserveSig] int RegisterDuckNotification(IntPtr sessionId, IntPtr n);
+    [PreserveSig] int UnregisterDuckNotification(IntPtr n);
 }
 
 [ComImport]
@@ -87,45 +111,50 @@ internal interface DjIAudioSessionManager2
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIAudioSessionEnumerator
 {
-    void GetCount(out int count);
-    void GetSession(int index, out DjIAudioSessionControl session);
+    [PreserveSig] int GetCount(out int count);
+    // out IntPtr so the marshaller does not QueryInterface the typo-prone IAudioSessionControl IID
+    // on the way out; we QI ourselves via a cast after Marshal.GetObjectForIUnknown.
+    [PreserveSig] int GetSession(int index, out IntPtr session);
 }
 
+// Official SDK / NAudio: F4B1A599-7266-4319-A8CA-E70ACB11E8CD
 [ComImport]
-[Guid("F4B1A599-7266-4319-A8B9-C2543D26F917")]
+[Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIAudioSessionControl
 {
-    void GetState(out int state);
-    void GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
-    void SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr eventContext);
-    void GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
-    void SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr eventContext);
-    void GetGroupingParam(out Guid grouping);
-    void SetGroupingParam(ref Guid grouping, IntPtr eventContext);
-    void RegisterAudioSessionNotification(IntPtr n);
-    void UnregisterAudioSessionNotification(IntPtr n);
+    [PreserveSig] int GetState(out int state);
+    [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+    [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr eventContext);
+    [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+    [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr eventContext);
+    [PreserveSig] int GetGroupingParam(out Guid grouping);
+    [PreserveSig] int SetGroupingParam(ref Guid grouping, IntPtr eventContext);
+    [PreserveSig] int RegisterAudioSessionNotification(IntPtr n);
+    [PreserveSig] int UnregisterAudioSessionNotification(IntPtr n);
 }
 
+// Official SDK / NAudio: bfb7ff88-7239-4fc9-8fa2-07c950be9c6d
+// Flattened: IAudioSessionControl methods, then the v2 methods. QueryInterface via a C# cast.
 [ComImport]
-[Guid("bfb7ff88-7239-4fc9-8fa9-ca6e82d7e834")]
+[Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIAudioSessionControl2
 {
-    void GetState(out int state);
-    void GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
-    void SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr eventContext);
-    void GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
-    void SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr eventContext);
-    void GetGroupingParam(out Guid grouping);
-    void SetGroupingParam(ref Guid grouping, IntPtr eventContext);
-    void RegisterAudioSessionNotification(IntPtr n);
-    void UnregisterAudioSessionNotification(IntPtr n);
-    void GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
-    void GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
-    void GetProcessId(out uint pid);
+    [PreserveSig] int GetState(out int state);
+    [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+    [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr eventContext);
+    [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+    [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr eventContext);
+    [PreserveSig] int GetGroupingParam(out Guid grouping);
+    [PreserveSig] int SetGroupingParam(ref Guid grouping, IntPtr eventContext);
+    [PreserveSig] int RegisterAudioSessionNotification(IntPtr n);
+    [PreserveSig] int UnregisterAudioSessionNotification(IntPtr n);
+    [PreserveSig] int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    [PreserveSig] int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    [PreserveSig] int GetProcessId(out uint pid);
     [PreserveSig] int IsSystemSoundsSession();
-    void SetDuckingPreference(int optOut);
+    [PreserveSig] int SetDuckingPreference(int optOut);
 }
 
 [ComImport]
@@ -133,10 +162,10 @@ internal interface DjIAudioSessionControl2
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjISimpleAudioVolume
 {
-    void SetMasterVolume(float level, IntPtr eventContext);
-    void GetMasterVolume(out float level);
-    void SetMute(int mute, IntPtr eventContext);
-    void GetMute(out int mute);
+    [PreserveSig] int SetMasterVolume(float level, IntPtr eventContext);
+    [PreserveSig] int GetMasterVolume(out float level);
+    [PreserveSig] int SetMute(int mute, IntPtr eventContext);
+    [PreserveSig] int GetMute(out int mute);
 }
 
 [ComImport]
@@ -144,10 +173,10 @@ internal interface DjISimpleAudioVolume
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface DjIAudioMeterInformation
 {
-    void GetPeakValue(out float peak);
-    void GetMeteringChannelCount(out int count);
-    void GetChannelsPeakValues(int count, [Out] float[] values);
-    void QueryHardwareSupport(out int mask);
+    [PreserveSig] int GetPeakValue(out float peak);
+    [PreserveSig] int GetMeteringChannelCount(out int count);
+    [PreserveSig] int GetChannelsPeakValues(int count, [Out] float[] values);
+    [PreserveSig] int QueryHardwareSupport(out int mask);
 }
 
 internal sealed class DjHeldSession
@@ -196,8 +225,18 @@ public static class DjBrowserVolume
     private const int MAX_PATH = 260;
 
     private static readonly Guid ClsidEnumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+    private static readonly Guid IidEnumerator = new Guid("A95664D2-9614-4F35-A746-DE8DB63617E6");
+    private static readonly Guid IidSessionManager = new Guid("BFA971F1-4D5E-40BB-935E-967039BFBEE4");
     private static readonly Guid IidSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
     private static readonly Guid PkeyDeviceFriendlyNameFmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0");
+
+    private const int COINIT_APARTMENTTHREADED = 0x2;
+    private static readonly StringBuilder TraceLog = new StringBuilder();
+
+    public static string LastTrace
+    {
+        get { return TraceLog.ToString(); }
+    }
 
     // Built-in tokens always accepted, even if config regex is narrower.
     // Chrome in the Volume Mixer is often "Google Chrome" with a session id
@@ -243,16 +282,25 @@ public static class DjBrowserVolume
             for (int i = 0; i < matched.Count; i++)
             {
                 // Duck every active/audible match so a Chromium renderer split is not missed.
+                if (matched[i].Volume == null) continue;
                 if (matched[i].Active || matched[i].Peak > 0.001f) pick.Add(matched[i]);
             }
-            if (pick.Count == 0) pick.Add(matched[best]);
+            if (pick.Count == 0)
+            {
+                if (matched[best].Volume != null) pick.Add(matched[best]);
+                else throw new InvalidOperationException("No matched session exposed ISimpleAudioVolume. " + Inventory(all));
+            }
 
             StringBuilder desc = new StringBuilder();
             for (int i = 0; i < pick.Count; i++)
             {
                 Candidate c = pick[i];
+                if (c.Volume == null)
+                    throw new InvalidOperationException("Matched session has no ISimpleAudioVolume: " + Describe(c));
                 float original;
-                c.Volume.GetMasterVolume(out original);
+                int volHr = c.Volume.GetMasterVolume(out original);
+                if (volHr < 0)
+                    throw new InvalidOperationException("GetMasterVolume failed: " + FormatHr(volHr));
                 if (original < 0f) original = 0f;
                 if (original > 1f) original = 1f;
                 DjHeldSession h = new DjHeldSession();
@@ -319,8 +367,8 @@ public static class DjBrowserVolume
             float v = Held[i].Original * factor;
             if (v < 0f) v = 0f;
             if (v > 1f) v = 1f;
-            try { Held[i].Volume.SetMasterVolume(v, IntPtr.Zero); }
-            catch (Exception ex) { throw new InvalidOperationException("SetMasterVolume failed: " + ex.Message, ex); }
+            int hr = Held[i].Volume.SetMasterVolume(v, IntPtr.Zero);
+            if (hr < 0) throw new InvalidOperationException("SetMasterVolume failed: " + FormatHr(hr));
         }
     }
 
@@ -329,7 +377,11 @@ public static class DjBrowserVolume
         Exception first = null;
         for (int i = 0; i < Held.Count; i++)
         {
-            try { Held[i].Volume.SetMasterVolume(Held[i].Original, IntPtr.Zero); }
+            try
+            {
+                int hr = Held[i].Volume.SetMasterVolume(Held[i].Original, IntPtr.Zero);
+                if (hr < 0) throw new InvalidOperationException("SetMasterVolume failed: " + FormatHr(hr));
+            }
             catch (Exception ex) { if (first == null) first = ex; }
         }
         Release();
@@ -363,8 +415,16 @@ public static class DjBrowserVolume
         string result = "";
         if (match != null)
         {
-            match.Volume.SetMasterVolume(original, IntPtr.Zero);
-            result = Describe(match) + " restored to " + original.ToString("0.###");
+            if (match.Volume == null)
+            {
+                result = Describe(match) + " has no ISimpleAudioVolume";
+            }
+            else
+            {
+                int hr = match.Volume.SetMasterVolume(original, IntPtr.Zero);
+                if (hr < 0) throw new InvalidOperationException("Restore SetMasterVolume failed: " + FormatHr(hr));
+                result = Describe(match) + " restored to " + original.ToString("0.###");
+            }
         }
         for (int i = 0; i < found.Count; i++) SafeRelease(found[i].Volume);
         return result;
@@ -425,12 +485,19 @@ public static class DjBrowserVolume
     {
         DjAudioSessionRow[] rows = ListSessions();
         StringBuilder sb = new StringBuilder();
+        sb.AppendLine("=== Core Audio enumeration trace (HRESULT + device/session counts) ===");
+        string tr = LastTrace;
+        if (string.IsNullOrEmpty(tr)) sb.AppendLine("(no trace)");
+        else sb.Append(tr);
+        if (!string.IsNullOrEmpty(tr) && !tr.EndsWith("\n") && !tr.EndsWith("\r\n")) sb.AppendLine();
+        sb.AppendLine("=== session list ===");
         sb.AppendLine("Core Audio render sessions (" + rows.Length.ToString() + ")");
         sb.AppendLine("Run this while Apple Music is playing, then send the log or a screenshot.");
         sb.AppendLine("");
         if (rows.Length == 0)
         {
             sb.AppendLine("No sessions were found on any active render device.");
+            sb.AppendLine("If the trace above shows E_NOINTERFACE or a failed Activate, send this whole dump.");
             return sb.ToString();
         }
         for (int i = 0; i < rows.Length; i++)
@@ -496,27 +563,68 @@ public static class DjBrowserVolume
         public string DefaultFor;
     }
 
+    private static void ResetTrace()
+    {
+        TraceLog.Length = 0;
+        TraceLine("Interface IIDs (Windows SDK audiopolicy.h / mmdeviceapi.h):");
+        TraceLine("  IMMDeviceEnumerator      A95664D2-9614-4F35-A746-DE8DB63617E6");
+        TraceLine("  IMMDevice                D666063F-1587-4E43-81F1-B948E807363F");
+        TraceLine("  IAudioSessionManager     BFA971F1-4D5E-40BB-935E-967039BFBEE4");
+        TraceLine("  IAudioSessionManager2    77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+        TraceLine("  IAudioSessionEnumerator  E2F5BB11-0570-40CA-ACDD-3AA01277DEE8");
+        TraceLine("  IAudioSessionControl     F4B1A599-7266-4319-A8CA-E70ACB11E8CD");
+        TraceLine("  IAudioSessionControl2    bfb7ff88-7239-4fc9-8fa2-07c950be9c6d");
+        TraceLine("  ISimpleAudioVolume       87CE5498-68D6-44E5-9215-6DA47EF883D8");
+        TraceLine("  IAudioMeterInformation   C02216F6-8C67-4B5B-9D00-D008E73E0064");
+        TraceLine("  CLSCTX_ALL=" + CLSCTX_ALL.ToString() + "  eRender=" + eRender.ToString()
+            + "  DEVICE_STATE_ACTIVE=" + DEVICE_STATE_ACTIVE.ToString());
+    }
+
+    private static void TraceLine(string message)
+    {
+        TraceLog.AppendLine(message);
+    }
+
+    private static string FormatHr(int hr)
+    {
+        uint u = unchecked((uint)hr);
+        string name = "HRESULT";
+        if (hr == 0) name = "S_OK";
+        else if (hr == 1) name = "S_FALSE";
+        else if (u == 0x80004002) name = "E_NOINTERFACE";
+        else if (u == 0x80004001) name = "E_NOTIMPL";
+        else if (u == 0x80004003) name = "E_POINTER";
+        else if (u == 0x80004005) name = "E_FAIL";
+        else if (u == 0x80070057) name = "E_INVALIDARG";
+        else if (u == 0x80070005) name = "E_ACCESSDENIED";
+        else if (u == 0x80040154) name = "REGDB_E_CLASSNOTREG";
+        else if (u == 0x80010106) name = "RPC_E_CHANGED_MODE";
+        return name + " 0x" + u.ToString("X8") + " (" + hr.ToString() + ")";
+    }
+
     private static List<Candidate> EnumerateAll()
     {
+        ResetTrace();
         Dictionary<uint, ProcInfo> procs = SnapshotProcesses();
+        TraceLine("Process snapshot: " + procs.Count.ToString() + " process(es)");
         List<Candidate> list = new List<Candidate>();
         DjIMMDeviceEnumerator enumerator = null;
         try
         {
-            Type t = Type.GetTypeFromCLSID(ClsidEnumerator, false);
-            if (t == null) throw new InvalidOperationException("Core Audio MMDeviceEnumerator is not available.");
-            enumerator = (DjIMMDeviceEnumerator)Activator.CreateInstance(t);
+            enumerator = CreateEnumerator();
 
-            string defMulti = SafeDefaultId(enumerator, eMultimedia);
-            string defConsole = SafeDefaultId(enumerator, eConsole);
+            string defMulti = SafeDefaultId(enumerator, eMultimedia, "multimedia");
+            string defConsole = SafeDefaultId(enumerator, eConsole, "console");
+            TraceLine("Default render multimedia id: " + (string.IsNullOrEmpty(defMulti) ? "(none)" : defMulti));
+            TraceLine("Default render console id:    " + (string.IsNullOrEmpty(defConsole) ? "(none)" : defConsole));
 
             Dictionary<string, bool> seenDevice = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             List<DeviceRef> devices = new List<DeviceRef>();
 
-            // Every active render endpoint, plus the eMultimedia / eConsole defaults if they were missed.
             CollectActiveRenderDevices(enumerator, devices, seenDevice);
             AddDefaultDevice(enumerator, eMultimedia, "multimedia", devices, seenDevice);
             AddDefaultDevice(enumerator, eConsole, "console", devices, seenDevice);
+            TraceLine("Render devices collected: " + devices.Count.ToString());
 
             for (int d = 0; d < devices.Count; d++)
             {
@@ -524,6 +632,12 @@ public static class DjBrowserVolume
                 if (devices[d].Id == defConsole) devices[d].DefaultFor = AppendFlag(devices[d].DefaultFor, "console");
                 CollectSessionsOnDevice(devices[d], procs, list);
             }
+            TraceLine("Total sessions listed: " + list.Count.ToString());
+        }
+        catch (Exception ex)
+        {
+            TraceLine("EnumerateAll exception: " + ex.GetType().FullName + ": " + ex.Message);
+            // Do not rethrow: ListSessionsText must still print LastTrace (raw HRESULTs).
         }
         finally
         {
@@ -532,30 +646,67 @@ public static class DjBrowserVolume
         return list;
     }
 
+    private static DjIMMDeviceEnumerator CreateEnumerator()
+    {
+        int hrInit = CoInitializeEx(IntPtr.Zero, COINIT_APARTMENTTHREADED);
+        TraceLine("CoInitializeEx(APARTMENTTHREADED): " + FormatHr(hrInit));
+
+        Guid clsid = ClsidEnumerator;
+        Guid iid = IidEnumerator;
+        object raw = null;
+        int hr = CoCreateInstance(ref clsid, IntPtr.Zero, CLSCTX_ALL, ref iid, out raw);
+        TraceLine("CoCreateInstance(MMDeviceEnumerator, CLSCTX_ALL): " + FormatHr(hr)
+            + (raw == null ? "  punk=null" : "  punk=ok"));
+        if (hr < 0 || raw == null)
+        {
+            Type t = Type.GetTypeFromCLSID(ClsidEnumerator, false);
+            TraceLine("Type.GetTypeFromCLSID fallback: " + (t == null ? "null" : t.FullName));
+            if (t == null)
+                throw new InvalidOperationException("Core Audio MMDeviceEnumerator is not available. " + FormatHr(hr));
+            raw = Activator.CreateInstance(t);
+        }
+        DjIMMDeviceEnumerator en = raw as DjIMMDeviceEnumerator;
+        if (en == null)
+            throw new InvalidOperationException("QueryInterface IMMDeviceEnumerator failed. " + FormatHr(hr));
+        return en;
+    }
+
     private static void CollectActiveRenderDevices(DjIMMDeviceEnumerator enumerator, List<DeviceRef> devices, Dictionary<string, bool> seen)
     {
         DjIMMDeviceCollection col = null;
         try
         {
-            enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out col);
+            int hr = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out col);
+            TraceLine("EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE): " + FormatHr(hr)
+                + (col == null ? "  collection=null" : "  collection=ok"));
+            if (hr < 0)
+            {
+                TraceLine("  (active-render enumeration failed; will still try default endpoints)");
+                return;
+            }
             if (col == null) return;
-            uint n;
-            col.GetCount(out n);
+            uint n = 0;
+            hr = col.GetCount(out n);
+            TraceLine("  IMMDeviceCollection.GetCount: " + FormatHr(hr) + "  count=" + n.ToString());
+            if (hr < 0) return;
             for (uint i = 0; i < n; i++)
             {
                 DjIMMDevice dev = null;
-                try
-                {
-                    col.Item(i, out dev);
-                    AddDevice(dev, "", devices, seen);
-                }
-                catch
+                hr = col.Item(i, out dev);
+                TraceLine("  collection.Item[" + i.ToString() + "]: " + FormatHr(hr)
+                    + (dev == null ? "  device=null" : "  device=ok"));
+                if (hr < 0 || dev == null)
                 {
                     SafeRelease(dev);
+                    continue;
                 }
+                AddDevice(dev, "", devices, seen);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            TraceLine("CollectActiveRenderDevices exception: " + ex.GetType().FullName + ": " + ex.Message);
+        }
         finally
         {
             SafeRelease(col);
@@ -567,11 +718,19 @@ public static class DjBrowserVolume
         DjIMMDevice dev = null;
         try
         {
-            enumerator.GetDefaultAudioEndpoint(eRender, role, out dev);
+            int hr = enumerator.GetDefaultAudioEndpoint(eRender, role, out dev);
+            TraceLine("GetDefaultAudioEndpoint(eRender, " + label + "): " + FormatHr(hr)
+                + (dev == null ? "  device=null" : "  device=ok"));
+            if (hr < 0 || dev == null)
+            {
+                SafeRelease(dev);
+                return;
+            }
             AddDevice(dev, label, devices, seen);
         }
-        catch
+        catch (Exception ex)
         {
+            TraceLine("AddDefaultDevice(" + label + ") exception: " + ex.GetType().FullName + ": " + ex.Message);
             SafeRelease(dev);
         }
     }
@@ -580,8 +739,9 @@ public static class DjBrowserVolume
     {
         if (dev == null) return;
         string id = "";
-        try { dev.GetId(out id); } catch { }
-        if (string.IsNullOrEmpty(id)) id = Guid.NewGuid().ToString();
+        int hr = dev.GetId(out id);
+        TraceLine("  IMMDevice.GetId: " + FormatHr(hr) + "  id=" + (string.IsNullOrEmpty(id) ? "(empty)" : id));
+        if (hr < 0 || string.IsNullOrEmpty(id)) id = Guid.NewGuid().ToString();
         if (seen.ContainsKey(id))
         {
             if (!string.IsNullOrEmpty(defaultFor))
@@ -605,38 +765,74 @@ public static class DjBrowserVolume
         r.Name = SafeFriendlyName(dev, id);
         r.DefaultFor = defaultFor ?? "";
         devices.Add(r);
+        TraceLine("  added device: " + r.Name + "  defaultFor=" + (string.IsNullOrEmpty(r.DefaultFor) ? "-" : r.DefaultFor));
     }
 
     private static void CollectSessionsOnDevice(DeviceRef dev, Dictionary<uint, ProcInfo> procs, List<Candidate> list)
     {
         DjIAudioSessionManager2 manager = null;
         DjIAudioSessionEnumerator sessions = null;
+        int before = list.Count;
         try
         {
+            TraceLine("Device '" + dev.Name + "' (" + dev.Id + "):");
+            object raw = null;
             Guid iid = IidSessionManager2;
-            object raw;
-            dev.Device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out raw);
-            manager = (DjIAudioSessionManager2)raw;
-            manager.GetSessionEnumerator(out sessions);
-            int count;
-            sessions.GetCount(out count);
+            int hr = dev.Device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out raw);
+            TraceLine("  Activate(IAudioSessionManager2, CLSCTX_ALL): " + FormatHr(hr)
+                + (raw == null ? "  punk=null" : "  punk=ok"));
+            if (hr < 0 || raw == null)
+            {
+                raw = null;
+                iid = IidSessionManager;
+                hr = dev.Device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out raw);
+                TraceLine("  Activate(IAudioSessionManager, CLSCTX_ALL): " + FormatHr(hr)
+                    + (raw == null ? "  punk=null" : "  punk=ok"));
+            }
+            if (hr < 0 || raw == null)
+            {
+                TraceLine("  no session manager on this device; skipping");
+                return;
+            }
+            manager = raw as DjIAudioSessionManager2;
+            TraceLine("  QI IAudioSessionManager2 via cast: " + (manager != null ? "ok" : "FAILED"));
+            if (manager == null)
+            {
+                TraceLine("  skipping device (QueryInterface IAudioSessionManager2 failed)");
+                return;
+            }
+            hr = manager.GetSessionEnumerator(out sessions);
+            TraceLine("  GetSessionEnumerator: " + FormatHr(hr)
+                + (sessions == null ? "  enum=null" : "  enum=ok"));
+            if (hr < 0 || sessions == null) return;
+            int count = 0;
+            hr = sessions.GetCount(out count);
+            TraceLine("  IAudioSessionEnumerator.GetCount: " + FormatHr(hr) + "  count=" + count.ToString());
+            if (hr < 0) return;
             for (int i = 0; i < count; i++)
             {
-                DjIAudioSessionControl ctl = null;
+                IntPtr pSession = IntPtr.Zero;
+                hr = sessions.GetSession(i, out pSession);
+                TraceLine("  GetSession[" + i.ToString() + "]: " + FormatHr(hr)
+                    + "  ptr=" + (pSession == IntPtr.Zero ? "null" : pSession.ToString("X")));
+                if (hr < 0 || pSession == IntPtr.Zero) continue;
+                object unk = null;
                 try
                 {
-                    sessions.GetSession(i, out ctl);
-                    Candidate c = ReadCandidate(ctl, dev, procs);
-                    if (c != null) list.Add(c);
-                    else SafeRelease(ctl);
+                    unk = Marshal.GetObjectForIUnknown(pSession);
                 }
-                catch
+                finally
                 {
-                    SafeRelease(ctl);
+                    try { Marshal.Release(pSession); } catch { }
                 }
+                Candidate c = ReadCandidate(unk, dev, procs, i);
+                if (c != null) list.Add(c);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            TraceLine("  CollectSessionsOnDevice exception: " + ex.GetType().FullName + ": " + ex.Message);
+        }
         finally
         {
             SafeRelease(sessions);
@@ -644,24 +840,47 @@ public static class DjBrowserVolume
             SafeRelease(dev.Device);
             dev.Device = null;
         }
+        TraceLine("  sessions added from this device: " + (list.Count - before).ToString());
     }
 
-    private static Candidate ReadCandidate(DjIAudioSessionControl ctl, DeviceRef dev, Dictionary<uint, ProcInfo> procs)
+    private static Candidate ReadCandidate(object unk, DeviceRef dev, Dictionary<uint, ProcInfo> procs, int index)
     {
-        if (ctl == null) return null;
-        DjIAudioSessionControl2 ctl2 = ctl as DjIAudioSessionControl2;
-        DjISimpleAudioVolume vol = ctl as DjISimpleAudioVolume;
-        if (vol == null) return null;
+        if (unk == null)
+        {
+            TraceLine("    session[" + index.ToString() + "]: GetObjectForIUnknown returned null");
+            return null;
+        }
+        // QueryInterface via casts (RCW), never a typo IID baked into GetSession's out type.
+        DjIAudioSessionControl ctl = unk as DjIAudioSessionControl;
+        DjIAudioSessionControl2 ctl2 = unk as DjIAudioSessionControl2;
+        DjISimpleAudioVolume vol = unk as DjISimpleAudioVolume;
+        DjIAudioMeterInformation meter = unk as DjIAudioMeterInformation;
+        TraceLine("    session[" + index.ToString() + "] QI: IAudioSessionControl=" + (ctl != null ? "ok" : "FAIL")
+            + "  IAudioSessionControl2=" + (ctl2 != null ? "ok" : "FAIL")
+            + "  ISimpleAudioVolume=" + (vol != null ? "ok" : "FAIL")
+            + "  IAudioMeterInformation=" + (meter != null ? "ok" : "FAIL"));
 
         uint pid = 0;
         if (ctl2 != null)
         {
-            try { ctl2.GetProcessId(out pid); }
-            catch { pid = 0; }
+            int hr = ctl2.GetProcessId(out pid);
+            TraceLine("      GetProcessId: " + FormatHr(hr) + "  pid=" + pid.ToString());
+            if (hr < 0) pid = 0;
         }
 
         string display = "";
-        try { ctl.GetDisplayName(out display); } catch { }
+        if (ctl != null)
+        {
+            int hr = ctl.GetDisplayName(out display);
+            TraceLine("      IAudioSessionControl.GetDisplayName: " + FormatHr(hr) + "  '" + (display ?? "") + "'");
+            if (hr < 0) display = "";
+        }
+        else if (ctl2 != null)
+        {
+            int hr = ctl2.GetDisplayName(out display);
+            TraceLine("      IAudioSessionControl2.GetDisplayName: " + FormatHr(hr) + "  '" + (display ?? "") + "'");
+            if (hr < 0) display = "";
+        }
         if (display == null) display = "";
 
         string sessionId = "";
@@ -670,22 +889,50 @@ public static class DjBrowserVolume
         bool system = false;
         if (ctl2 != null)
         {
-            try { ctl2.GetSessionIdentifier(out sessionId); } catch { }
-            try { ctl2.GetSessionInstanceIdentifier(out instanceId); } catch { }
-            try { ctl2.GetState(out state); } catch { }
-            try { system = (ctl2.IsSystemSoundsSession() == 0); } catch { }
+            int hr = ctl2.GetSessionIdentifier(out sessionId);
+            TraceLine("      GetSessionIdentifier: " + FormatHr(hr));
+            if (hr < 0) sessionId = "";
+            hr = ctl2.GetSessionInstanceIdentifier(out instanceId);
+            TraceLine("      GetSessionInstanceIdentifier: " + FormatHr(hr));
+            if (hr < 0) instanceId = "";
+            hr = ctl2.GetState(out state);
+            TraceLine("      GetState: " + FormatHr(hr) + "  state=" + state.ToString());
+            if (hr < 0) state = 0;
+            hr = ctl2.IsSystemSoundsSession();
+            // S_OK (0) = yes, S_FALSE (1) = no. Negative is an error.
+            if (hr < 0) TraceLine("      IsSystemSoundsSession: " + FormatHr(hr));
+            else system = (hr == 0);
+        }
+        else if (ctl != null)
+        {
+            int hr = ctl.GetState(out state);
+            TraceLine("      IAudioSessionControl.GetState: " + FormatHr(hr) + "  state=" + state.ToString());
+            if (hr < 0) state = 0;
         }
         if (sessionId == null) sessionId = "";
         if (instanceId == null) instanceId = "";
 
         float peak = 0f;
-        DjIAudioMeterInformation meter = ctl as DjIAudioMeterInformation;
         if (meter != null)
         {
-            try { meter.GetPeakValue(out peak); } catch { }
+            int hr = meter.GetPeakValue(out peak);
+            if (hr < 0)
+            {
+                TraceLine("      GetPeakValue: " + FormatHr(hr));
+                peak = 0f;
+            }
         }
         float curVol = 1f;
-        try { vol.GetMasterVolume(out curVol); } catch { }
+        if (vol != null)
+        {
+            int hr = vol.GetMasterVolume(out curVol);
+            TraceLine("      GetMasterVolume: " + FormatHr(hr) + "  vol=" + curVol.ToString("0.###"));
+            if (hr < 0) curVol = 1f;
+        }
+        else
+        {
+            TraceLine("      ISimpleAudioVolume missing; session is still listed (volume cannot be set)");
+        }
 
         ProcInfo info = null;
         if (pid > 0 && procs.ContainsKey(pid)) info = procs[pid];
@@ -741,9 +988,15 @@ public static class DjBrowserVolume
         c.IsSystemSounds = system;
         c.Score = 0;
         c.MatchReason = null;
-        // Keep the image path in SessionId matching (already there) and also stash it in flags via Display if empty.
         if (string.IsNullOrEmpty(c.ProcessName) && !string.IsNullOrEmpty(image))
             c.ProcessName = BaseName(image);
+        // Keep the COM objects for ISimpleAudioVolume alive; other RCWs share the same COM identity
+        // and are released with Volume (or with unk if Volume is missing).
+        if (c.Volume == null)
+        {
+            // Nothing to hold for ducking, but the row is still useful in the dump.
+            SafeRelease(unk);
+        }
         return c;
     }
 
@@ -1027,17 +1280,31 @@ public static class DjBrowserVolume
         catch { return null; }
     }
 
-    private static string SafeDefaultId(DjIMMDeviceEnumerator enumerator, int role)
+    private static string SafeDefaultId(DjIMMDeviceEnumerator enumerator, int role, string label)
     {
         DjIMMDevice dev = null;
         try
         {
-            enumerator.GetDefaultAudioEndpoint(eRender, role, out dev);
+            int hr = enumerator.GetDefaultAudioEndpoint(eRender, role, out dev);
+            if (hr < 0 || dev == null)
+            {
+                TraceLine("  SafeDefaultId(" + label + "): " + FormatHr(hr));
+                return "";
+            }
             string id;
-            dev.GetId(out id);
+            hr = dev.GetId(out id);
+            if (hr < 0)
+            {
+                TraceLine("  SafeDefaultId(" + label + ") GetId: " + FormatHr(hr));
+                return "";
+            }
             return id ?? "";
         }
-        catch { return ""; }
+        catch (Exception ex)
+        {
+            TraceLine("  SafeDefaultId(" + label + ") exception: " + ex.Message);
+            return "";
+        }
         finally { SafeRelease(dev); }
     }
 
@@ -1046,19 +1313,32 @@ public static class DjBrowserVolume
         DjIPropertyStore store = null;
         try
         {
-            dev.OpenPropertyStore(STGM_READ, out store);
+            int hr = dev.OpenPropertyStore(STGM_READ, out store);
+            if (hr < 0 || store == null)
+            {
+                TraceLine("  OpenPropertyStore(STGM_READ): " + FormatHr(hr));
+                return fallbackId ?? "(unknown device)";
+            }
             DjPropertyKey key = new DjPropertyKey();
             key.fmtid = PkeyDeviceFriendlyNameFmtid;
             key.pid = 14;
             DjPropVariant pv;
-            store.GetValue(ref key, out pv);
+            hr = store.GetValue(ref key, out pv);
+            if (hr < 0)
+            {
+                TraceLine("  IPropertyStore.GetValue(PKEY_Device_FriendlyName): " + FormatHr(hr));
+                return fallbackId ?? "(unknown device)";
+            }
             string name = null;
             if (pv.vt == VT_LPWSTR && pv.pointerValue != IntPtr.Zero)
                 name = Marshal.PtrToStringUni(pv.pointerValue);
             PropVariantClear(ref pv);
             if (!string.IsNullOrEmpty(name)) return name;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            TraceLine("  SafeFriendlyName exception: " + ex.Message);
+        }
         finally { SafeRelease(store); }
         return fallbackId ?? "(unknown device)";
     }
@@ -1192,6 +1472,17 @@ public static class DjBrowserVolume
 
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref DjPropVariant pvar);
+
+    [DllImport("ole32.dll")]
+    private static extern int CoInitializeEx(IntPtr pvReserved, int dwCoInit);
+
+    [DllImport("ole32.dll")]
+    private static extern int CoCreateInstance(
+        [In] ref Guid rclsid,
+        IntPtr pUnkOuter,
+        int dwClsContext,
+        [In] ref Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out object ppv);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(int access, bool inherit, int pid);

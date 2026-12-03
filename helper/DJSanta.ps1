@@ -109,8 +109,13 @@ $script:ApiBackoffUntil = $null
 # Per-app (Core Audio) volume
 $script:VolumeApiOk = $false
 $script:VolumeHeld = $false
+$script:VolumeBackend = $null   # 'com' or 'svcl'
 $script:LastVolumeError = ''
 $script:DumpedSessions = $false
+$script:SvclPath = $null
+$script:SvclTargets = @()
+$script:SvclOriginals = @{}
+$script:SvclOriginalPercent = 100
 
 # ---------------------------------------------------------------------------
 # Config and logging
@@ -563,6 +568,156 @@ function Initialize-BrowserVolume {
     }
 }
 
+function Get-SvclPath {
+    $candidates = @(
+        (Join-Path $script:HelperDir 'vendor\svcl.exe'),
+        (Join-Path $script:HelperDir 'vendor\svcl-x64\svcl.exe')
+    )
+    foreach ($p in $candidates) {
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
+    return $null
+}
+
+function Initialize-SvclBackend {
+    $script:SvclPath = Get-SvclPath
+    if ($script:SvclPath) {
+        Write-DjLog ("SoundVolumeCommandLine fallback ready ({0})." -f $script:SvclPath)
+    } else {
+        Write-DjLog "Optional ducking fallback not installed. If Core Audio fails, run helper\Install-SoundVolumeView.bat once (official NirSoft svcl.exe, SHA256-checked)."
+    }
+}
+
+function Get-SvclTargets {
+    $blob = '{0} {1}' -f [string]$script:Config.BrowserAppIdMatch, [string]$script:Config.AudioSessionMatch
+    $list = New-Object System.Collections.Generic.List[string]
+    if ($blob -match 'chrome|chromium') { [void]$list.Add('chrome.exe') }
+    if ($blob -match 'msedge|microsoftedge') { [void]$list.Add('msedge.exe') }
+    if ($blob -match 'firefox|mozilla') { [void]$list.Add('firefox.exe') }
+    if ($blob -match 'opera') { [void]$list.Add('opera.exe') }
+    if ($blob -match 'brave') { [void]$list.Add('brave.exe') }
+    if ($list.Count -eq 0) { [void]$list.Add('chrome.exe') }
+    return @($list)
+}
+
+function Invoke-Svcl {
+    param([Parameter(Mandatory = $true)][string[]]$SvclArgs)
+    if (-not $script:SvclPath) { throw 'svcl.exe is not installed' }
+    $output = & $script:SvclPath @SvclArgs 2>&1 | Out-String
+    return @{ ExitCode = [int]$LASTEXITCODE; Output = $output.Trim() }
+}
+
+function Get-SvclPercent {
+    param([string]$Target)
+    $r = Invoke-Svcl -SvclArgs @('/Stdout', '/GetPercent', $Target)
+    $text = [string]$r.Output
+    $n = $null
+    if ($text -match '([0-9]+(?:\.[0-9]+)?)') {
+        $n = [double]$Matches[1]
+    } elseif ($r.ExitCode -ge 0 -and $r.ExitCode -le 1000) {
+        # Without a parseable stdout, NirSoft returns percent * 10 as the exit code.
+        $n = $r.ExitCode / 10.0
+    }
+    if ($null -eq $n) { return $null }
+    if ($n -lt 0) { $n = 0 }
+    if ($n -gt 100) { $n = 100 }
+    return [double]$n
+}
+
+function Set-SvclPercent {
+    param([string]$Target, [double]$Percent)
+    if ($Percent -lt 0) { $Percent = 0 }
+    if ($Percent -gt 100) { $Percent = 100 }
+    $ival = [int][Math]::Round($Percent)
+    $r = Invoke-Svcl -SvclArgs @('/Stdout', '/SetVolume', $Target, [string]$ival)
+    if ($r.ExitCode -ne 0) {
+        Write-DjLog ("  svcl /SetVolume {0} {1} exit={2} {3}" -f $Target, $ival, $r.ExitCode, $r.Output)
+    }
+}
+
+function Enter-SvclVolume {
+    if (-not $script:SvclPath) { return $false }
+    $targets = @(Get-SvclTargets)
+    $originals = @{}
+    foreach ($tgt in $targets) {
+        try {
+            $pct = Get-SvclPercent -Target $tgt
+        } catch {
+            Write-DjLog ("  svcl /GetPercent {0} failed: {1}" -f $tgt, $_.Exception.Message)
+            continue
+        }
+        if ($null -eq $pct) {
+            Write-DjLog ("  svcl could not read a volume for {0}" -f $tgt)
+            continue
+        }
+        $originals[$tgt] = [double]$pct
+    }
+    if ($originals.Count -eq 0) { return $false }
+    $script:SvclOriginals = $originals
+    $script:SvclTargets = @($originals.Keys)
+    $script:SvclOriginalPercent = [double]@($originals.Values)[0]
+    $script:VolumeHeld = $true
+    $script:VolumeBackend = 'svcl'
+    Save-DuckStateFile
+    $bits = @($originals.Keys | ForEach-Object { "{0} at {1:n0}%" -f $_, $originals[$_] })
+    Write-DjLog ("  holding browser volume via svcl.exe: {0}" -f ($bits -join ', '))
+    return $true
+}
+
+function Invoke-SvclFade {
+    param([double]$FromFactor, [double]$TargetFactor, [int]$Ms, [string]$Label)
+    if (-not $script:VolumeHeld) { return }
+    $names = @($script:SvclTargets)
+    if ($Ms -le 0 -or $FromFactor -eq $TargetFactor) {
+        foreach ($tgt in $names) {
+            $orig = [double]$script:SvclOriginals[$tgt]
+            Set-SvclPercent -Target $tgt -Percent ($orig * $TargetFactor)
+        }
+        return
+    }
+    $stepMs = 40
+    $steps = [int][Math]::Ceiling($Ms / $stepMs)
+    if ($steps -lt 1) { $steps = 1 }
+    Write-DjLog ("  fade {0} over {1} ms (svcl.exe)" -f $Label, $Ms)
+    for ($i = 1; $i -le $steps; $i++) {
+        $u = $i / $steps
+        $ease = $u * $u * (3.0 - 2.0 * $u)
+        $factor = $FromFactor + (($TargetFactor - $FromFactor) * $ease)
+        foreach ($tgt in $names) {
+            $orig = [double]$script:SvclOriginals[$tgt]
+            Set-SvclPercent -Target $tgt -Percent ($orig * $factor)
+        }
+        if ($i -lt $steps) { Start-Sleep -Milliseconds $stepMs }
+        if (-not $script:Running) { break }
+    }
+    if ($script:Running) {
+        foreach ($tgt in $names) {
+            $orig = [double]$script:SvclOriginals[$tgt]
+            Set-SvclPercent -Target $tgt -Percent ($orig * $TargetFactor)
+        }
+    }
+}
+
+function Restore-SvclVolume {
+    param([switch]$Silent)
+    try {
+        foreach ($tgt in @($script:SvclTargets)) {
+            if ($script:SvclOriginals.ContainsKey($tgt)) {
+                Set-SvclPercent -Target $tgt -Percent ([double]$script:SvclOriginals[$tgt])
+            }
+        }
+        if (-not $Silent) { Write-DjLog "  restored the original browser volume (svcl.exe)." }
+    } catch {
+        Write-DjLog ("  svcl restore failed: {0}" -f $_.Exception.Message)
+    } finally {
+        $script:VolumeHeld = $false
+        $script:VolumeBackend = $null
+        $script:SvclTargets = @()
+        $script:SvclOriginals = @{}
+        Clear-DuckStateFile
+    }
+}
+
 function Get-BrowserAppIdHint {
     $info = Get-BrowserMediaSession
     if ($null -eq $info) { return '' }
@@ -578,10 +733,34 @@ function Clear-DuckStateFile {
 
 function Save-DuckStateFile {
     if (-not $script:VolumeHeld) { return }
+    if ($script:VolumeBackend -eq 'svcl') {
+        try {
+            $rows = @()
+            foreach ($tgt in @($script:SvclTargets)) {
+                $orig = 100
+                if ($script:SvclOriginals.ContainsKey($tgt)) { $orig = [double]$script:SvclOriginals[$tgt] }
+                $rows += [pscustomobject]@{ name = $tgt; original = $orig }
+            }
+            $obj = [pscustomobject]@{
+                backend  = 'svcl'
+                targets  = $rows
+                event_key = [string]$script:Config.EventKey
+                savedAt  = [DateTimeOffset]::Now.ToString('o')
+            }
+            $path = Get-DuckStatePath
+            $tmp = $path + '.tmp'
+            ($obj | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $tmp -Encoding UTF8
+            Move-Item -LiteralPath $tmp -Destination $path -Force
+        } catch {
+            Write-DjLog ("Could not write duck-state file: {0}" -f $_.Exception.Message)
+        }
+        return
+    }
     try {
         $payload = [DjBrowserVolume]::HeldStateJson()
         # Stamp EventKey and a time so a stale file from another night is obvious in the log.
         $obj = $payload | ConvertFrom-Json
+        $obj | Add-Member -NotePropertyName backend -NotePropertyValue 'com' -Force
         $obj | Add-Member -NotePropertyName event_key -NotePropertyValue ([string]$script:Config.EventKey) -Force
         $obj | Add-Member -NotePropertyName savedAt -NotePropertyValue ([DateTimeOffset]::Now.ToString('o')) -Force
         $path = Get-DuckStatePath
@@ -597,22 +776,43 @@ function Restore-SavedDuckState {
     # Called at startup in case a previous run crashed while the browser was ducked.
     $path = Get-DuckStatePath
     if (-not (Test-Path -LiteralPath $path)) { return }
-    if (-not $script:VolumeApiOk) {
-        Write-DjLog ("A duck-state file exists at {0} but Core Audio is unavailable; leaving it in place." -f $path)
-        return
-    }
+    $keepFile = $false
     try {
         $obj = (Get-Content -LiteralPath $path -Raw -Encoding UTF8) | ConvertFrom-Json
+        $backend = [string](Get-Prop $obj 'backend' 'com')
+        if ($backend -eq 'svcl') {
+            if (-not $script:SvclPath) { Initialize-SvclBackend }
+            if (-not $script:SvclPath) {
+                Write-DjLog ("A svcl duck-state file exists at {0} but svcl.exe is not installed; leaving it in place." -f $path)
+                $keepFile = $true
+                return
+            }
+            $targets = @(Get-Prop $obj 'targets' @())
+            foreach ($row in $targets) {
+                $name = [string](Get-Prop $row 'name' '')
+                $original = [double](Get-Prop $row 'original' 100)
+                if ($name) {
+                    Set-SvclPercent -Target $name -Percent $original
+                    Write-DjLog ("Restored browser volume after an interrupted duck (svcl.exe): {0} to {1:n0}%" -f $name, $original)
+                }
+            }
+            return
+        }
+        if (-not $script:VolumeApiOk) {
+            Write-DjLog ("A duck-state file exists at {0} but Core Audio is unavailable; leaving it in place." -f $path)
+            $keepFile = $true
+            return
+        }
         $sessions = @(Get-Prop $obj 'sessions' @())
         if ($sessions.Count -eq 0) { Clear-DuckStateFile; return }
         $regex = [string]$script:Config.BrowserAppIdMatch
         $restored = 0
         foreach ($row in $sessions) {
             $instanceId = [string](Get-Prop $row 'instanceId' '')
-            $pid = 0
-            try { $pid = [uint32](Get-Prop $row 'pid' 0) } catch { $pid = 0 }
+            $procId = [uint32]0
+            try { $procId = [uint32](Get-Prop $row 'pid' 0) } catch { $procId = [uint32]0 }
             $original = [float](Get-Prop $row 'original' 1)
-            $desc = [DjBrowserVolume]::RestoreSaved($instanceId, $pid, $original, $regex)
+            $desc = [DjBrowserVolume]::RestoreSaved($instanceId, $procId, $original, $regex)
             if ($desc) {
                 Write-DjLog ("Restored browser volume after an interrupted duck: {0}" -f $desc)
                 $restored += 1
@@ -624,48 +824,57 @@ function Restore-SavedDuckState {
     } catch {
         Write-DjLog ("Could not apply saved duck-state: {0}" -f $_.Exception.Message)
     } finally {
-        Clear-DuckStateFile
+        if (-not $keepFile) { Clear-DuckStateFile }
     }
 }
 
 function Enter-BrowserVolume {
     # Hold the playing browser session(s) and remember their original per-app volume.
     if ($script:VolumeHeld) { return $true }
-    if (-not $script:VolumeApiOk) { return $false }
-    try {
-        $desc = [DjBrowserVolume]::Hold(
-            [string]$script:Config.BrowserAppIdMatch,
-            (Get-BrowserAppIdHint),
-            [string]$script:Config.AudioSessionMatch)
-        $script:VolumeHeld = $true
-        Save-DuckStateFile
-        Write-DjLog ("  holding browser volume: {0}" -f $desc)
-        return $true
-    } catch {
-        $script:LastVolumeError = $_.Exception.Message
-        Write-DjLog ("  could not hold the browser audio session ({0})" -f $_.Exception.Message)
-        if (-not $script:DumpedSessions) {
-            $script:DumpedSessions = $true
-            try {
-                $dump = [DjBrowserVolume]::ListSessionsText()
-                Write-DjLog "  --- audio session dump (once) ---"
-                foreach ($line in ($dump -split "`r?`n")) {
-                    if ($line) { Write-DjLog ("  " + $line) }
+    if ($script:VolumeApiOk) {
+        try {
+            $desc = [DjBrowserVolume]::Hold(
+                [string]$script:Config.BrowserAppIdMatch,
+                (Get-BrowserAppIdHint),
+                [string]$script:Config.AudioSessionMatch)
+            $script:VolumeHeld = $true
+            $script:VolumeBackend = 'com'
+            Save-DuckStateFile
+            Write-DjLog ("  holding browser volume: {0}" -f $desc)
+            return $true
+        } catch {
+            $script:LastVolumeError = $_.Exception.Message
+            Write-DjLog ("  could not hold the browser audio session ({0})" -f $_.Exception.Message)
+            if (-not $script:DumpedSessions) {
+                $script:DumpedSessions = $true
+                try {
+                    $dump = [DjBrowserVolume]::ListSessionsText()
+                    Write-DjLog "  --- audio session dump (once) ---"
+                    foreach ($line in ($dump -split "`r?`n")) {
+                        if ($line) { Write-DjLog ("  " + $line) }
+                    }
+                    Write-DjLog "  --- end dump; or run helper\List-AudioSessions.bat while music plays ---"
+                } catch {
+                    Write-DjLog ("  session dump failed: {0}" -f $_.Exception.Message)
                 }
-                Write-DjLog "  --- end dump; or run helper\List-AudioSessions.bat while music plays ---"
-            } catch {
-                Write-DjLog ("  session dump failed: {0}" -f $_.Exception.Message)
             }
+            try { [DjBrowserVolume]::Release() } catch { }
+            $script:VolumeHeld = $false
+            $script:VolumeBackend = $null
+            Write-DjLog "  Core Audio hold failed; trying svcl.exe fallback if it is installed."
         }
-        try { [DjBrowserVolume]::Release() } catch { }
-        $script:VolumeHeld = $false
-        return $false
     }
+    if (Enter-SvclVolume) { return $true }
+    return $false
 }
 
 function Invoke-VolumeFade {
     param([double]$FromFactor, [double]$TargetFactor, [int]$Ms, [string]$Label)
     if (-not $script:VolumeHeld) { return }
+    if ($script:VolumeBackend -eq 'svcl') {
+        Invoke-SvclFade -FromFactor $FromFactor -TargetFactor $TargetFactor -Ms $Ms -Label $Label
+        return
+    }
     if ($Ms -le 0 -or $FromFactor -eq $TargetFactor) {
         [DjBrowserVolume]::SetRelative([float]$TargetFactor)
         return
@@ -687,6 +896,10 @@ function Invoke-VolumeFade {
 
 function Restore-BrowserVolume {
     param([switch]$Silent)
+    if ($script:VolumeBackend -eq 'svcl') {
+        Restore-SvclVolume -Silent:$Silent
+        return
+    }
     $typeReady = [bool]([System.Management.Automation.PSTypeName]'DjBrowserVolume').Type
     if (-not $script:VolumeHeld -and (-not $typeReady -or -not [DjBrowserVolume]::IsHeld)) {
         Clear-DuckStateFile
@@ -705,6 +918,7 @@ function Restore-BrowserVolume {
         try { [DjBrowserVolume]::Release() } catch { }
     } finally {
         $script:VolumeHeld = $false
+        $script:VolumeBackend = $null
         Clear-DuckStateFile
     }
 }
@@ -1629,6 +1843,7 @@ Read-State
 Sync-MissingCanned
 Initialize-MediaSessionApi
 Initialize-BrowserVolume
+Initialize-SvclBackend
 Restore-SavedDuckState
 Sync-LiveClips
 Write-DjLog "Autopilot running. Start the Apple Music playlist; the welcome plays at the first song change (talking over the intro)."
