@@ -23,5 +23,7 @@
   "PauseFadeInMs": 900,
   "DuckVoiceVolume": 1.0,
   "DefaultCannedMode": "duck",
-  "DefaultLiveMode": "pause"
+  "DefaultLiveMode": "pause",
+  "BrowserAppIdMatch": "chrome|msedge|firefox|microsoftedge|opera|brave|msedgewebview2|applemusic|amplibraryagent",
+  "AudioSessionMatch": ""
 }

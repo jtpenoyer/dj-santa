@@ -34,7 +34,7 @@ The helper also calls `Unblock-File` on its own files at startup.
 
 The helper runs the whole show unattended: Jeff is in the car playing bingo. **Full details, the live-clip manifest schema, the timing contract and the desk-test checklist are in [docs/autopilot.md](docs/autopilot.md).**
 
-- **Desk test:** `helper\Start-DeskTest.bat` (DryRun, a spot after every song, fake live clips from `helper\Add-TestLiveClip.bat 03`, `... 15 -Final`). It already starts from spot 1; you do not need to pass `-ResetState`.
+- **Desk test:** `helper\Start-DeskTest.bat` (DryRun, a spot after every song, fake live clips from `helper\Add-TestLiveClip.bat 03`, `... 15 -Final`). It already starts from spot 1; you do not need to pass `-ResetState`. If a live duck falls back to pause, run `helper\List-AudioSessions.bat` while music plays and send the screenshot or log.
 - **The night:** set `"DryRun": false` in `helper\config.json` (or run `Start-DJSanta.bat -Live`), double-click `helper\Start-DJSanta.bat`, start the Apple Music playlist, and leave it. Press **Q** to quit. There are no other keys.
 - Logs for the post-mortem go to `helper\logs\autopilot-<time>.log`.
 
@@ -73,7 +73,8 @@ The helper runs the whole show unattended: Jeff is in the car playing bingo. **F
 | `PreRollMs` / `TailMs` | `200` / `400` | Pause after fade-down / before fade-up |
 | `PauseFadeDownMs` / `PauseFadeInMs` | `250` / `900` | Quiet dip before a pause, fade-in after resume |
 | `DuckVoiceVolume` | `1.0` | Voice level during a duck (music is already ducked; no re-render) |
-| `BrowserAppIdMatch` | `chrome\|msedge\|firefox\|...` | Regex for the browser's media session app id, and for the Core Audio process |
+| `BrowserAppIdMatch` | `chrome\|msedge\|firefox\|...` | Regex for the browser's media session app id |
+| `AudioSessionMatch` | (empty) | Optional extra regex for ducking: process, parent, display name, or session id |
 
 Command-line overrides (passed through the `.bat`): `-DryRun`, `-Live`, `-ConfigPath path`, `-ResetState`.
 
@@ -143,6 +144,7 @@ The example leaderboard clip uses clearly fake names and is marked `"example": t
 helper/Start-DJSanta.bat    Double-click this to run the autopilot on the night
 helper/DJSanta.ps1          The autopilot
 helper/DjBrowserVolume.cs   Core Audio per-app volume, compiled at start
+helper/List-AudioSessions.bat  Diagnostic: list every audio session (run while music plays)
 helper/run-of-show.json     Spot order, finale, spares, and duck/pause mode
 helper/config.json          Settings for the night (DryRun starts on)
 helper/Start-DeskTest.bat   Desk test (config.desktest.json, fake live clips)

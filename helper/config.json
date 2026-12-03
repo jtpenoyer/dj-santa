@@ -21,7 +21,7 @@
   "SyncIntervalSeconds": 60,
   "LiveMaxAgeMinutes": 25,
   "DownloadMissingCanned": true,
-  "BrowserAppIdMatch": "chrome|msedge|firefox|microsoftedge|opera|brave",
+  "BrowserAppIdMatch": "chrome|msedge|firefox|microsoftedge|opera|brave|msedgewebview2|applemusic|amplibraryagent",
   "Volume": 0.85,
   "ResumeState": true,
   "PollIntervalMilliseconds": 500,
@@ -35,5 +35,6 @@
   "PauseFadeInMs": 900,
   "DuckVoiceVolume": 1.0,
   "DefaultCannedMode": "duck",
-  "DefaultLiveMode": "pause"
+  "DefaultLiveMode": "pause",
+  "AudioSessionMatch": ""
 }

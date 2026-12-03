@@ -110,6 +110,7 @@ $script:ApiBackoffUntil = $null
 $script:VolumeApiOk = $false
 $script:VolumeHeld = $false
 $script:LastVolumeError = ''
+$script:DumpedSessions = $false
 
 # ---------------------------------------------------------------------------
 # Config and logging
@@ -129,7 +130,8 @@ function Get-DefaultConfig {
         FirstSpotOnFirstBoundary  = $true
         FirstSpotMaxWaitMinutes   = 4
         WelcomeAtPlaylistStart    = $true
-        BrowserAppIdMatch         = 'chrome|msedge|firefox|microsoftedge|opera|brave'
+        BrowserAppIdMatch         = 'chrome|msedge|firefox|microsoftedge|opera|brave|msedgewebview2|applemusic|amplibraryagent'
+        AudioSessionMatch         = ''
         Volume                    = 0.85
         DryRun                    = $true
         AllowExampleLeaderboard   = $false
@@ -217,6 +219,7 @@ function Read-Config {
     $config.DefaultCannedMode = (Normalize-PlayMode ([string]$config.DefaultCannedMode) 'duck')
     $config.DefaultLiveMode = (Normalize-PlayMode ([string]$config.DefaultLiveMode) 'pause')
     $config.LiveSource = ([string]$config.LiveSource).ToLowerInvariant()
+    $config.AudioSessionMatch = [string]$config.AudioSessionMatch
     if ($config.Volume -lt 0) { $config.Volume = 0 }
     if ($config.Volume -gt 1) { $config.Volume = 1 }
     if ($config.DuckLevel -lt 0.05) { $config.DuckLevel = 0.05 }
@@ -630,7 +633,10 @@ function Enter-BrowserVolume {
     if ($script:VolumeHeld) { return $true }
     if (-not $script:VolumeApiOk) { return $false }
     try {
-        $desc = [DjBrowserVolume]::Hold([string]$script:Config.BrowserAppIdMatch, (Get-BrowserAppIdHint))
+        $desc = [DjBrowserVolume]::Hold(
+            [string]$script:Config.BrowserAppIdMatch,
+            (Get-BrowserAppIdHint),
+            [string]$script:Config.AudioSessionMatch)
         $script:VolumeHeld = $true
         Save-DuckStateFile
         Write-DjLog ("  holding browser volume: {0}" -f $desc)
@@ -638,6 +644,19 @@ function Enter-BrowserVolume {
     } catch {
         $script:LastVolumeError = $_.Exception.Message
         Write-DjLog ("  could not hold the browser audio session ({0})" -f $_.Exception.Message)
+        if (-not $script:DumpedSessions) {
+            $script:DumpedSessions = $true
+            try {
+                $dump = [DjBrowserVolume]::ListSessionsText()
+                Write-DjLog "  --- audio session dump (once) ---"
+                foreach ($line in ($dump -split "`r?`n")) {
+                    if ($line) { Write-DjLog ("  " + $line) }
+                }
+                Write-DjLog "  --- end dump; or run helper\List-AudioSessions.bat while music plays ---"
+            } catch {
+                Write-DjLog ("  session dump failed: {0}" -f $_.Exception.Message)
+            }
+        }
         try { [DjBrowserVolume]::Release() } catch { }
         $script:VolumeHeld = $false
         return $false
@@ -1556,6 +1575,9 @@ function Write-Banner {
     Write-Host (" EVENT KEY: {0}   live source: {1}" -f $script:Config.EventKey, $script:Config.LiveSource)
     Write-Host (" TIMING:    every {0} songs, min {1} / max {2} min between spots" -f $script:Config.SongsBetweenSpots, $script:Config.MinGapMinutes, $script:Config.MaxGapMinutes)
     Write-Host (" DUCK:      music to {0:n0}% over {1} ms, fade up {2} ms  (fallback: pause)" -f (100.0 * [double]$script:Config.DuckLevel), $script:Config.FadeDownMs, $script:Config.FadeUpMs)
+    if (-not [string]::IsNullOrWhiteSpace([string]$script:Config.AudioSessionMatch)) {
+        Write-Host (" MATCH:     AudioSessionMatch = {0}" -f $script:Config.AudioSessionMatch)
+    }
     Write-Host (" CONFIG:    {0}" -f $script:ConfigFileUsed)
     Write-Host (" LOG:       {0}" -f $script:LogPath)
     Write-Host " Press Q in this window to quit. Nothing else needs touching."
