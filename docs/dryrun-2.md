@@ -1,6 +1,43 @@
-# Dry run 2 (spots 1–3, Supabase live clips, early starts, telemetry)
+# Dry run 2 and 3 (spots 1–3, Supabase live clips, early starts, telemetry)
 
 All times are America/Denver (MST). Built December 6–7, 2026 after dry run 1. Zero ElevenLabs credits were spent building or testing this.
+
+## Dry run 3 (fixes from dry run 2; EventKey `clb-dryrun-3`)
+
+Built December 7, 2026 (America/Denver) from Jeff's dry-run-2 notes (t179u). Zero ElevenLabs credits. Same spots 1-3 and the same clips; only the helper timing, the pause, the config and `tools/live_update.py` changed. Supabase rows and the repo clip from dry run 2 are left as they are (new EventKey, so they are ignored).
+
+| Dry run 2 finding | Root cause | Fix |
+|---|---|---|
+| No early start fired (spot 2, spot 3 and the Faith Noel stinger all went at the song boundary). | Most likely the early-start check preferred the player's reported timeline over the duration table. This is a **hypothesis**: the Apple Music web player reports a stale or frozen timeline on the desk test, and the old sims only modelled a clean one. The check also ran only at the 0.5 s loop tick plus a possible 2.5 s sync block. | **The duration table is now the primary clock** (`UseTimelineForTrackEnd` false; set it true only to use the player timeline as a fallback). When a spot or stinger is due, or could become due, and the predicted end is within 25 s (`FineWindowSeconds`), the loop polls every 100 ms (`FinePollMilliseconds`; never more than 250 ms), defers the network sync, fires at predicted end minus the lead, and **re-verifies the same song is still playing right before firing** (a skipped song cancels the early start). The log prints `early-check` lines and the heartbeat shows `timeline=...; fine=...`, so if it still does not fire we can see why. |
+| The pause let a split second of the next song through. | The pause happened at or after the song change (boundary detection lag), with only a 250 ms fade. | **Pause boards fade Chrome's per-app volume (Core Audio) to 0 over ~500 ms (`PauseFadeLeadMs`) ending at the predicted end**, pause, hold at 0 until the board ends and the music resumes, then restore. With no prediction, volume is muted instantly at boundary detection (before the clips are opened). In early-start split-board `later` mode the music (the next song, ducked under the lead-in) is **faded to 0 under the end of the lead-in** instead of a hard pause. If per-app volume is unavailable the helper pauses `PauseNoVolumeLeadSeconds` (0.3 s) before the predicted end. `PauseEndBiasSeconds` (0.0) shifts the predicted end if your PC shows a consistent offset. |
+| Spot 3 landed on Deck The Halls, past Run Run Rudolph. | Gap 4:17 from spot 2's end was under the 5:00 minimum at the Run Run Rudolph end. | `MinGapMinutes` **4** in `config.dryrun.json` and `config.json` (night). See the landing changes below. |
+| `wait-until` armed anchor was 66 s late for spot 3's clip. | The fallback fired while the predecessor track was still playing, and the prepare-to-TTS step was done by hand 66 s later. | `wait-until` polls telemetry every ~2 s in the last minute and, if the predecessor track is still playing when the fallback passes, keeps waiting for the real anchor (hard cap +60 s). **Prepare then TTS must be immediate** (the `prepare` output now says DO IT NOW): the clip has to be generated, converted and published within the spot's lead window. |
+| Supabase read "did not include" the live clip; the clip was first seen via the GitHub API. | **Windows PowerShell 5.1 `ConvertFrom-Json` does not unroll a top-level JSON array**, so `@($text \| ConvertFrom-Json)` is a one-element array holding the array. The helper then saw 1 row with no fields (0 usable). PowerShell 7 unrolls, so the old sims passed. | New `ConvertFrom-JsonArray` used by `Read-SupabaseLive`. Reproduced in the sim with `-PS51Json` (old helper keeps the verified clip and logs `this listing (via supabase) does not include it`; new helper reads Supabase). |
+
+**Fine-wait timing** ("tick") is separate from the 15 s status lines: the telemetry heartbeats were 60.3-60.5 s apart, so the loop itself was not starved.
+
+**Landing changes at MinGap 4:00** (`tools/playlist_*_sim` style cadence, gap measured from spot end; spot 1 is unchanged): 13 of 14 night landings move one song earlier. Examples: spot 2 lands over the Faith Noel end into Relient K (was Jingle Bell Rock, 12:16 into the night clock), spot 3 lands on Run Run Rudolph (was I Saw Three Ships at the old 5:00; dry-run 2 showed Deck The Halls), spot 4 on I Saw Three Ships, spot 5 on God Rest Ye, spot 6 on You're A Mean One, spot 7 on Jingle Bells, spot 8 on 12 Days of Christmas, spot 9 on Sleigh Ride, spot 10 on It's The Most Wonderful Time, spot 11 on Santa Claus Is Coming To Town, spot 12 on Rudolph (Ben Rector), spot 13 on Carol Of The Bells, spot 14 on Heatmiser. **Spot 2 now coincides with the planned Faith Noel stinger window; the spot wins and the stinger is skipped.** A gap near 4.2-4.3 would keep spot 2 on Jingle Bell Rock and spot 3 on Run Run Rudolph, but the sim shows those spots then fall back to song-boundary starts (no early start), so 4.0 was kept as instructed.
+
+### Jeff's steps (PC) for dry run 3
+
+1. `git pull` (or Download ZIP and replace files). Changed: `helper/DJSanta.ps1`, `helper/config.dryrun.json`, `helper/config.json`, `helper/run-of-show.dryrun.json`, `helper/Start-DryRun.bat`.
+2. Close any running helper window (press Q).
+3. Double-click **`helper/Start-DryRun.bat`**. EventKey `clb-dryrun-3` is already in the config.
+4. Check the startup `Early starts: ...` line (it now says the table clock is primary, with the fine window and pause fade).
+5. Start Apple Music on track 2 (John Williams) and send "Go Live" (same as dry run 2). The box agent does `prepare` and TTS **immediately** for spot 3 once the helper logs the anchor.
+6. After the run, send the helper log (the `early-check`, `PAUSED` and `Quiet pause` lines are the ones to look at).
+
+### Expected dry run 3 timeline (sim, start at John Williams, realistic timing)
+
+| From Go Live | What happens |
+|---|---|
+| +2:36 | Spot 1 (90 s into Cole), Next to Faith Noel about +3:09 |
+| +7:26 | Stinger S-FN window (not recorded, skipped) |
+| +7:36 | Spot 2: ducked, about 5.9 s before Faith Noel ends, over the start of Relient K (landing changed by the 4:00 gap) |
+| +11:59 | Spot 3: lead-in starts about 5.9 s before Jingle Bell Rock ends; Run Run Rudolph plays ducked under the lead-in tail and fades to 0 under its end (+12:08), then bed + live clip |
+
+Sim results (new helper, PS 5.1 JSON emulation): live, missing, nostandin, late, supadown, stinger, start at Cole or Faith Hill, `-SplitPauseAt songend`, `-DurationErrorSec +/-1.5`, detect lag 0 and 1.9 s, stress timing (2.5 s sync, 150 ms step), no per-app volume: every scenario consumes spots 1-3 with no bed/music overlap and no loop errors.
+
 
 ## What changed since dry run 1
 

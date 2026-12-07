@@ -26,16 +26,16 @@ Every phase appends timestamped lines to the benchmark log (default
 docs/benchmarks/<run>.log): wake, board read, text ready, TTS requested, TTS returned,
 mixed, push done, visible on GitHub (raw), supabase row, visible to helper (supabase).
 
-Examples (dry run 2):
-  python3 tools/live_update.py events     --event-key clb-dryrun-2
-  python3 tools/live_update.py wait-until --event-key clb-dryrun-2 --anchor "Michael Buble" \
+Examples (dry run 3):
+  python3 tools/live_update.py events     --event-key clb-dryrun-3
+  python3 tools/live_update.py wait-until --event-key clb-dryrun-3 --anchor "Michael Buble" \
           --before-end 150 --fallback-go-live 23:19:00 --fallback-offset 13:30 \
-          --then-prepare --run dryrun-2 --slot 03
-  python3 tools/live_update.py prepare --run dryrun-2 --slot 03 --event-key clb-dryrun-2
-  python3 tools/live_update.py mark    --run dryrun-2 --step "TTS requested"
-  python3 tools/live_update.py publish --run dryrun-2 --slot 03 --event-key clb-dryrun-2 \
+          --then-prepare --run dryrun-3 --slot 03
+  python3 tools/live_update.py prepare --run dryrun-3 --slot 03 --event-key clb-dryrun-3
+  python3 tools/live_update.py mark    --run dryrun-3 --step "TTS requested"
+  python3 tools/live_update.py publish --run dryrun-3 --slot 03 --event-key clb-dryrun-3 \
           --url '<master_url from creative_get_flow_run_status>'
-  python3 tools/live_update.py totals  --run dryrun-2
+  python3 tools/live_update.py totals  --run dryrun-3
 
 Read-only on Supabase: the public anon key only (env SUPABASE_ANON_KEY, else the public
 value shipped in the bingo site's board-config.js). Never the service-role key.
@@ -433,7 +433,8 @@ def cmd_prepare(a) -> int:
         print(f"(note: under the 150-220 target for the live piece; fine for the board as it stands)")
     print()
     out = WORK / a.run / f"{a.slot}-tts.mp3"
-    print("NEXT: make exactly ONE ElevenLabs MCP call (CallDynamicTool), then mark 'TTS requested':")
+    print("NEXT -- DO IT NOW, NOTHING BETWEEN prepare AND THE TTS CALL (no exploring, no docs, no re-reading; dry run 2 lost 66 s here):")
+    print("Make exactly ONE ElevenLabs MCP call (CallDynamicTool), then mark 'TTS requested':")
     print(json.dumps(mcp_call(text), indent=2, ensure_ascii=False))
     print(f"Then poll creative_get_flow_run_status(flow_id, session_ids) until all_completed; take the media master_url")
     print(f"(or creative_get_generations full_res_url) and run:\n  python3 tools/live_update.py publish --run {a.run} --slot {a.slot} --event-key {a.event_key} --url '<url>'")
@@ -625,6 +626,25 @@ def anchor_duration(row: dict) -> tuple[float | None, str]:
     return d, ("box duration table" + ("" if ok else ", UNCONFIRMED")) if d else "unknown"
 
 
+def predecessor_playing(event_key: str) -> tuple[bool, str]:
+    """Is the most recent track the helper reported (since Go Live) still playing by its predicted length?"""
+    try:
+        rows = fetch_events(event_key, kinds=["go_live", "track_change"])
+    except Exception as e:
+        return False, f"telemetry read failed: {e}"
+    gl = latest_go_live(rows)
+    tracks = [r for r in rows if r["kind"] == "track_change" and not (gl and parse_when(r["at"]) < gl)]
+    if not tracks:
+        return False, "no track reported yet"
+    r = tracks[-1]
+    d, _src = anchor_duration(r)
+    if d is None:
+        return False, f"{r.get('title')} (length unknown)"
+    end = parse_when(r["at"]) + dt.timedelta(seconds=d)
+    left = (end - now()).total_seconds()
+    return left > -3.0, f"{r.get('title')} -- {r.get('artist')} (predicted end {end.strftime('%H:%M:%S')}, {left:+.0f} s)"
+
+
 def compute_wake(a) -> tuple[dt.datetime | None, str]:
     """Returns (target, how). Anchor on a real track start when telemetry has it, else Go Live offset."""
     if getattr(a, "anchor", None):
@@ -697,7 +717,20 @@ def cmd_wake_time(a) -> int:
     return 0
 
 
+FINE_POLL_S = 2.0        # telemetry poll interval in the last minute before the target
+FINE_WINDOW_S = 60.0
+FALLBACK_EXTEND_CAP_S = 60.0   # never wait more than this past a fallback target
+
+
 def cmd_wait_until(a) -> int:
+    """Sleep until the target. With --anchor the target comes from a REAL track start in the helper's telemetry.
+
+    Dry run 2 lesson: the Go Live + offset fallback fired 13 s before the anchor track even started. So:
+      * telemetry is re-polled every --recheck s, and every ~2 s in the last minute before the target;
+      * when a FALLBACK target arrives and the anchor row is still missing while the previous track is still
+        playing (by its predicted length), keep waiting for the anchor (hard cap +60 s past the fallback).
+    prepare -> TTS must follow immediately (the 66 s gap in dry run 2 was manual): see the NEXT line prepare prints.
+    """
     def target_now():
         if a.time:
             return parse_when(a.time), f"wall clock {a.time}"
@@ -706,25 +739,49 @@ def cmd_wait_until(a) -> int:
     print(f"waiting: target {t.strftime('%H:%M:%S.%f')[:-3] if t else '?'} -- {how}", flush=True)
     last_check = time.monotonic()
     last_print = 0.0
+    extended = False
+    fallback_t = None
     while True:
         cur = now()
         anchored = "telemetry" in how
-        if not a.time and not anchored and time.monotonic() - last_check >= a.recheck:
+        left = (t - cur).total_seconds() if t else 60.0
+        interval = FINE_POLL_S if (t is None or left <= FINE_WINDOW_S) else a.recheck
+        if not a.time and not anchored and time.monotonic() - last_check >= interval:
             last_check = time.monotonic()
             t2, how2 = target_now()
             if t2 is not None and (t is None or abs((t2 - t).total_seconds()) > 0.5 or how2 != how):
+                if "FALLBACK" in how and "telemetry" in how2:
+                    extended = False
                 print(f"retarget: {t2.strftime('%H:%M:%S.%f')[:-3]} -- {how2}", flush=True)
                 t, how = t2, how2
+                anchored = "telemetry" in how
         if t is not None and cur >= t:
+            if a.time or anchored or not getattr(a, "anchor", None):
+                break
+            # A fallback target with no anchor row yet: wait while the previous track is still playing.
+            if fallback_t is None:
+                fallback_t = t
+            over = (cur - fallback_t).total_seconds()
+            playing, desc = predecessor_playing(a.event_key)
+            if playing and over < FALLBACK_EXTEND_CAP_S:
+                if not extended:
+                    extended = True
+                    print(f"  fallback target reached, anchor not seen yet and {desc} is still playing: waiting for the anchor (cap +{FALLBACK_EXTEND_CAP_S:.0f} s, polling every {FINE_POLL_S:.0f} s)", flush=True)
+                last_check = time.monotonic() - FINE_POLL_S      # force the retarget poll on the next pass
+                time.sleep(FINE_POLL_S / 2)
+                continue
+            if playing:
+                print(f"  cap reached: still no anchor {over:.0f} s past the fallback; waking on the fallback anyway ({desc})", flush=True)
             break
         left = (t - cur).total_seconds() if t else 60.0
         if time.monotonic() - last_print >= 60:
             print(f"  {cur.strftime('%H:%M:%S')}  {left:.0f} s to go", flush=True)
             last_print = time.monotonic()
-        time.sleep(max(0.01, min(left - 0.02 if left > 0.05 else 0.01, 1.0, a.recheck)))
+        time.sleep(max(0.01, min(left - 0.02 if left > 0.05 else 0.01, 1.0, interval)))
     actual = now()
     drift = (actual - t).total_seconds()
-    print(f"WAKE target={t.isoformat(timespec='milliseconds')} actual={actual.isoformat(timespec='milliseconds')} drift={drift:+.3f} s -- {how}", flush=True)
+    extra = f" (waited {(actual - fallback_t).total_seconds():+.1f} s past the fallback target for the anchor)" if fallback_t is not None else ""
+    print(f"WAKE target={t.isoformat(timespec='milliseconds')} actual={actual.isoformat(timespec='milliseconds')} drift={drift:+.3f} s -- {how}{extra}", flush=True)
     if a.then_prepare:
         a.wake_at = actual.isoformat()
         a.wake_note = f"wait-until: {how}; drift {drift:+.3f} s"
@@ -736,11 +793,11 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     def common(sp):
-        sp.add_argument("--run", default="dryrun-2", help="benchmark run name (log docs/benchmarks/<run>.log)")
+        sp.add_argument("--run", default="dryrun-3", help="benchmark run name (log docs/benchmarks/<run>.log)")
         sp.add_argument("--log", default=None, help="explicit benchmark log path")
     sp = sub.add_parser("prepare"); common(sp)
     sp.add_argument("--slot", default="03")
-    sp.add_argument("--event-key", default="clb-dryrun-2")
+    sp.add_argument("--event-key", default="clb-dryrun-3")
     sp.add_argument("--event-name", default=DEFAULT_EVENT_NAME)
     sp.add_argument("--outro", default=None, help="override the slot outro ('' for none)")
     sp.add_argument("--wake-at", default=None, help="ISO time the agent woke (default: now)")
@@ -752,7 +809,7 @@ def main() -> int:
     sp.set_defaults(fn=cmd_mark)
     sp = sub.add_parser("publish"); common(sp)
     sp.add_argument("--slot", default="03")
-    sp.add_argument("--event-key", default="clb-dryrun-2")
+    sp.add_argument("--event-key", default="clb-dryrun-3")
     sp.add_argument("--url", default=None, help="TTS audio URL (master_url / full_res_url)")
     sp.add_argument("--mp3", default=None, help="TTS mp3 already on disk")
     sp.add_argument("--text", default=None)
@@ -761,7 +818,7 @@ def main() -> int:
     sp.add_argument("--verify-seconds", type=int, default=240)
     sp.set_defaults(fn=cmd_publish)
     def anchor_args(sp):
-        sp.add_argument("--event-key", default="clb-dryrun-2")
+        sp.add_argument("--event-key", default="clb-dryrun-3")
         sp.add_argument("--anchor", default=None, help="track to anchor on (title and/or artist words, loose match)")
         sp.add_argument("--anchor-artist", default=None, help="optional artist filter for --anchor")
         g = sp.add_mutually_exclusive_group()
@@ -770,7 +827,7 @@ def main() -> int:
         sp.add_argument("--fallback-go-live", default=None, help="Go Live time HH:MM:SS (used when telemetry has no anchor)")
         sp.add_argument("--fallback-offset", default=None, help="offset from Go Live, e.g. 13:30")
     sp = sub.add_parser("events"); common(sp)
-    sp.add_argument("--event-key", default="clb-dryrun-2")
+    sp.add_argument("--event-key", default="clb-dryrun-3")
     sp.add_argument("--since", default=None, help="HH:MM[:SS] today or ISO")
     sp.add_argument("--all", action="store_true", help="include heartbeats")
     sp.set_defaults(fn=cmd_events)

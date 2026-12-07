@@ -105,6 +105,14 @@ Documented during dry run 1 on December 6, 2026 (America/Denver), from Jeff's no
 
    **Split live boards (implemented, switchable, on by default unless it causes problems):** the board's pre-recorded lead-in starts 5 seconds early, ducked under the prior song's outro, then music pauses at the song's end or right after the lead-in, whichever is later (`SplitPauseAt` `later`; `songend` pauses at the song end under the rest of the lead-in), and the live middle and outro play over the update bed. Switch: `SplitLeadInEarly`.
 
+**Dry run 3 alterations (Dec 7, 2026, built; EventKey `clb-dryrun-3`; details in docs/dryrun-2.md).**
+
+4. **Minimum gap 4:00 (was 5:00).** `MinGapMinutes` 4 in both helper configs, because spot 3 slid past Run Run Rudolph at 5:00. Spot landings move: 13 of 14 night landings are one song earlier (spot 2 now lands over the Faith Noel end into Relient K and displaces the planned Faith Noel stinger; spot 3 lands on Run Run Rudolph; spot 14 on Heatmiser). The Master Program, playlist table and phase windows on this page still show the old 5:00 landings and are **not re-timed**.
+
+5. **Pause boards fade to zero, no blip.** The pause path now fades Chrome's per-app volume to 0 over about 500 ms ending at the predicted song end (or mutes at boundary detection if there is no prediction), pauses, holds at 0 until the board ends, then restores. In early-start split-board `later` mode the music fades to 0 under the end of the lead-in instead of a hard pause. Without per-app volume it pauses 0.3 s before the predicted end.
+
+6. **Early start fix.** The duration table is the primary clock; fine (100 ms) polling in the last 25 s before a due start; re-verify the same song right before firing. Lesson: Windows PowerShell 5.1 `ConvertFrom-Json` does not unroll a top-level array, which hid every Supabase live clip from the helper (fixed).
+
 **Timing tables in this document are not re-timed for these changes.** The Master Program clocks already carry an older ~0:07-early flag (Cole as played is about 0:32, not the 0:25 the Duration column used to show). The planned +1:30 opener delay sits on top of that. Re-time the rundown, the playlist "Starts at" column, the phase-plan windows, and the night's wake schedule after the helper settings exist and Cole's as-played length is desk-calibrated.
 
 ## What to play next
@@ -165,7 +173,7 @@ Script wording, markup, and status for every beat live in the Spot by spot table
 
 **Timing assumption.** First bingo at 75 to 90 minutes, measured from the start of the drive (= the start of the pre-show, slot 1). The sizing target for the buffer is about 95. The 3rd-place bingo comes 10 to 25 minutes after the first.
 
-**How the numbers were worked out.** `tools/playlist_v44_sim.py` (new, untracked): SongsBetweenSpots 2, minimum gap 5 minutes, maximum 10, spots at song boundaries, live boards pause the music about 38 seconds, no spots on the pre-show, the awards block or the Silent Night bit, Cole cut to 22 seconds, Cole's Silent Night cut to 27 seconds, 600 trials with every full song varied by up to 12 seconds. Clock times are hours:minutes:seconds from the start of the pre-show and are a **straight-through baseline**; on the planned night the first bingo jumps to the final segment.
+**How the numbers were worked out.** `tools/playlist_v44_sim.py` (new, untracked): SongsBetweenSpots 2, minimum gap 5 minutes (helper config is now 4 minutes; see Pending alterations item 4), maximum 10, spots at song boundaries, live boards pause the music about 38 seconds, no spots on the pre-show, the awards block or the Silent Night bit, Cole cut to 22 seconds, Cole's Silent Night cut to 27 seconds, 600 trials with every full song varied by up to 12 seconds. Clock times are hours:minutes:seconds from the start of the pre-show and are a **straight-through baseline**; on the planned night the first bingo jumps to the final segment.
 
 | Slot | Jeff # | Phase | Song | Length | Starts at | Spot lands here | Notes, URLs |
 |---|---|---|---|---|---|---|---|
@@ -390,7 +398,7 @@ Use a **second** `System.Windows.Media.MediaPlayer` for the bed, so it can overl
 
 **Sequence, pause path only.**
 
-1. Existing quick fade to silence (`PauseFadeDownMs`, 250 ms) if volume control is available, then `Pause-BrowserMusic` (TryPauseAsync, media-key fallback).
+1. Quick fade of Chrome's per-app volume to silence (`PauseFadeLeadMs`, 500 ms, ending at the predicted song end; `PauseFadeDownMs` is the older 250 ms path) if volume control is available, then `Pause-BrowserMusic` (TryPauseAsync, media-key fallback); volume is held at 0 until the board ends.
 2. **Confirm it is paused** before the bed starts. Poll the media session a few times over about 0.5 to 1.0 s. Require status is not `Playing` (`Paused` or stopped/closed is fine). If a position is reported, require it is not advancing. Apple Music web often reports no position, so status is the primary check. If it is still `Playing`, retry the pause once; if it is still `Playing`, **do not start the bed**, log a warning, and play the voice as today.
 3. **Never start the bed if the session is playing.**
 4. Start the bed at the set gain, with a short fade-in of **0.4 s** (range 0.3 to 0.5 s).

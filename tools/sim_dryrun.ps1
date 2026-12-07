@@ -38,17 +38,45 @@ param(
     [double]$PublishAtMin = 11.0,
     [double]$SkipLatencySec = 0.6,
     [double]$DurationErrorSec = 0.0,
-    [string]$FakeLiveClip = ''
+    [string]$FakeLiveClip = '',
+    # --- environment realism (dry run 2 lessons) ---
+    [string]$HelperPath = '',                 # helper script to load (default: the repo's); use an older copy to reproduce a bug
+    [double]$PollMs = 500,                    # main-loop sleep when idle (PollIntervalMilliseconds)
+    [double]$StepCostMs = 60,                 # time one media-session snapshot takes (WinRT calls)
+    [double]$SyncCostSec = 0.5,               # time a live-clip sync blocks the loop (HTTP); dry run 2 heartbeats show passes <= ~0.5 s even across syncs. Use 2.5-6 as a stress test
+    [double]$CoarseTickSec = 0,               # >0: force the loop to sleep this long every pass (coarse-tick hypothesis)
+    [ValidateSet('none', 'stale', 'good')]
+    [string]$Timeline = 'none',               # player timeline: none (Apple Music web desk test), stale (position stuck at 0), good
+    [double]$DetectLagSec = 0.6,              # how long after the audio changes the media session shows the new title
+    [double]$PauseLatencySec = 0.12,          # TryPauseAsync -> audio actually stops
+    [switch]$UseTimeline,                     # config UseTimelineForTrackEnd=true (the dry run 2 setting; reproduces a stale player timeline)
+    [switch]$NoVolume,                        # per-app volume unavailable (Core Audio hold fails)
+    [switch]$PS51Json,                        # emulate Windows PowerShell 5.1: a top-level JSON array is ONE object through ConvertFrom-Json
+    [double]$MinGapOverride = -1,             # override MinGapMinutes from the config (e.g. 5 vs 4)
+    [string]$ConfigName = 'config.dryrun.json',
+    [switch]$PlainPause,                      # spot 3 is a plain live pause board (no lead-in/stand-in), like the night's boards
+    [string]$ConfigOverride = ''                         # extra config overrides: 'Key=Value;Key=Value'
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoSrc = Split-Path -Parent $PSScriptRoot
 $src = Join-Path $repoSrc 'helper/DJSanta.ps1'
-$work = Join-Path ([IO.Path]::GetTempPath()) ("djdry2-{0}-{1}-{2}-{3}" -f $Scenario, $StartAt, $SplitPauseAt, ($DurationErrorSec.ToString([Globalization.CultureInfo]::InvariantCulture) -replace '[^0-9a-z-]', 'p'))
+if ($HelperPath) { $src = $HelperPath }
+$tag = ('{0}-{1}-{2}-e{3}-t{4}-c{5}-g{6}-{7}{8}{9}-l{10}-p{11}-s{12}-y{13}-u{14}-{15}' -f $Scenario, $StartAt, $SplitPauseAt, $DurationErrorSec, ($Timeline + $(if ($UseTimeline) { 'TL' } else { '' })), $CoarseTickSec, $MinGapOverride, $(if ($NoVolume) { 'nv' } else { 'v' }), $(if ($PS51Json) { '51' } else { '' }), $(if ($HelperPath) { 'alt' } else { '' }), $DetectLagSec, $PollMs, $StepCostMs, $SyncCostSec, $PauseLatencySec, $(if ($HelperPath) { [IO.Path]::GetFileNameWithoutExtension($HelperPath) } else { 'repo' })) -replace '[^0-9A-Za-z-]', 'p'
+$tag = ($tag + $(if ($PlainPause) { "-pp" } else { "" }) + "-" + $ConfigOverride + $(if ($UseTimeline) { "-tl" } else { "" })) -replace '[^0-9A-Za-z.-]', '_'
+$work = Join-Path ([IO.Path]::GetTempPath()) ("djdry2-" + $tag)
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory -Force -Path "$work/repo/helper/assets", "$work/repo/clips/final", "$work/live", "$work/cache", "$work/logs" | Out-Null
 Copy-Item (Join-Path $repoSrc 'helper/run-of-show.dryrun.json') "$work/repo/helper/"
+Copy-Item (Join-Path $repoSrc 'helper/run-of-show.dryrun.json') "$work/repo/helper/run-of-show.json"
+if ($PlainPause) {
+    foreach ($f in 'run-of-show.dryrun.json', 'run-of-show.json') {
+        $j = Get-Content "$work/repo/helper/$f" -Raw | ConvertFrom-Json
+        foreach ($it in $j.items) { if ($it.kind -eq 'live') { foreach ($k in 'leadin', 'standin', 'missing') { if ($it.PSObject.Properties.Name -contains $k) { $it.PSObject.Properties.Remove($k) } } } }
+        $j | ConvertTo-Json -Depth 8 | Set-Content "$work/repo/helper/$f"
+    }
+}
 Copy-Item (Join-Path $repoSrc 'helper/track-durations.json') "$work/repo/helper/"
 
 function Probe([string]$f) { return [double]((& ffprobe -v error -show_entries format=duration -of csv=p=0 $f) | Select-Object -First 1) }
@@ -68,10 +96,14 @@ if ($Scenario -eq 'stinger') {
 }
 if (-not $FakeLiveClip) { $FakeLiveClip = Join-Path $repoSrc 'clips/raw/spot-03-live-SAMPLE.mp3' }
 
-$cfg = Get-Content (Join-Path $repoSrc 'helper/config.dryrun.json') -Raw | ConvertFrom-Json
+$cfg = Get-Content (Join-Path $repoSrc ('helper/' + $ConfigName)) -Raw | ConvertFrom-Json
 $cfg | Add-Member -Force NoteProperty CacheDir "$work/cache"
 $cfg | Add-Member -Force NoteProperty LogDir "$work/logs"
 $cfg | Add-Member -Force NoteProperty SplitPauseAt $SplitPauseAt
+if ($UseTimeline) { $cfg | Add-Member -Force NoteProperty UseTimelineForTrackEnd $true }
+if ($MinGapOverride -ge 0) { $cfg | Add-Member -Force NoteProperty MinGapMinutes $MinGapOverride }
+$cfg | Add-Member -Force NoteProperty PollIntervalMilliseconds ([int]$PollMs)
+foreach ($kvText in @($ConfigOverride.Split(';') | Where-Object { $_ })) { $kvParts = $kvText.Split('=', 2); $cfg | Add-Member -Force NoteProperty $kvParts[0] ([double]::Parse($kvParts[1], [Globalization.CultureInfo]::InvariantCulture)) }
 $cfg | ConvertTo-Json -Depth 5 | Set-Content "$work/config.json"
 $EventKey = [string]$cfg.EventKey
 
@@ -88,6 +120,16 @@ foreach ($st in $ast.EndBlock.Statements) {
     }
 }
 $script:HelperDir = "$work/repo/helper"
+if ($PS51Json) {
+    # Windows PowerShell 5.1 sends a top-level JSON array down the pipeline as ONE object (no unrolling).
+    function ConvertFrom-Json {
+        param([Parameter(ValueFromPipeline = $true)][string]$InputObject)
+        process {
+            if ($InputObject.TrimStart().StartsWith('[')) { $o = @(Microsoft.PowerShell.Utility\ConvertFrom-Json -InputObject $InputObject); Write-Output -NoEnumerate $o }
+            else { Microsoft.PowerShell.Utility\ConvertFrom-Json -InputObject $InputObject }
+        }
+    }
+}
 $script:RepoRoot = "$work/repo"
 $ResetState = $true
 
@@ -106,6 +148,8 @@ $script:T0 = [datetime]::Now.AddMinutes(-30)             # Go Live; ~30 min befo
 $script:Now = $script:T0.AddSeconds(-30)                 # helper started 30 s earlier
 $script:SongIx = $startIx; $script:Pos = 0.0; $script:MStatus = 'Paused'
 $script:SongStartAt = @{}
+$script:NoLag = @{}
+$script:SongAudible = @{}; $script:Blips = @()
 $script:PendingSkipAt = $null
 $script:Events = New-Object System.Collections.Generic.List[string]
 $script:Violations = New-Object System.Collections.Generic.List[string]
@@ -126,7 +170,7 @@ function Sim-Advance([double]$sec) {
     for ($i = 0; $i -lt $steps; $i++) {
         $script:Now = $script:Now.AddSeconds($dt)
         if ($null -ne $script:PendingSkipAt -and $script:Now -ge $script:PendingSkipAt) {
-            $script:PendingSkipAt = $null; $script:SongIx++; $script:Pos = 0.0; Song-Started
+            $script:PendingSkipAt = $null; $script:SongIx++; $script:Pos = 0.0; Song-Started; $script:NoLag[$script:SongIx] = $true
             Ev ("[music] Next -> {0} -- {1}" -f $script:Playlist[$script:SongIx].T, $script:Playlist[$script:SongIx].A)
         }
         if ($script:MStatus -eq 'Playing') {
@@ -135,30 +179,54 @@ function Sim-Advance([double]$sec) {
                 $script:SongIx++; $script:Pos = 0.0; Song-Started
                 Ev ("[music] song starts: {0} -- {1}" -f $script:Playlist[$script:SongIx].T, $script:Playlist[$script:SongIx].A)
             }
+            $script:SongAudible[$script:SongIx] = $dt * $script:VolFactor + $(if ($script:SongAudible.ContainsKey($script:SongIx)) { $script:SongAudible[$script:SongIx] } else { 0.0 })
             if (Bed-Playing) { $script:Violations.Add(("{0} bed player running while Apple Music is Playing" -f (Rel $script:Now))) }
         }
     }
 }
 function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) Sim-Advance ($Milliseconds / 1000.0 + $Seconds) }
 function Get-SessionSnapshot {
-    $s = $script:Playlist[$script:SongIx]
-    return @{ Present = $true; Status = $script:MStatus; Title = $s.T; Artist = $s.A; Key = ("{0}|{1}" -f $s.T, $s.A); HasTimeline = $false; PositionSec = -1.0; EndSec = -1.0; Info = $null }
+    Sim-Advance ($StepCostMs / 1000.0)
+    $ix = $script:SongIx
+    # The media session shows the NEW title only DetectLagSec after the audio changed (never during a pause).
+    if ($ix -gt 0 -and $script:Pos -lt $DetectLagSec -and $script:MStatus -eq 'Playing' -and $script:SongStartAt.ContainsKey($ix) -and -not $script:NoLag.ContainsKey($ix)) { $ix = $ix - 1 }
+    $s = $script:Playlist[$ix]
+    $hasTl = $false; $pos = -1.0; $endS = -1.0
+    if ($Timeline -ne 'none') { $hasTl = $true; $endS = $s.L; if ($Timeline -eq 'good') { $pos = if ($ix -eq $script:SongIx) { $script:Pos } else { $s.L } } else { $pos = 0.5 } }
+    return @{ Present = $true; Status = $script:MStatus; Title = $s.T; Artist = $s.A; Key = ("{0}|{1}" -f $s.T, $s.A); HasTimeline = $hasTl; PositionSec = $pos; EndSec = $endS; Info = $null }
 }
 function Get-BrowserMediaSession { return New-Object psobject -Property @{ AppId = 'chrome'; Status = $script:MStatus } }
-function Pause-BrowserMusic { if ($script:MStatus -eq 'Playing') { $script:MStatus = 'Paused'; Ev ("[music] PAUSED ({0:n1}s left in the song)" -f ($script:Playlist[$script:SongIx].L - $script:Pos)); Sim-Advance 0.25; return 'session' }; return '' }
+function Pause-BrowserMusic {
+    if ($script:MStatus -eq 'Playing') {
+        Sim-Advance $PauseLatencySec
+        $script:MStatus = 'Paused'
+        $blip = 0.0
+        if ($script:Pos -lt 10.0 -and $script:SongAudible.ContainsKey($script:SongIx)) { $blip = $script:SongAudible[$script:SongIx] }
+        Ev ("[music] PAUSED ({0:n1}s left in '{1}'; per-app volume {2:n2}; audible new-song audio before the pause: {3:n2} s)" -f ($script:Playlist[$script:SongIx].L - $script:Pos), $script:Playlist[$script:SongIx].T, $script:VolFactor, $blip)
+        $script:Blips += $blip
+        Sim-Advance 0.25; return 'session'
+    }
+    return ''
+}
 function Resume-BrowserMusic {
     param($How)
     if (Bed-Playing) { $script:Violations.Add(("{0} resume called while the bed is still running" -f (Rel $script:Now))) }
     $script:MStatus = 'Playing'; Ev ("[music] RESUMED (bed running: {0})" -f (Bed-Playing))
 }
 function Skip-BrowserTrack { $script:PendingSkipAt = $script:Now.AddSeconds($SkipLatencySec); Ev '[music] Next pressed'; return 'session' }
-function Enter-BrowserVolume { $script:VolHeld = $true; $script:VolumeHeld = $true; $script:VolFactor = 1.0; return $true }
+function Enter-BrowserVolume { if ($NoVolume) { return $false }; if (-not $script:VolumeHeld) { $script:VolFactor = 1.0 }; $script:VolHeld = $true; $script:VolumeHeld = $true; return $true }
 function Invoke-VolumeFade {
     param([double]$FromFactor, [double]$TargetFactor, [int]$Ms, [string]$Label)
     if (-not $script:VolumeHeld) { return }
-    $script:VolFactor = $TargetFactor
     Ev ("[volume] {0} -> {1:n2} over {2} ms" -f $Label, $TargetFactor, $Ms)
-    if ($Ms -gt 0) { Sim-Advance ($Ms / 1000.0) }
+    if ($Ms -le 0 -or $FromFactor -eq $TargetFactor) { $script:VolFactor = $TargetFactor; return }
+    $steps = [int][Math]::Ceiling($Ms / 40.0)
+    for ($i = 1; $i -le $steps; $i++) {
+        $u = $i / $steps; $e = $u * $u * (3.0 - 2.0 * $u)
+        $script:VolFactor = $FromFactor + ($TargetFactor - $FromFactor) * $e
+        if ($i -lt $steps) { Sim-Advance 0.04 }
+    }
+    $script:VolFactor = $TargetFactor
 }
 function Restore-BrowserVolume { param([switch]$Silent) $script:VolFactor = 1.0; $script:VolumeHeld = $false; $script:VolHeld = $false }
 function Initialize-BrowserVolume { $script:VolumeApiOk = $true }
@@ -207,10 +275,10 @@ function Play-ClipPlayer {
     param($Clip, [double]$Volume, [scriptblock]$OnTick, [switch]$NoTail)
     Write-DjLog ("  playing {0} ({1:n2}s) at voice volume {2:n2}" -f $Clip.Name, $Clip.Duration.TotalSeconds, $Volume)
     Ev ("VOICE START {0} ({1:n2}s)  music={2} duck={3:n2} bedAudible={4}  [{5:n1}s left in '{6}']" -f $Clip.Name, $Clip.Duration.TotalSeconds, $script:MStatus, $script:VolFactor, (Bed-Audible), ($script:Playlist[$script:SongIx].L - $script:Pos), $script:Playlist[$script:SongIx].T)
-    $pos = 0.0; $len = $Clip.Duration.TotalSeconds
+    $len = $Clip.Duration.TotalSeconds; $clipStart = $script:Now; $pos = 0.0
     while ($pos -lt $len -and $script:Running) {
         if ($null -ne $OnTick) { & $OnTick $pos }
-        Sim-Advance 0.04; $pos += 0.04
+        Sim-Advance 0.04; $pos = ($script:Now - $clipStart).TotalSeconds   # wall clock: a slow tick does not stretch the clip
     }
     Ev ("VOICE END   {0}  music={1} bedAudible={2}" -f $Clip.Name, $script:MStatus, (Bed-Audible))
     if (-not $NoTail) { Sim-Advance 0.15 }
@@ -264,23 +332,38 @@ function Invoke-Spot {
 $publishAt = $script:T0.AddMinutes($PublishAtMin)
 if ($Scenario -eq 'late') { $publishAt = $script:T0.AddMinutes(24) }
 $end = $script:T0.AddMinutes(28)
-$lastSync = $script:Now
+# Real loop pieces: sync costs time (HTTP), the quit-key check is stubbed, and a coarse tick can be forced.
+$realSync = ${function:Sync-LiveClips}
+function Sync-LiveClips { Sim-Advance $SyncCostSec; & $realSync }
+function Test-QuitKey { }
+$hasLoopFn = [bool](Get-Command Invoke-LoopIteration -ErrorAction SilentlyContinue)
+if ($hasLoopFn) {
+    if ($CoarseTickSec -gt 0) { function Get-LoopSleepMs { return [int]($CoarseTickSec * 1000) } }
+    $script:LoopLastSync = $script:Now; $script:LoopLastStatus = $script:Now
+} else {
+    $lastSync = $script:Now   # older helper: no Invoke-LoopIteration; mirror its loop
+}
 Sync-LiveClips
 while ($script:Now -lt $end) {
-    if ($script:MStatus -eq 'Paused' -and $script:Now -ge $script:T0 -and $script:SongIx -eq $startIx -and $script:Pos -eq 0) { $script:MStatus = 'Playing'; Song-Started; Ev ("[jeff] GO LIVE: play pressed on {0}" -f $script:Playlist[$startIx].T) }
+    if ($script:MStatus -eq 'Paused' -and $script:Now -ge $script:T0 -and $script:SongIx -eq $startIx -and $script:Pos -eq 0) { $script:MStatus = 'Playing'; Song-Started; $script:NoLag[$startIx] = $true; Ev ("[jeff] GO LIVE: play pressed on {0}" -f $script:Playlist[$startIx].T) }
     if (@('live', 'late', 'supadown', 'stinger') -contains $Scenario -and -not $script:Published -and $script:Now -ge $publishAt) { $script:Published = $true; Publish-FakeLive }
-    if (($script:Now - $lastSync).TotalSeconds -ge [int]$script:Config.SyncIntervalSeconds) { Sync-LiveClips; $lastSync = $script:Now }
-    if ($script:Running) { Step-Autopilot; Send-Heartbeat }
-    elseif (-not $script:Published -and $Scenario -eq 'late') { }
-    else { if (-not $script:Published) { break } }
-    Sim-Advance 0.5
+    if ($script:Running) {
+        if ($hasLoopFn) { Invoke-LoopIteration }
+        else {
+            if (($script:Now - $lastSync).TotalSeconds -ge [int]$script:Config.SyncIntervalSeconds) { Sync-LiveClips; $lastSync = $script:Now }
+            Step-Autopilot; Send-Heartbeat
+            if ($CoarseTickSec -gt 0) { Sim-Advance $CoarseTickSec } else { Sim-Advance ($PollMs / 1000.0) }
+        }
+    }
+    elseif (-not $script:Published -and $Scenario -eq 'late') { Sim-Advance 0.5 }
+    else { if (-not $script:Published) { break } else { Sim-Advance 0.5 } }
     if (-not $script:Running -and $script:Published) { break }
 }
 if (-not $script:Running -and $Scenario -eq 'late') {
     for ($k = 0; $k -lt 4; $k++) { Sim-Advance 20; Sync-LiveClips }
 }
 
-"=== DRY RUN 2 sim: $Scenario, start at $StartAt (skip latency ${SkipLatencySec}s, table error ${DurationErrorSec}s) ==="
+"=== DRY RUN sim: $Scenario, start at $StartAt (skip latency ${SkipLatencySec}s, table error ${DurationErrorSec}s; timeline=$Timeline, poll ${PollMs} ms, step ${StepCostMs} ms, sync ${SyncCostSec}s, coarse tick ${CoarseTickSec}s, detect lag ${DetectLagSec}s, no-volume=$NoVolume, PS5.1 json=$PS51Json, helper=$(Split-Path -Leaf $src), MinGap=$($script:Config.MinGapMinutes)) ==="
 "--- spot fire times (relative to Go Live) ---"
 $script:SpotFires
 "--- events ---"
@@ -296,5 +379,6 @@ $rows | Where-Object { $_.kind -ne 'heartbeat' } | ForEach-Object { "  {0} {1,-1
 "--- http calls ---"
 ($script:HttpLog.GetEnumerator() | Sort-Object Name | ForEach-Object { "{0}={1}" -f $_.Name, $_.Value }) -join '  '
 "--- result ---"
+"audible new-song audio before each pause (s): " + $(if ($script:Blips.Count) { ($script:Blips | ForEach-Object { $_.ToString('0.00') }) -join ', ' } else { 'n/a (no pause)' })
 "running=$($script:Running) consumed=$($script:State.consumed -join ',') played_live=$($script:State.played_live -join ',') spots=$($script:State.spots_played)"
 if ($script:Violations.Count -gt 0) { "BED/MUSIC VIOLATIONS:"; $script:Violations | Select-Object -First 10 } else { "bed/music overlap violations: 0" }
