@@ -18,19 +18,28 @@ Timing (no scheduler routines; see docs/dryrun-2.md):
              clips seen/played, sync errors, last heartbeat.
   wake-time  compute a wake time from a REAL track start: N s after track X started, or
              M s before track X's predicted end (duration table), with a Go Live offset
-             fallback when telemetry is missing.
+             fallback when telemetry is missing. With --pin-slot NN the wake is computed from
+             the slot's PINNED song break in the run-of-show file (see below), not from gap math.
   wait-until sleep on the box until a wall-clock time (or an anchor as above, re-checked
              while waiting), print the drift, optionally run prepare right away.
+
+Pinned breaks (Jeff t182u, Dec 7 2026): every spot fires at a fixed planned song break (helper/run-of-show*.json
+"breaks": leaves song -> ducks into song). `--pin-slot 03` reads that slot's first break, finds the latest real
+track start in the telemetry at or before the 'leaves' song (title AND artist, table slot order), adds the table
+durations from that song through the 'leaves' song to get its predicted end, subtracts the helper's early start
+(--fire-lead, default 5.9 s) to get the fire time F, and wakes at F - --pipeline (default 160 s, wake -> visible to
+the helper) - --margin (default 40 s, the row must be visible well before F; the helper polls every ~20 s).
 
 Every phase appends timestamped lines to the benchmark log (default
 docs/benchmarks/<run>.log): wake, board read, text ready, TTS requested, TTS returned,
 mixed, push done, visible on GitHub (raw), supabase row, visible to helper (supabase).
 
-Examples (dry run 3):
+Examples (dry run 3; spot 3 is pinned to Run Run Rudolph -> Holly Jolly Christmas):
   python3 tools/live_update.py events     --event-key clb-dryrun-3
-  python3 tools/live_update.py wait-until --event-key clb-dryrun-3 --anchor "Michael Buble" \
-          --before-end 150 --fallback-go-live 23:19:00 --fallback-offset 13:30 \
-          --then-prepare --run dryrun-3 --slot 03
+  python3 tools/live_update.py wake-time  --event-key clb-dryrun-3 --pin-slot 03
+  python3 tools/live_update.py wait-until --event-key clb-dryrun-3 --pin-slot 03 \
+          --fallback-go-live 23:19:00 --fallback-offset 11:00 \
+          --then-prepare --run dryrun-3 --slot 03 --fresh
   python3 tools/live_update.py prepare --run dryrun-3 --slot 03 --event-key clb-dryrun-3
   python3 tools/live_update.py mark    --run dryrun-3 --step "TTS requested"
   python3 tools/live_update.py publish --run dryrun-3 --slot 03 --event-key clb-dryrun-3 \
@@ -575,7 +584,7 @@ def track_table() -> list[dict]:
     return json.loads(p.read_text(encoding="utf-8")).get("tracks", []) if p.exists() else []
 
 
-def table_duration(title: str, artist: str) -> tuple[float | None, bool]:
+def table_entry(title: str, artist: str) -> dict | None:
     nt, na = norm(title), norm(artist)
     best, score = None, -1
     for t in track_table():
@@ -586,7 +595,30 @@ def table_duration(title: str, artist: str) -> tuple[float | None, bool]:
             continue
         if ts > score:
             best, score = t, ts
+    return best
+
+
+def table_duration(title: str, artist: str) -> tuple[float | None, bool]:
+    best = table_entry(title, artist)
     return (float(best["seconds"]), bool(best.get("confirmed"))) if best else (None, False)
+
+
+def table_slot(title: str, artist: str) -> int:
+    best = table_entry(title, artist)
+    return int(best.get("slot", 0)) if best else 0
+
+
+def pinned_break(ros_path: str, slot_id: str) -> dict | None:
+    """First pinned break {from:{title,artist}, to:{title,artist}} of run-of-show item `slot_id`."""
+    p = Path(ros_path)
+    if not p.is_absolute():
+        p = REPO / p
+    items = json.loads(p.read_text(encoding="utf-8")).get("items", [])
+    for it in items:
+        if str(it.get("id")) == str(slot_id):
+            br = it.get("breaks") or []
+            return br[0] if br else None
+    return None
 
 
 def fetch_events(event_key: str, since: str = "", kinds: list[str] | None = None) -> list[dict]:
@@ -645,8 +677,63 @@ def predecessor_playing(event_key: str) -> tuple[bool, str]:
     return left > -3.0, f"{r.get('title')} -- {r.get('artist')} (predicted end {end.strftime('%H:%M:%S')}, {left:+.0f} s)"
 
 
+CUT_SLOTS = {3, 21}
+
+
+def pinned_wake(a) -> tuple[dt.datetime | None, str]:
+    """Wake time from the slot's PINNED song break (no gap math).
+
+    Predicted end of the 'leaves' song = (latest real track start at or before it, from telemetry) + the table
+    durations of every song from that start song through the 'leaves' song. Fire F = end - fire_lead.
+    Wake = F - pipeline - margin. Returns (None, why) when telemetry has no usable start yet.
+    """
+    br = pinned_break(a.ros, a.pin_slot)
+    if not br:
+        return None, f"slot {a.pin_slot} has no pinned break in {a.ros}"
+    fr, to = br["from"], br.get("to") or {}
+    from_slot = table_slot(fr.get("title", ""), fr.get("artist", ""))
+    if from_slot <= 0:
+        return None, f"pinned 'from' song {fr} is not in the duration table"
+    try:
+        rows = fetch_events(a.event_key, kinds=["go_live", "track_change"])
+    except Exception as e:
+        return None, f"telemetry read failed: {e}"
+    gl = latest_go_live(rows)
+    best, best_slot = None, 0
+    for r in rows:
+        if r["kind"] != "track_change" or (gl and parse_when(r["at"]) < gl):
+            continue
+        sl = table_slot(r.get("title") or "", r.get("artist") or "")
+        if sl in CUT_SLOTS:
+            continue       # Cole's opener (cut at the skip) and Cole's Silent Night bit (cut) are not full-length anchors
+        if 0 < sl <= from_slot and sl >= best_slot:
+            best, best_slot = r, sl        # latest start of the song closest to (or equal to) the 'leaves' song
+    if best is None:
+        return None, "no track start at or before the pinned song in telemetry yet"
+    by_slot = {int(t.get("slot", 0)): t for t in track_table()}
+    total = 0.0
+    for sl in range(best_slot, from_slot + 1):
+        t = by_slot.get(sl)
+        if not t:
+            return None, f"table slot {sl} missing"
+        total += float(t["seconds"])
+    start = parse_when(best["at"])
+    end = start + dt.timedelta(seconds=total)
+    fire = end - dt.timedelta(seconds=a.fire_lead)
+    wake = fire - dt.timedelta(seconds=a.pipeline + a.margin)
+    walk = "" if best_slot == from_slot else f" + table durations of slots {best_slot + 1}-{from_slot}"
+    return wake, (f"pinned break {fr.get('title')} -> {to.get('title')}: {best.get('title')} started {start.strftime('%H:%M:%S.%f')[:-3]}{walk} "
+                  f"= predicted end {end.strftime('%H:%M:%S')}; spot fires {fire.strftime('%H:%M:%S')} (end - {a.fire_lead:g} s); "
+                  f"wake = fire - {a.pipeline:g} s pipeline - {a.margin:g} s margin (telemetry)")
+
+
 def compute_wake(a) -> tuple[dt.datetime | None, str]:
     """Returns (target, how). Anchor on a real track start when telemetry has it, else Go Live offset."""
+    if getattr(a, "pin_slot", None):
+        t, how = pinned_wake(a)
+        if t is not None:
+            return t, how
+        print(f"(pinned wake: {how})", file=sys.stderr)
     if getattr(a, "anchor", None):
         try:
             rows = fetch_events(a.event_key, kinds=["go_live", "track_change"])
@@ -756,7 +843,7 @@ def cmd_wait_until(a) -> int:
                 t, how = t2, how2
                 anchored = "telemetry" in how
         if t is not None and cur >= t:
-            if a.time or anchored or not getattr(a, "anchor", None):
+            if a.time or anchored or not (getattr(a, "anchor", None) or getattr(a, "pin_slot", None)):
                 break
             # A fallback target with no anchor row yet: wait while the previous track is still playing.
             if fallback_t is None:
@@ -826,6 +913,11 @@ def main() -> int:
         g.add_argument("--before-end", type=float, default=None, help="seconds before the anchor track's predicted end")
         sp.add_argument("--fallback-go-live", default=None, help="Go Live time HH:MM:SS (used when telemetry has no anchor)")
         sp.add_argument("--fallback-offset", default=None, help="offset from Go Live, e.g. 13:30")
+        sp.add_argument("--pin-slot", default=None, help="run-of-show item id (e.g. 03): wake from that item's PINNED song break")
+        sp.add_argument("--ros", default="helper/run-of-show.dryrun.json", help="run-of-show file with the pinned breaks (default: the dry run list; the night list is helper/run-of-show.json)")
+        sp.add_argument("--fire-lead", type=float, default=5.9, help="seconds before the 'leaves' song's end that the helper fires (EarlyStartSeconds + its lead)")
+        sp.add_argument("--pipeline", type=float, default=160.0, help="seconds from wake to the clip being visible to the helper (dry run 2 benchmark: about 154 s)")
+        sp.add_argument("--margin", type=float, default=40.0, help="extra seconds so the row is visible well before the fire time (helper polls about every 20 s)")
     sp = sub.add_parser("events"); common(sp)
     sp.add_argument("--event-key", default="clb-dryrun-3")
     sp.add_argument("--since", default=None, help="HH:MM[:SS] today or ISO")

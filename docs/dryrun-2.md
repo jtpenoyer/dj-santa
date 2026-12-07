@@ -4,26 +4,37 @@ All times are America/Denver (MST). Built December 6–7, 2026 after dry run 1. 
 
 ## Dry run 3 (fixes from dry run 2; EventKey `clb-dryrun-3`)
 
-Built December 7, 2026 (America/Denver) from Jeff's dry-run-2 notes (t179u). Zero ElevenLabs credits. Same spots 1-3 and the same clips; only the helper timing, the pause, the config and `tools/live_update.py` changed. Supabase rows and the repo clip from dry run 2 are left as they are (new EventKey, so they are ignored).
+Built December 7, 2026 (America/Denver) from Jeff's dry-run-2 notes (t179u), then **re-based on pinned song breaks** the same day (Jeff t182u: "Pinning makes the most sense and you shouldn't have to run any more timing simulations that way"). Zero ElevenLabs credits. Same spots 1-3 and the same clips; only the helper timing, the pause, the config and `tools/live_update.py` changed. Supabase rows and the repo clip from dry run 2 are left as they are (new EventKey, so they are ignored).
 
 | Dry run 2 finding | Root cause | Fix |
 |---|---|---|
 | No early start fired (spot 2, spot 3 and the Faith Noel stinger all went at the song boundary). | Most likely the early-start check preferred the player's reported timeline over the duration table. This is a **hypothesis**: the Apple Music web player reports a stale or frozen timeline on the desk test, and the old sims only modelled a clean one. The check also ran only at the 0.5 s loop tick plus a possible 2.5 s sync block. | **The duration table is now the primary clock** (`UseTimelineForTrackEnd` false; set it true only to use the player timeline as a fallback). When a spot or stinger is due, or could become due, and the predicted end is within 25 s (`FineWindowSeconds`), the loop polls every 100 ms (`FinePollMilliseconds`; never more than 250 ms), defers the network sync, fires at predicted end minus the lead, and **re-verifies the same song is still playing right before firing** (a skipped song cancels the early start). The log prints `early-check` lines and the heartbeat shows `timeline=...; fine=...`, so if it still does not fire we can see why. |
 | The pause let a split second of the next song through. | The pause happened at or after the song change (boundary detection lag), with only a 250 ms fade. | **Pause boards fade Chrome's per-app volume (Core Audio) to 0 over ~500 ms (`PauseFadeLeadMs`) ending at the predicted end**, pause, hold at 0 until the board ends and the music resumes, then restore. With no prediction, volume is muted instantly at boundary detection (before the clips are opened). In early-start split-board `later` mode the music (the next song, ducked under the lead-in) is **faded to 0 under the end of the lead-in** instead of a hard pause. If per-app volume is unavailable the helper pauses `PauseNoVolumeLeadSeconds` (0.3 s) before the predicted end. `PauseEndBiasSeconds` (0.0) shifts the predicted end if your PC shows a consistent offset. |
-| Spot 3 landed on Deck The Halls, past Run Run Rudolph. | Gap 4:17 from spot 2's end was under the 5:00 minimum at the Run Run Rudolph end. | `MinGapMinutes` **4** in `config.dryrun.json` and `config.json` (night). See the landing changes below. |
+| Spot 3 landed on Deck The Halls, past Run Run Rudolph. | Placement was a gap rule (min gap, songs between spots), so a few seconds moved a spot a whole song. | **Pinned breaks (t182u):** spot 3 fires at Run Run Rudolph -> Holly Jolly Christmas, spot 2 at Relient K -> Jingle Bell Rock, S-FN at Faith Noel -> Relient K. No gap rule places them (`MinGapMinutes` is only a guard for unpinned items). See the pinned-break section below. |
 | `wait-until` armed anchor was 66 s late for spot 3's clip. | The fallback fired while the predecessor track was still playing, and the prepare-to-TTS step was done by hand 66 s later. | `wait-until` polls telemetry every ~2 s in the last minute and, if the predecessor track is still playing when the fallback passes, keeps waiting for the real anchor (hard cap +60 s). **Prepare then TTS must be immediate** (the `prepare` output now says DO IT NOW): the clip has to be generated, converted and published within the spot's lead window. |
 | Supabase read "did not include" the live clip; the clip was first seen via the GitHub API. | **Windows PowerShell 5.1 `ConvertFrom-Json` does not unroll a top-level JSON array**, so `@($text \| ConvertFrom-Json)` is a one-element array holding the array. The helper then saw 1 row with no fields (0 usable). PowerShell 7 unrolls, so the old sims passed. | New `ConvertFrom-JsonArray` used by `Read-SupabaseLive`. Reproduced in the sim with `-PS51Json` (old helper keeps the verified clip and logs `this listing (via supabase) does not include it`; new helper reads Supabase). |
 
 **Fine-wait timing** ("tick") is separate from the 15 s status lines: the telemetry heartbeats were 60.3-60.5 s apart, so the loop itself was not starved.
 
-**Landing changes at MinGap 4:00** (`tools/playlist_*_sim` style cadence, gap measured from spot end; spot 1 is unchanged): 13 of 14 night landings move one song earlier. Examples: spot 2 lands over the Faith Noel end into Relient K (was Jingle Bell Rock, 12:16 into the night clock), spot 3 lands on Run Run Rudolph (was I Saw Three Ships at the old 5:00; dry-run 2 showed Deck The Halls), spot 4 on I Saw Three Ships, spot 5 on God Rest Ye, spot 6 on You're A Mean One, spot 7 on Jingle Bells, spot 8 on 12 Days of Christmas, spot 9 on Sleigh Ride, spot 10 on It's The Most Wonderful Time, spot 11 on Santa Claus Is Coming To Town, spot 12 on Rudolph (Ben Rector), spot 13 on Carol Of The Bells, spot 14 on Heatmiser. **Spot 2 now coincides with the planned Faith Noel stinger window; the spot wins and the stinger is skipped.** A gap near 4.2-4.3 would keep spot 2 on Jingle Bell Rock and spot 3 on Run Run Rudolph, but the sim shows those spots then fall back to song-boundary starts (no early start), so 4.0 was kept as instructed.
+**Pinned breaks (supersedes the MinGap 4:00 landing changes).** Each pin is `{from song -> into song}` in the run-of-show file, matched on title AND artist. The spot starts `EarlyStartSeconds` (about 5.9 s with the helper's lead) before the end of the `from` song (table clock) and ducks into the `into` song. Dry run 3 pins (`helper/run-of-show.dryrun.json`; `tools/check_pins.ps1 -RunOfShow helper/run-of-show.dryrun.json` prints them):
+
+| Item | Leaves | Ducks into | Nominal fire (from Go Live at John Williams) |
+|---|---|---|---|
+| Spot 1 | opener marker (Cole), 90 s in | Next to Faith Noel | +2:36 |
+| S-FN stinger (placeholder, skipped while the file is missing) | Faith Noel | Relient K: We Wish You a Merry Christmas | +7:32 (10 s before the end) |
+| Spot 2 | Relient K: We Wish You a Merry Christmas | Bobby Helms: Jingle Bell Rock | +9:50 |
+| Spot 3 (live board, lead-in ducked, then pause) | Kelly Clarkson: Run Run Rudolph | Michael Bublé: Holly Jolly Christmas | +14:27 |
+
+If a pinned break is missed (the song was skipped or played out of order), the spot fires at the next song boundary and logs `song boundary (late)`; spot 3 with no clip and no lead-in or stand-in is skipped rather than replaced by another canned spot. **Doc conflict:** `docs/run-of-show.md` used to plan spot 3 on Pentatonix: Deck The Halls (73%, the gap rule); dry run 2 matched that old plan, not Jeff's expectation. Spot 3 is now pinned at Run Run Rudolph -> Holly Jolly Christmas, as Jeff expected.
+
+**Live update for spot 3 (timed worker).** The wake is computed from the pinned break, not gap math: `tools/live_update.py ... --pin-slot 03` takes the latest real track start in the telemetry at or before Run Run Rudolph (Faith Noel is the first full-length anchor; Cole's cut start is ignored), adds the table durations through Run Run Rudolph, subtracts the 5.9 s early start for the fire time F, and wakes at F - 160 s (prepare -> TTS -> publish -> visible to the helper) - 40 s margin = F - 200 s. Nominal wake is about +11:07 from Go Live; with the Jingle Bell Rock start as the anchor it is that start + 3:56.
 
 ### Jeff's steps (PC) for dry run 3
 
-1. `git pull` (or Download ZIP and replace files). Changed: `helper/DJSanta.ps1`, `helper/config.dryrun.json`, `helper/config.json`, `helper/run-of-show.dryrun.json`, `helper/Start-DryRun.bat`.
+1. `git pull` (or Download ZIP and replace files). Changed: `helper/DJSanta.ps1`, `helper/run-of-show.dryrun.json`, `helper/run-of-show.json` (night list, pinned), `docs/`, `tools/`.
 2. Close any running helper window (press Q).
 3. Double-click **`helper/Start-DryRun.bat`**. EventKey `clb-dryrun-3` is already in the config.
-4. Check the startup `Early starts: ...` line (it now says the table clock is primary, with the fine window and pause fade).
+4. Check the startup log: `Early starts: ...` (table clock primary), then `spot 02 pinned: fires 5 s before the end of 'We Wish You a Merry Christmas' ... ducking into 'Jingle Bell Rock'`, `spot 03 pinned: ... 'Run Run Rudolph' ... 'Holly Jolly Christmas'` and the S-FN stinger line (pinned, file missing, skipped). If those lines are missing, the old helper is still running.
 5. Start Apple Music on track 2 (John Williams) and send "Go Live" (same as dry run 2). The box agent does `prepare` and TTS **immediately** for spot 3 once the helper logs the anchor.
 6. After the run, send the helper log (the `early-check`, `PAUSED` and `Quiet pause` lines are the ones to look at).
 
@@ -32,9 +43,11 @@ Built December 7, 2026 (America/Denver) from Jeff's dry-run-2 notes (t179u). Zer
 | From Go Live | What happens |
 |---|---|
 | +2:36 | Spot 1 (90 s into Cole), Next to Faith Noel about +3:09 |
-| +7:26 | Stinger S-FN window (not recorded, skipped) |
-| +7:36 | Spot 2: ducked, about 5.9 s before Faith Noel ends, over the start of Relient K (landing changed by the 4:00 gap) |
-| +11:59 | Spot 3: lead-in starts about 5.9 s before Jingle Bell Rock ends; Run Run Rudolph plays ducked under the lead-in tail and fades to 0 under its end (+12:08), then bed + live clip |
+| +7:32 | Stinger S-FN window (pinned: Faith Noel -> Relient K; not recorded, skipped) |
+| +9:50 | Spot 2: ducked, 5.9 s before Relient K ends, over the start of Jingle Bell Rock |
+| +14:27 | Spot 3: lead-in starts 5.9 s before Run Run Rudolph ends (ducked under the outro); Holly Jolly Christmas starts under the lead-in tail and fades to 0 (about +14:35), pause, then bed + live clip |
+
+Sanity sims (one run each, no Monte Carlo): `tools/sim_dryrun.ps1 -Scenario live -PS51Json` fired spot 2 at +9:49.7 and spot 3 at +14:27.4; `-Scenario stinger` added the stinger at +7:31.5 on a different break; `-DropSlots 5` (Relient K never plays) fired spot 2 late at the Jingle Bell Rock boundary and spot 3 on time; `-DropSlots 7` fired spot 3 late at the Holly Jolly Christmas boundary.
 
 Sim results (new helper, PS 5.1 JSON emulation): live, missing, nostandin, late, supadown, stinger, start at Cole or Faith Hill, `-SplitPauseAt songend`, `-DurationErrorSec +/-1.5`, detect lag 0 and 1.9 s, stress timing (2.5 s sync, 150 ms step), no per-app volume: every scenario consumes spots 1-3 with no bed/music overlap and no loop errors.
 
@@ -92,21 +105,20 @@ At **Go Live** (Jeff's chat message), the agent starts the wait on the box in th
 
 ```bash
 cd /workspace/dj-santa
-python3 tools/live_update.py wait-until --event-key clb-dryrun-2 \
-    --anchor "Jingle Bell Rock" --anchor-artist "Bobby Helms" --after 20 \
-    --fallback-go-live <GO LIVE HH:MM:SS> --fallback-offset 10:00 \
-    --then-prepare --run dryrun-2 --slot 03 --fresh
+python3 tools/live_update.py wait-until --event-key clb-dryrun-3 --pin-slot 03 \
+    --fallback-go-live <GO LIVE HH:MM:SS> --fallback-offset 11:00 \
+    --then-prepare --run dryrun-3 --slot 03 --fresh
 ```
 
-- Run it with Shell `block_until_ms: 0`, then AwaitShell with `pattern: "WAKE target="` (about 10–11 min; one AwaitShell can wait up to 13 min).
-- **Anchor:** the helper's real `track_change` row for Jingle Bell Rock (the song right after spot 2). Its `at` is the PC-detected start time. The wake is 20 s after that, about Go Live + 10:12 when starting at JW. The wait re-reads telemetry every 15 s and retargets as soon as the row appears.
-- **Fallback:** with no telemetry anchor yet, the target is Go Live + 10:00. If the anchor row appears later, it takes over.
+- Run it with Shell `block_until_ms: 0`, then AwaitShell with `pattern: "WAKE target="` (about 11 min; one AwaitShell can wait up to 13 min).
+- **Anchor (pinned break):** spot 3 is pinned to Run Run Rudolph -> Holly Jolly Christmas. `--pin-slot 03` reads that break from `helper/run-of-show.dryrun.json` (`--ros` for another file), takes the latest real `track_change` row at or before Run Run Rudolph (Faith Noel, Relient K, Jingle Bell Rock or Run Run Rudolph itself; Cole is ignored because it is cut), adds the table durations through Run Run Rudolph for the predicted end, and wakes `--pipeline 160` + `--margin 40` s before the spot's fire time (end - `--fire-lead` 5.9 s). The wait re-reads telemetry every 15 s and retargets as soon as a later anchor row appears, so the estimate tightens as songs start (about 0.5 s of error per song).
+- **Fallback:** with no usable telemetry row yet, the target is Go Live + 11:00. If an anchor row appears later it takes over; if the fallback arrives while the previous song is still playing, the worker keeps waiting (hard cap +60 s).
 - At the wake it prints `WAKE target=… actual=… drift=±N s`, then runs `prepare` immediately (wake mark = actual wake, drift in the note).
-- Then: one ElevenLabs call (`generations_count` 1), mark `TTS requested`, poll, then `live_update.py publish --run dryrun-2 --slot 03 --event-key clb-dryrun-2 --url '<master_url>'`. Publish pushes to GitHub, waits for raw to serve the same sha256, inserts the Supabase row, confirms the anon SELECT sees it, and prints totals.
-- **Deadline:** the row must be visible about 40 s before spot 3, which is the predicted end of Holly Jolly Christmas. To get the exact deadline: `python3 tools/live_update.py wake-time --event-key clb-dryrun-2 --anchor "Holly Jolly" --before-end 45`. This only works once Bublé has started. Before that, use Jingle Bell Rock start + 5:50. If it would be late, don't publish; the helper plays lead-in + stand-in.
-- Watch the PC from the box: `python3 tools/live_update.py events --event-key clb-dryrun-2` shows track starts, predicted ends, spots, clips seen/played, sync errors and the last heartbeat.
+- Then: one ElevenLabs call (`generations_count` 1), mark `TTS requested`, poll, then `live_update.py publish --run dryrun-3 --slot 03 --event-key clb-dryrun-3 --url '<master_url>'`. Publish pushes to GitHub, waits for raw to serve the same sha256, inserts the Supabase row, confirms the anon SELECT sees it, and prints totals.
+- **Deadline:** the row must be visible to the helper before spot 3 fires (the pinned break: 5.9 s before Run Run Rudolph ends); the margin above targets about 40 s of slack. Check it any time: `python3 tools/live_update.py wake-time --event-key clb-dryrun-3 --pin-slot 03` prints the wake and the fire time. If it would be late, don't publish; the helper plays lead-in + stand-in.
+- Watch the PC from the box: `python3 tools/live_update.py events --event-key clb-dryrun-3` shows track starts, predicted ends, spots, clips seen/played, sync errors and the last heartbeat.
 
-For the night, the same pattern applies per live slot: anchor each wake on a track that starts 5–6 minutes before that slot's spot, with Go Live offsets as fallback.
+For the night, the same pattern applies per live slot: `--ros helper/run-of-show.json --pin-slot 05` (and 07, 09, 11, 13, 14) wakes from that slot's pinned break; Go Live offsets are only the fallback.
 
 ## Supabase (project kyzbktbicjmxcgkcdrvh, anon key only)
 
@@ -156,6 +168,8 @@ Apple Music web reports no song position, so:
 - The length comes from `helper/track-durations.json`, matched on title AND artist (loose: case, quotes and punctuation ignored).
 
 Remaining = length − played. The spot fires when remaining ≤ 5 s + fade-down 0.7 s + pre-roll 0.2 s, which puts the voice about 5 s before the end. Plain pause boards with no lead-in fire at 1 s.
+
+**Pinned breaks decide which song end it fires on.** The early start above is the timing; the *placement* (which song's end) comes from the item's `breaks` (Jeff t182u): the early-start check only fires for a spot when the playing song is the pin's `from` song and the next song is its `to` song (title AND artist). `Test-PinsPassed` retires a pin whose landing song already played (logged), and a spot that missed its early start fires at the boundary into the `to` song (`song boundary (late)`). Stingers use the same pins; one break never carries two items. See `docs/run-of-show.md` (Pinned break map) and `tools/check_pins.ps1`.
 
 **Fallback to the song boundary:**
 - the length is unknown

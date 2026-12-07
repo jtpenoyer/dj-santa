@@ -30,7 +30,7 @@ New-Item -ItemType Directory -Force -Path "$work/repo/helper","$work/repo/clips/
 Copy-Item (Join-Path (Split-Path $src) 'run-of-show.json') "$work/repo/helper/"
 $ros = Get-Content "$work/repo/helper/run-of-show.json" -Raw | ConvertFrom-Json
 # This sim checks the night cadence with generic songs; the opener marker / mid-clip Next and the
-# early starts are covered by tools/sim_dryrun.ps1, so strip the trigger here (no Cole in this playlist).
+# early starts and the pinned breaks are covered by tools/sim_dryrun.ps1 and tools/check_pins.ps1, so strip the trigger here (no Cole in this playlist).
 foreach ($it in $ros.items) { foreach ($k in 'trigger', 'skip_next') { if ($it.PSObject.Properties.Name -contains $k) { $it.PSObject.Properties.Remove($k) } } }
 $ros | ConvertTo-Json -Depth 8 | Set-Content "$work/repo/helper/run-of-show.json"
 foreach ($it in $ros.items) { if ($it.kind -eq 'canned') { $f = Join-Path "$work/repo" $it.file; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; Set-Content -Path $f -Value $it.id } }
@@ -40,6 +40,7 @@ foreach ($sp in $ros.spares) { Set-Content -Path (Join-Path "$work/repo" $sp.fil
 @{ LiveSource='local'; LocalLiveDir="$work/live"; CacheDir="$work/cache"; LogDir="$work/logs"
    EventKey='sim'; DryRun=$false; LiveMaxAgeMinutes=100000; AllowExampleLeaderboard=$false
    DuckLevel=0.40; FadeDownMs=40; FadeUpMs=40; PreRollMs=0; TailMs=0
+   PinnedBreaks=$false   # generic songs: the pinned song breaks (tools/check_pins.ps1) are not exercised here
    PauseFadeDownMs=20; PauseFadeInMs=20; DuckVoiceVolume=1.0 } | ConvertTo-Json | Set-Content "$work/config.json"
 
 # Load functions and pre-function $script: assignments (skip ones that need MyInvocation).

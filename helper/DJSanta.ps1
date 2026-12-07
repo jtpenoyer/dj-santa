@@ -112,6 +112,11 @@ $script:OpenerGaveUp = $false
 $script:Opener = $null            # mid-clip skip state while the opener plays
 $script:Bed = $null               # update bed players while a live board plays
 $script:LiveSeen = @{}
+$script:BreaksSeen = @{}          # pinned break key -> times seen this run (first_pass_only)
+$script:LastBreak = $null         # @{ FromTitle; FromArtist; At } for the song change just seen
+$script:UsedBreakKey = ''         # key of the song whose end already carried a spot (one spot per break)
+$script:PinNote = ''              # why the last pinned check said 'due'
+$script:PinLogged = @{}
 $script:FirstPlayingAt = $null    # first time the helper saw music playing (opener wait clock)            # live clip name -> first time it was verified from the manifest
 
 # Live clips
@@ -174,6 +179,8 @@ function Get-DefaultConfig {
         MaxGapMinutes             = 10
         MaxBoundaryWaitSeconds    = 240
         UseTimelineForTrackEnd    = $false   # fallback only (songs missing from the duration table); the table clock is primary
+        PinnedBreaks              = $true    # run-of-show items with 'breaks' fire at their pinned song break; the min/max gap rule only drives unpinned items and degraded modes
+        PinsEndAfterSlot          = 35       # no pinned spot fires while the playing song's playlist slot (track-durations.json) is past this (awards, closing set)
         EndOfTrackLeadSeconds     = 1.0
         AssumedSongMinutes        = 3.5
         TrackStuckMinutes         = 8
@@ -284,6 +291,8 @@ function Read-Config {
     elseif (-not [IO.Path]::IsPathRooted([string]$config.RunOfShowPath)) { $config.RunOfShowPath = Join-Path $script:HelperDir ([string]$config.RunOfShowPath) }
     if ([string]::IsNullOrWhiteSpace([string]$config.LocalLiveDir)) { $config.LocalLiveDir = Join-Path $script:HelperDir 'desktest-live' }
 
+    $config.PinnedBreaks = [bool]$config.PinnedBreaks
+    $config.PinsEndAfterSlot = [int]$config.PinsEndAfterSlot
     $config.SongsBetweenSpots = [int]$config.SongsBetweenSpots
     $config.MinGapMinutes = [double]$config.MinGapMinutes
     $config.MaxGapMinutes = [double]$config.MaxGapMinutes
@@ -1119,6 +1128,11 @@ function Read-RunOfShow {
             StandIn  = [string](Get-Prop $it 'standin' '')  # played after the lead-in when no live clip is ready
             Missing  = [string](Get-Prop $it 'missing' '')  # 'standin' (default with a lead-in) or 'next-canned'
             Bed      = [bool](Get-Prop $it 'bed' ([string]$it.kind -eq 'live'))
+            Breaks   = @(Read-PinBreaks (Get-Prop $it 'breaks' @()))   # pinned song breaks (alternatives, first seen wins)
+            OnMiss   = ([string](Get-Prop $it 'on_miss' 'next-break')).ToLowerInvariant()   # next-break (default) | skip
+            FirstPassOnly = [bool](Get-Prop $it 'first_pass_only' $false)
+            AnyBreak = [bool](Get-Prop $it 'any_break' $false)
+            MinSongs = [int](Get-Prop $it 'min_songs' 2)
         }
         $index += 1
     }
@@ -1145,7 +1159,8 @@ function Read-RunOfShow {
         $stingers += New-Object psobject -Property @{
             Id         = [string](Get-Prop $st 'id' '')
             File       = [string](Get-Prop $st 'file' '')
-            Track      = (Get-Prop $st 'track' $null)
+            Track      = $(if ($null -ne (Get-Prop $st 'break' $null)) { (Get-Prop (Get-Prop $st 'break' $null) 'from' $null) } else { (Get-Prop $st 'track' $null) })
+            To         = $(if ($null -ne (Get-Prop $st 'break' $null)) { (Get-Prop (Get-Prop $st 'break' $null) 'to' $null) } else { $null })
             BeforeEnd  = [double](Get-Prop $st 'before_end_seconds' 10)
             Mode       = (Normalize-PlayMode ([string](Get-Prop $st 'mode' '')) 'duck')
         }
@@ -1155,13 +1170,17 @@ function Read-RunOfShow {
     if ($script:ShowName) { Write-DjLog ("Run of show name: {0} ({1})" -f $script:ShowName, $path) }
     foreach ($it in $items) {
         if ($null -ne $it.Trigger) { Write-DjLog ("  spot {0} waits for the opener marker: '{1}' by '{2}', {3:n0} s into the song" -f $it.Id, (Get-Prop $it.Trigger 'title' ''), (Get-Prop $it.Trigger 'artist' ''), [double](Get-Prop $it.Trigger 'after_seconds' 0)) }
+        foreach ($alt in @($it.Breaks)) { Write-DjLog ("  spot {0} pinned: fires {1:n0} s before the end of {2}, ducking into {3}{4}" -f $it.Id, [double]$script:Config.EarlyStartSeconds, (Get-SongLabel $alt.From), (Get-SongLabel $alt.To), $(if ($it.FirstPassOnly) { ' (first pass only)' } else { '' })) }
+        if ($it.AnyBreak) { Write-DjLog ("  spot {0} fires at the next song break once {1} songs have played since the last spot" -f $it.Id, $it.MinSongs) }
         if ($it.LeadIn) { Write-DjLog ("  spot {0} is a split live board: lead-in {1}, stand-in {2}, bed {3}" -f $it.Id, $it.LeadIn, $(if ($it.StandIn) { $it.StandIn } else { '(none)' }), $it.Bed) }
     }
     foreach ($st in $stingers) {
         $sp = Get-CannedPath $st.File ''
         $state = 'ready'
         if (-not $sp) { $state = 'NOT RECORDED YET (will be skipped cleanly)' }
-        Write-DjLog ("  stinger {0}: {1:n0} s before the end of '{2}' by '{3}' -> {4} [{5}]" -f $st.Id, $st.BeforeEnd, (Get-Prop $st.Track 'title' ''), (Get-Prop $st.Track 'artist' ''), $st.File, $state)
+        $into = ''
+        if ($null -ne $st.To) { $into = (", ducking into '{0}' by '{1}'" -f (Get-Prop $st.To 'title' ''), (Get-Prop $st.To 'artist' '')) }
+        Write-DjLog ("  stinger {0}: pinned break, {1:n0} s before the end of '{2}' by '{3}'{4} -> {5} [{6}]" -f $st.Id, $st.BeforeEnd, (Get-Prop $st.Track 'title' ''), (Get-Prop $st.Track 'artist' ''), $into, $st.File, $state)
     }
     if ($script:StopAfterLastItem) { Write-DjLog "  stop_after_last_item: the autopilot stops after the last item (music keeps playing)." }
 }
@@ -1453,7 +1472,7 @@ function Send-Heartbeat {
     }
     $t = ''; $a = ''
     if ($null -ne $script:Track) { $t = $script:Track.Title; $a = $script:Track.Artist }
-    Write-Telemetry -Kind 'heartbeat' -Title $t -Artist $a -Detail ("status={0}; spots={1}; songs_since_spot={2}; gap_min={3:n1}; sync={4}{5}; timeline={6}; fine={7}" -f $script:CurrentStatus, [int]$script:State.spots_played, $script:SongsSinceSpot, (Get-GapMinutes), $script:LastSyncMessage, $tc, $script:LastTimelineText, [bool]$script:FineWait)
+    Write-Telemetry -Kind 'heartbeat' -Title $t -Artist $a -Detail ("status={0}; spots={1}; songs_since_spot={2}; gap_min={3:n1}; sync={4}{5}; timeline={6}; fine={7}; next_pin={8}" -f $script:CurrentStatus, [int]$script:State.spots_played, $script:SongsSinceSpot, (Get-GapMinutes), $script:LastSyncMessage, $tc, $script:LastTimelineText, [bool]$script:FineWait, (Get-PinText))
 }
 
 # ---------------------------------------------------------------------------
@@ -1484,6 +1503,7 @@ function Read-TrackDurations {
                 Titles = @($titles); Artists = @($artists)
                 Label = ("{0} -- {1}" -f (Get-Prop $t 'title' ''), (Get-Prop $t 'artist' ''))
                 Seconds = [double](Get-Prop $t 'seconds' 0)
+                Slot = [int](Get-Prop $t 'slot' 0)
                 Confirmed = [bool](Get-Prop $t 'confirmed' $false)
             }
         }
@@ -1624,6 +1644,196 @@ function Update-TrackClock {
     Write-Telemetry -Kind 'track_change' -Title $Snap.Title -Artist $Snap.Artist -Detail $detail -At $start
 }
 
+# ---------------------------------------------------------------------------
+# Pinned song breaks (Jeff, Dec 7 2026): each spot and stinger fires at a fixed, planned song break
+# ---------------------------------------------------------------------------
+
+function Read-PinBreaks {
+    # run-of-show "breaks": [ { "from": {title, artist}, "to": {title, artist} }, ... ] -> alternatives
+    param($List)
+    $out = @()
+    foreach ($b in @($List)) {
+        if ($null -eq $b) { continue }
+        $f = Get-Prop $b 'from' $null
+        $t = Get-Prop $b 'to' $null
+        if ($null -eq $f -or -not [string](Get-Prop $f 'title' '')) { continue }
+        $fo = New-Object psobject -Property @{ title = [string](Get-Prop $f 'title' ''); artist = [string](Get-Prop $f 'artist' '') }
+        $to = New-Object psobject -Property @{ title = [string](Get-Prop $t 'title' ''); artist = [string](Get-Prop $t 'artist' '') }
+        $key = ("{0}|{1}>{2}|{3}" -f (ConvertTo-MatchKey $fo.title), (ConvertTo-MatchKey $fo.artist), (ConvertTo-MatchKey $to.title), (ConvertTo-MatchKey $to.artist))
+        $out += New-Object psobject -Property @{ From = $fo; To = $to; Key = $key; ToSlot = -1 }
+    }
+    return $out
+}
+
+function Get-SongLabel {
+    param($Song)
+    return ("'{0}' by '{1}'" -f (Get-Prop $Song 'title' ''), (Get-Prop $Song 'artist' ''))
+}
+
+function Test-SongIs {
+    # Title AND artist, loose (same rule as the opener marker).
+    param([string]$Title, [string]$Artist, $Song)
+    if ($null -eq $Song -or -not $Title) { return $false }
+    return (Test-TrackMatch -Snap @{ Title = $Title; Artist = $Artist } -Trigger $Song)
+}
+
+function Get-TrackSlot {
+    param([string]$Title, [string]$Artist)
+    if (-not $Title) { return 0 }
+    $e = Get-TrackDuration -Title $Title -Artist $Artist
+    if ($null -eq $e) { return 0 }
+    return [int]$e.Slot
+}
+
+function Get-AltToSlot {
+    param($Alt)
+    if ([int]$Alt.ToSlot -lt 0) { $Alt.ToSlot = [int](Get-TrackSlot -Title ([string]$Alt.To.title) -Artist ([string]$Alt.To.artist)) }
+    return [int]$Alt.ToSlot
+}
+
+function Get-PinnedItem {
+    # The next item when it is pinned (it has song breaks, or fires at the next break); otherwise $null and the
+    # gap rule decides. Degraded modes (no media session, titles stuck, finale) also use the gap rule.
+    if (-not [bool]$script:Config.PinnedBreaks) { return $null }
+    if ($script:FinalFlag -or $script:TitleStuck -or -not $script:SessionApiOk) { return $null }
+    $cur = Get-FirstUnconsumed
+    if ($null -eq $cur) { return $null }
+    if ($null -ne $cur.Trigger -and -not $script:OpenerGaveUp) { return $null }   # the opener marker is handled separately
+    if (@($cur.Breaks).Count -gt 0 -or $cur.AnyBreak) { return $cur }
+    return $null
+}
+
+function Test-PinsPassed {
+    # The playing song is at (non-strict) or beyond (strict) the landing song of every alternative: the break was missed.
+    param($Item, [int]$CurSlot, [bool]$Strict)
+    if ($CurSlot -le 0 -or @($Item.Breaks).Count -eq 0) { return $false }
+    foreach ($alt in @($Item.Breaks)) {
+        $ts = Get-AltToSlot $alt
+        if ($ts -le 0) { return $false }
+        if ($Strict) { if ($CurSlot -le $ts) { return $false } }
+        elseif ($CurSlot -lt $ts) { return $false }
+    }
+    return $true
+}
+
+function Register-BreakSeen {
+    # A song change was just seen: count it against every pinned break it matches (for first_pass_only).
+    param([string]$PrevTitle, [string]$PrevArtist, $Snap)
+    foreach ($it in @($script:Show)) {
+        foreach ($alt in @($it.Breaks)) {
+            if ((Test-SongIs $PrevTitle $PrevArtist $alt.From) -and (Test-SongIs $Snap.Title $Snap.Artist $alt.To)) {
+                $n = 0
+                if ($script:BreaksSeen.ContainsKey($alt.Key)) { $n = [int]$script:BreaksSeen[$alt.Key] }
+                $script:BreaksSeen[$alt.Key] = $n + 1
+            }
+        }
+    }
+}
+
+function Test-PinnedAtSongEnd {
+    # Pre-end trigger: is the NEXT item pinned to the end of the song that is playing now?
+    param($Item, $Snap)
+    $script:PinNote = ''
+    if (-not $Snap.Title) { return $false }
+    $slot = Get-TrackSlot -Title $Snap.Title -Artist $Snap.Artist
+    if ($slot -gt [int]$script:Config.PinsEndAfterSlot) { return $false }
+    if ($script:UsedBreakKey -and $script:UsedBreakKey -eq [string]$Snap.Key) { return $false }   # one spot per break
+    $clip = $null
+    try { $clip = Get-LiveCandidate } catch { }
+    if ($null -ne $clip -and $clip.Slot -eq 'next') { $script:PinNote = 'podium jump-in, at the next song break'; return $true }
+    foreach ($alt in @($Item.Breaks)) {
+        if (-not (Test-SongIs $Snap.Title $Snap.Artist $alt.From)) { continue }
+        if ($Item.FirstPassOnly -and $script:BreaksSeen.ContainsKey($alt.Key)) { continue }
+        $script:PinNote = ("pinned break {0} -> {1}" -f (Get-SongLabel $alt.From), (Get-SongLabel $alt.To))
+        return $true
+    }
+    if ($Item.AnyBreak -and ($null -eq $script:LastSpotAt -or ($script:SongsSinceSpot + 1) -ge [int]$Item.MinSongs)) {
+        $script:PinNote = ("next song break ({0} songs since the last spot)" -f ($script:SongsSinceSpot + 1))
+        return $true
+    }
+    if ($Item.OnMiss -ne 'skip' -and (Test-PinsPassed -Item $Item -CurSlot $slot -Strict $false)) {
+        $script:PinNote = 'pinned break MISSED (a song was skipped or played out of order); firing at the next song break'
+        return $true
+    }
+    return $false
+}
+
+function Get-PinnedBoundaryNote {
+    # Song-boundary fallback: the early start did not fire (unknown length, unseen start, ...). A song just started;
+    # is it the landing song of the next item's pin? Returns the reason text, or '' when not.
+    param($Item, $Snap)
+    if (-not $Snap.Title) { return '' }
+    $slot = Get-TrackSlot -Title $Snap.Title -Artist $Snap.Artist
+    if ($slot -gt [int]$script:Config.PinsEndAfterSlot) { return '' }
+    $clip = $null
+    try { $clip = Get-LiveCandidate } catch { }
+    if ($null -ne $clip -and $clip.Slot -eq 'next') { return 'podium jump-in, at the song break' }
+    foreach ($alt in @($Item.Breaks)) {
+        if (-not (Test-SongIs $Snap.Title $Snap.Artist $alt.To)) { continue }
+        if ($Item.FirstPassOnly -and $script:BreaksSeen.ContainsKey($alt.Key) -and [int]$script:BreaksSeen[$alt.Key] -gt 1) { continue }
+        return ("pinned break {0} -> {1}, caught at the song boundary" -f (Get-SongLabel $alt.From), (Get-SongLabel $alt.To))
+    }
+    if ($Item.AnyBreak -and ($null -eq $script:LastSpotAt -or $script:SongsSinceSpot -ge [int]$Item.MinSongs)) {
+        return ("song break ({0} songs since the last spot)" -f $script:SongsSinceSpot)
+    }
+    if ($Item.OnMiss -ne 'skip' -and (Test-PinsPassed -Item $Item -CurSlot $slot -Strict $true)) {
+        return 'pinned break MISSED (a song was skipped or played out of order); firing at this song break'
+    }
+    return ''
+}
+
+function Test-DueAtSongEnd {
+    # Used by the pre-end trigger and by stingers: is a spot due at the end of the song playing now?
+    param($Snap, [double]$Remaining)
+    $it = Get-PinnedItem
+    if ($null -eq $it) {
+        $script:PinNote = ''
+        return (Test-SpotDueAtNextBoundary -AheadSeconds ([Math]::Max(0.0, $Remaining)))
+    }
+    return (Test-PinnedAtSongEnd -Item $it -Snap $Snap)
+}
+
+function Step-PinRetire {
+    # Pinned items whose break can no longer happen are dropped (logged), so the plan stays on its breaks:
+    # on_miss 'skip' items once the show has moved past their landing song, and first_pass_only items once
+    # the break has been seen (the final segment is silent on repeats).
+    param($Snap)
+    for ($guard = 0; $guard -lt 8; $guard++) {
+        $it = Get-PinnedItem
+        if ($null -eq $it -or @($it.Breaks).Count -eq 0) { return }
+        if (-not $Snap.Title) { return }
+        $slot = Get-TrackSlot -Title $Snap.Title -Artist $Snap.Artist
+        if ($slot -le 0 -or $slot -gt [int]$script:Config.PinsEndAfterSlot) { return }
+        $why = ''
+        if ($it.OnMiss -eq 'skip' -and (Test-PinsPassed -Item $it -CurSlot $slot -Strict $true)) {
+            $why = 'its pinned break was passed (on_miss skip)'
+        } elseif ($it.FirstPassOnly) {
+            $all = $true
+            foreach ($alt in @($it.Breaks)) { if (-not $script:BreaksSeen.ContainsKey($alt.Key)) { $all = $false } }
+            $fresh = ($null -ne $script:RecentBoundaryAt -and ((Get-Date) - $script:RecentBoundaryAt).TotalSeconds -le 8)
+            if ($all -and -not $fresh) { $why = 'its break already happened once (first pass only; silent on repeats)' }
+        }
+        if (-not $why) { return }
+        Write-DjLog ("Spot {0} dropped: {1}." -f $it.Id, $why)
+        Write-Telemetry -Kind 'heartbeat' -Detail ("spot {0} dropped: {1}" -f $it.Id, $why)
+        Set-Consumed $it.Id
+        Save-State
+    }
+}
+
+function Get-PinText {
+    $it = $null
+    try { $it = Get-FirstUnconsumed } catch { }
+    if ($null -eq $it) { return 'none' }
+    if (@($it.Breaks).Count -gt 0) {
+        $a = @($it.Breaks)[0]
+        return ("{0}: {1} > {2}" -f $it.Id, (Get-Prop $a.From 'title' ''), (Get-Prop $a.To 'title' ''))
+    }
+    if ($it.AnyBreak) { return ("{0}: any break after {1} songs" -f $it.Id, $it.MinSongs) }
+    if ($null -ne $it.Trigger) { return ("{0}: opener" -f $it.Id) }
+    return ("{0}: gap rule" -f $it.Id)
+}
+
 function Get-EarlyLeadSeconds {
     # How long before the song's end the next due spot should start.
     $overhead = ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0
@@ -1654,8 +1864,8 @@ function Get-DueStinger {
             Set-Consumed ('stinger:' + $st.Id); Save-State
             continue
         }
-        if (Test-SpotDueAtNextBoundary -AheadSeconds $Remaining) {
-            Write-DjLog ("Stinger {0} skipped: a spot is due at this song's end." -f $st.Id)
+        if (Test-DueAtSongEnd -Snap $Snap -Remaining $Remaining) {
+            Write-DjLog ("Stinger {0} skipped: a spot is due at this song's end ({1})." -f $st.Id, $script:PinNote)
             Set-Consumed ('stinger:' + $st.Id); Save-State
             continue
         }
@@ -2177,6 +2387,14 @@ function Get-SpotPlan {
         }
     }
 
+    # Pinned plan: a live slot with no clip and no lead-in/stand-in at its break is skipped, not held, so later
+    # spots stay on their own breaks (borrowing the next canned clip would move it).
+    if ($null -ne $current -and $current.Kind -eq 'live' -and [bool]$script:Config.PinnedBreaks -and (@($current.Breaks).Count -gt 0 -or $current.AnyBreak)) {
+        Write-DjLog ("NO LIVE CLIP for pinned slot {0} at its break and no lead-in/stand-in; the slot is skipped (later spots stay on their pinned breaks)." -f $current.Id)
+        Set-Consumed $current.Id
+        Save-State
+        return $null
+    }
     # Next canned spot. If the current slot is live (clip not ready), hold it and borrow the next canned one.
     if ($null -ne $current -and $current.Kind -eq 'live') {
         Write-DjLog ("Live slot {0} has no clip yet; holding it and playing the next canned spot." -f $current.Id)
@@ -2958,6 +3176,13 @@ function Step-Autopilot {
 
     if ($boundary) {
         $script:LastTrackChangeAt = $now
+        # Pinned breaks: remember which song we left, and count the break (first_pass_only items).
+        $script:UsedBreakKey = ''
+        $script:LastBreak = $null
+        if ($null -ne $script:Track -and $snap.Key -and $script:Track.Key -ne $snap.Key) {
+            $script:LastBreak = @{ FromTitle = [string]$script:Track.Title; FromArtist = [string]$script:Track.Artist; At = $now }
+            Register-BreakSeen -PrevTitle ([string]$script:Track.Title) -PrevArtist ([string]$script:Track.Artist) -Snap $snap
+        }
         if ($script:TitleStuck) { $script:TitleStuck = $false; Write-DjLog "Track changes are back; using song boundaries again." }
         if ($null -ne $script:SkipChangeUntil -and $now -lt $script:SkipChangeUntil) {
             Write-DjLog ("Track change (already counted): {0}" -f $script:CurrentTitle)
@@ -3012,6 +3237,9 @@ function Step-Autopilot {
         Write-DjLog ("Opener marker not seen within {0} min of the music starting; spot {1} falls back to the normal first-spot rule (next song boundary)." -f $script:Config.OpenerMaxWaitMinutes, $openerItem.Id)
     }
 
+    # Pinned items whose break can no longer happen are dropped (logged).
+    Step-PinRetire -Snap $snap
+
     # 2. Fallback when track changes stop arriving (title stuck, untitled, etc.):
     #    count elapsed time as songs and stop waiting for boundaries that never come.
     if ($snap.Status -eq 'Playing' -and -not $script:TitleStuck -and (($now - $script:LastTrackChangeAt).TotalMinutes -ge [double]$script:Config.TrackStuckMinutes)) {
@@ -3053,7 +3281,9 @@ function Step-Autopilot {
         }
         $lead = ([double]$script:Config.PauseFadeLeadMs / 1000.0) + [double]$script:Config.EndOfTrackLeadSeconds
         if ($remSrc -eq 'duration table' -or [bool]$script:Config.EarlyStartEnabled) { $lead = Get-EarlyLeadSeconds }
-        $dueAtEnd = ($remaining -ge -2.0) -and (Test-SpotDueAtNextBoundary -AheadSeconds ([Math]::Max(0.0, $remaining)))
+        $script:PinNote = ''
+        $dueAtEnd = ($remaining -ge -2.0) -and (Test-DueAtSongEnd -Snap $snap -Remaining $remaining)
+        $pinNote = [string]$script:PinNote
         $window = [double]$script:Config.FineWindowSeconds
         $stingerNear = Test-StingerNear -Snap $snap -Remaining $remaining -Window $window
         if (($dueAtEnd -and $remaining -le ($lead + $window)) -or $stingerNear) {
@@ -3064,29 +3294,45 @@ function Step-Autopilot {
             if ($script:EarlyDiagKey -ne $diagKey) {
                 $script:EarlyDiagKey = $diagKey
                 $script:LastEarlyDiagAt = $null
-                Write-Telemetry -Kind 'heartbeat' -Title $script:Track.Title -Artist $script:Track.Artist -Detail ("early-window entered: {0:n1}s left ({1}); start at {2:n1}s left; due at song end={3}; fine poll {4} ms" -f $remaining, $remSrc, $lead, $dueAtEnd, $script:Config.FinePollMilliseconds)
+                Write-Telemetry -Kind 'heartbeat' -Title $script:Track.Title -Artist $script:Track.Artist -Detail ("early-window entered: {0:n1}s left ({1}); start at {2:n1}s left; due at song end={3}{5}; fine poll {4} ms" -f $remaining, $remSrc, $lead, $dueAtEnd, $script:Config.FinePollMilliseconds, $(if ($pinNote) { " [" + $pinNote + "]" } else { '' }))
             }
             if ($null -eq $script:LastEarlyDiagAt -or ($now - $script:LastEarlyDiagAt).TotalSeconds -ge 5) {
                 $script:LastEarlyDiagAt = $now
-                Write-DjLog ("  early-check: {0:n1}s left in '{1}' ({2}); a spot starts at {3:n1}s left; due at song end: {4}; fine poll {5} ms" -f $remaining, $script:Track.Title, $remSrc, $lead, $dueAtEnd, $script:Config.FinePollMilliseconds)
+                Write-DjLog ("  early-check: {0:n1}s left in '{1}' ({2}); a spot starts at {3:n1}s left; due at song end: {4}{6}; fine poll {5} ms" -f $remaining, $script:Track.Title, $remSrc, $lead, $dueAtEnd, $script:Config.FinePollMilliseconds, $(if ($pinNote) { " [" + $pinNote + "]" } else { '' }))
             }
         }
         if ($dueAtEnd -and $remaining -le $lead) {
             $script:SongsSinceSpot += 1
             $script:EarlyCancelled = $false
-            Invoke-Spot -Reason ("early start, {0:n1}s left ({1})" -f $remaining, $remSrc) -SongEndAt $now.AddSeconds([Math]::Max(0.0, $remaining))
+            Invoke-Spot -Reason ("early start, {0:n1}s left ({1}){2}" -f $remaining, $remSrc, $(if ($pinNote) { "; " + $pinNote } else { '' })) -SongEndAt $now.AddSeconds([Math]::Max(0.0, $remaining))
             if ($script:EarlyCancelled) {
                 # Not playing any more: nothing fired and nothing counted; the spot stays due.
                 $script:EarlyCancelled = $false
                 $script:SongsSinceSpot -= 1
                 return
             }
-            # The boundary right after the spot belongs to the song we just counted.
+            # The boundary right after the spot belongs to the song we just counted; this song's end is used up.
             $script:SkipChangeUntil = (Get-Date).AddSeconds(45)
+            $script:UsedBreakKey = [string]$snap.Key
             return
         }
     }
 
+    $pinItem = Get-PinnedItem
+    if ($null -ne $pinItem) {
+        # Pinned plan: the gap rule does not place this spot. If the early start did not fire, a song that just
+        # started and is the pin's landing song fires it now (late, at the boundary); nothing else does.
+        $script:DueSince = $null
+        $script:PausedSince = $null
+        if ($snap.Present -and $snap.Status -eq 'Playing' -and $null -ne $script:RecentBoundaryAt -and ($now - $script:RecentBoundaryAt).TotalSeconds -le 8) {
+            $note = Get-PinnedBoundaryNote -Item $pinItem -Snap $snap
+            if ($note) {
+                $script:RecentBoundaryAt = $null
+                Invoke-Spot -Reason ("song boundary (late); {0}" -f $note)
+            }
+        }
+        return
+    }
     if (-not (Test-SpotDue)) { $script:DueSince = $null; $script:PausedSince = $null; return }
     if ($null -eq $script:DueSince) {
         $script:DueSince = $now
@@ -3177,7 +3423,11 @@ function Write-Banner {
     Write-Host "============================================================"
     Write-Host (" MODE:      {0}" -f $mode)
     Write-Host (" EVENT KEY: {0}   live source: {1}" -f $script:Config.EventKey, $script:Config.LiveSource)
-    Write-Host (" TIMING:    every {0} songs, min {1} / max {2} min between spots" -f $script:Config.SongsBetweenSpots, $script:Config.MinGapMinutes, $script:Config.MaxGapMinutes)
+    if ([bool]$script:Config.PinnedBreaks) {
+        Write-Host (" TIMING:    PINNED song breaks (each spot and stinger fires at its planned break; see run-of-show). Gap rule only for unpinned items: every {0} songs, min {1} / max {2} min" -f $script:Config.SongsBetweenSpots, $script:Config.MinGapMinutes, $script:Config.MaxGapMinutes)
+    } else {
+        Write-Host (" TIMING:    every {0} songs, min {1} / max {2} min between spots" -f $script:Config.SongsBetweenSpots, $script:Config.MinGapMinutes, $script:Config.MaxGapMinutes)
+    }
     Write-Host (" DUCK:      music to {0:n0}% over {1} ms, fade up {2} ms  (fallback: pause)" -f (100.0 * [double]$script:Config.DuckLevel), $script:Config.FadeDownMs, $script:Config.FadeUpMs)
     if (-not [string]::IsNullOrWhiteSpace([string]$script:Config.AudioSessionMatch)) {
         Write-Host (" MATCH:     AudioSessionMatch = {0}" -f $script:Config.AudioSessionMatch)
@@ -3197,7 +3447,7 @@ function Write-Banner {
 function Write-Status {
     $cur = Get-FirstUnconsumed
     $next = '(timeline done: overtime extras / spares)'
-    if ($null -ne $cur) { $next = ("{0} [{1}]" -f $cur.Id, $cur.Kind) }
+    if ($null -ne $cur) { $next = ("{0} [{1}] pin {2}" -f $cur.Id, $cur.Kind, (Get-PinText)) }
     $liveReady = @($script:LiveClips | Where-Object { -not (@($script:State.played_live) -contains $_.Name) }).Count
     $syncWhen = 'never'
     if ($null -ne $script:LastSyncAt) { $syncWhen = $script:LastSyncAt.ToString('HH:mm:ss') }

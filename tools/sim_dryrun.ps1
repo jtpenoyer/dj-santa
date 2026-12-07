@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Fake-clock simulation of DRY RUN 2 (spots 1-3 + the Faith Noel stinger) through the real DJSanta.ps1 functions.
+    Fake-clock simulation of DRY RUN 3 (spots 1-3 + the Faith Noel stinger, PINNED breaks) through the real DJSanta.ps1 functions.
 
 .DESCRIPTION
     Loads the helper's functions, stubs only the edges (media session, per-app volume, MediaPlayer,
@@ -13,8 +13,8 @@
 
     Checks: spot 1 only on Nat King Cole (title AND artist), ~90 s into the song, mid-clip Next to
     Faith Noel and an instant restore; stinger skipped cleanly while its file is missing (or played
-    ~10 s before Faith Noel ends with -Scenario stinger); spot 2 starts ~5 s before the prior song
-    ends; spot 3's lead-in starts ~5 s early ducked under the outro, then pause + bed + live clip;
+    ~10 s before Faith Noel ends with -Scenario stinger); spot 2 is pinned to the Relient K -> Jingle Bell Rock break and starts ~5 s before Relient K
+    ends; spot 3 is pinned to the Run Run Rudolph -> Holly Jolly Christmas break (lead-in ~5 s early, ducked under the outro), then pause + bed + live clip;
     the bed never plays while Apple Music is playing and is stopped before every resume; telemetry
     rows queued for every track change / spot / clip; the autopilot stops after spot 3.
 
@@ -26,11 +26,14 @@
     pwsh -NoProfile -File tools/sim_dryrun.ps1 -Scenario late              # clip lands after spot 3 (ignored, logged)
     pwsh -NoProfile -File tools/sim_dryrun.ps1 -Scenario supadown          # Supabase down -> GitHub manifest fallback
     pwsh -NoProfile -File tools/sim_dryrun.ps1 -Scenario stinger           # a stinger file exists -> plays before Relient K
+    pwsh -NoProfile -File tools/sim_dryrun.ps1 -Scenario live -DropSlots 5       # Relient K never plays: spot 2 fires late at the next break (logged)
     pwsh -NoProfile -File tools/sim_dryrun.ps1 -Scenario live -DurationErrorSec 1.5   # songs run 1.5 s longer than the table
 #>
 param(
     [ValidateSet('live', 'missing', 'nostandin', 'late', 'supadown', 'stinger')]
     [string]$Scenario = 'live',
+    # Table slots removed from the simulated playlist (comma list), e.g. '5' = Relient K never plays: a missed pin.
+    [string]$DropSlots = '',
     [ValidateSet('later', 'songend')]
     [string]$SplitPauseAt = 'later',
     [ValidateSet('faithhill', 'jw', 'cole')]
@@ -138,7 +141,9 @@ $ResetState = $true
 # (+ DurationErrorSec, to test a table that is a bit off).
 $tbl = (Get-Content (Join-Path $repoSrc 'helper/track-durations.json') -Raw | ConvertFrom-Json).tracks
 $script:Playlist = @()
+$dropList = @($DropSlots.Split(',') | Where-Object { $_ } | ForEach-Object { [int]$_ })
 foreach ($t in @($tbl | Select-Object -First 12)) {
+    if ($dropList -contains [int]$t.slot) { continue }
     $title = if ($t.PSObject.Properties.Name -contains 'catalog_title') { $t.catalog_title } else { $t.title }
     $artist = if ($t.PSObject.Properties.Name -contains 'catalog_artist') { $t.catalog_artist } else { $t.artist }
     $script:Playlist += @{ T = $title; A = $artist; L = [double]$t.seconds + $DurationErrorSec }

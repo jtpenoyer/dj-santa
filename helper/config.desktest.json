@@ -3,6 +3,7 @@
   "EventKey": "desk-test",
   "SongsBetweenSpots": 1,
   "MinGapMinutes": 0,
+  "PinnedBreaks": false,
   "MaxGapMinutes": 4,
   "MaxBoundaryWaitSeconds": 60,
   "TrackStuckMinutes": 6,

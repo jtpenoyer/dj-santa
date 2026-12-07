@@ -1,5 +1,6 @@
 {
   "_comment": "Autopilot order for DJSanta.ps1. Mirrors docs/run-of-show.md. Canned files live in clips/show/ (paths relative to the repo root). 'fallback' is a stand-in used only while the new recording is missing. Live slots wait for a live clip (manifest.json 'live' list) whose slot matches. mode: duck (talk over the song intro, radio-style) or pause (stop the music). Defaults: canned/spare = duck, live/finale = pause. See docs/autopilot.md.",
+  "_pins": "PINNED PLACEMENT (Jeff t182u, Dec 7 2026): each spot 02-14 and each stinger fires at a fixed planned song break, not by the min-gap rule. 'breaks' = alternatives [{from, to}]: the spot starts EarlyStartSeconds before the end of the 'from' song (title AND artist, loose) and ducks into 'to'. The first alternative seen wins. Missed pin (song skipped or out of order): fires at the next song break and logs it, unless on_miss is 'skip' (the item is dropped). first_pass_only: the break counts once (the final segment is silent on repeats). any_break + min_songs: overtime items fire at the next song break after that many songs. Spot 01 keeps its opener trigger. Mirrors the break map in docs/run-of-show.md.",
   "items": [
     {
       "id": "01",
@@ -23,13 +24,37 @@
       "type": "intro",
       "file": "clips/show/02-intro-locked-door.mp3",
       "fallback": "clips/intro-classic.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "We Wish You a Merry Christmas",
+            "artist": "Relient K"
+          },
+          "to": {
+            "title": "Jingle Bell Rock",
+            "artist": "Bobby Helms"
+          }
+        }
+      ]
     },
     {
       "id": "03",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "breaks": [
+        {
+          "from": {
+            "title": "Run Run Rudolph",
+            "artist": "Kelly Clarkson"
+          },
+          "to": {
+            "title": "Holly Jolly Christmas",
+            "artist": "Bubl"
+          }
+        }
+      ]
     },
     {
       "id": "04",
@@ -37,13 +62,37 @@
       "type": "intro",
       "file": "clips/show/04-intro-door-code.mp3",
       "fallback": "clips/intro-cookies.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "Santa Claus Is Comin to Town",
+            "artist": "AFROPIANO"
+          },
+          "to": {
+            "title": "God Rest Ye",
+            "artist": "Kaskade"
+          }
+        }
+      ]
     },
     {
       "id": "05",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "breaks": [
+        {
+          "from": {
+            "title": "I Saw Three Ships",
+            "artist": "Lindsey Stirling"
+          },
+          "to": {
+            "title": "Deck the Halls",
+            "artist": "Mannheim Steamroller"
+          }
+        }
+      ]
     },
     {
       "id": "06",
@@ -51,84 +100,212 @@
       "type": "evergreen",
       "file": "clips/show/06-evergreen-rudolph.mp3",
       "fallback": "clips/evergreen-rudolph.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "All I Want For Christmas Is You",
+            "artist": "Mariah Carey"
+          },
+          "to": {
+            "title": "Jingle Bells",
+            "artist": "Basshunter"
+          }
+        }
+      ]
     },
     {
       "id": "07",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "breaks": [
+        {
+          "from": {
+            "title": "Santa Clause Is Coming to Town",
+            "artist": "Cascada"
+          },
+          "to": {
+            "title": "12 Days of Christmas",
+            "artist": "Relient K"
+          }
+        }
+      ]
     },
     {
       "id": "08",
       "kind": "canned",
       "type": "intro",
       "file": "clips/show/08-intro-memo.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "NUTCRACKER MARCH",
+            "artist": "Music Now"
+          },
+          "to": {
+            "title": "Sleigh Ride",
+            "artist": "Pentatonix"
+          }
+        }
+      ]
     },
     {
       "id": "09",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "breaks": [
+        {
+          "from": {
+            "title": "Getting Nuttin",
+            "artist": "Relient K"
+          },
+          "to": {
+            "title": "It's The Most Wonderful Time Of The Year",
+            "artist": "Thomas Rhett"
+          }
+        }
+      ]
     },
     {
       "id": "10",
       "kind": "canned",
       "type": "evergreen",
       "file": "clips/show/10-evergreen-maverick.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "Santa Claus Is Coming To Town",
+            "artist": "Justin Bieber"
+          },
+          "to": {
+            "title": "Feliz Navidad",
+            "artist": "Music Flow Vibes"
+          }
+        }
+      ]
     },
     {
       "id": "11",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "breaks": [
+        {
+          "from": {
+            "title": "Here Comes Santa Claus",
+            "artist": "Music Now"
+          },
+          "to": {
+            "title": "Rudolph the Red-Nosed Reindeer",
+            "artist": "Ben Rector"
+          }
+        }
+      ]
     },
     {
       "id": "12",
       "kind": "canned",
       "type": "evergreen",
       "file": "clips/show/12-evergreen-pattern-full.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "Carol of the Bells",
+            "artist": "Egzod"
+          },
+          "to": {
+            "title": "Underneath the Tree",
+            "artist": "Kelly Clarkson"
+          }
+        },
+        {
+          "from": {
+            "title": "Carol Of The Bells",
+            "artist": "Music Now"
+          },
+          "to": {
+            "title": "Dance of the Sugar Plum Fairy",
+            "artist": "Lindsey Stirling"
+          }
+        }
+      ]
     },
     {
       "id": "13",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "breaks": [
+        {
+          "from": {
+            "title": "Heatmiser",
+            "artist": "The Badlees"
+          },
+          "to": {
+            "title": "A Mad Russian's Christmas",
+            "artist": "Trans-Siberian Orchestra"
+          }
+        }
+      ],
+      "on_miss": "skip"
     },
     {
       "id": "14",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "breaks": [
+        {
+          "from": {
+            "title": "Carol Of The Bells",
+            "artist": "Music Now"
+          },
+          "to": {
+            "title": "Dance of the Sugar Plum Fairy",
+            "artist": "Lindsey Stirling"
+          }
+        }
+      ],
+      "first_pass_only": true
     },
     {
       "id": "OT1",
       "kind": "canned",
       "type": "overtime",
       "file": "clips/show/OT1-overtime-candy-canes.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "any_break": true,
+      "min_songs": 2
     },
     {
       "id": "OT2",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "any_break": true,
+      "min_songs": 2
     },
     {
       "id": "OT3",
       "kind": "canned",
       "type": "overtime",
       "file": "clips/show/OT3-overtime-framed.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "any_break": true,
+      "min_songs": 2
     },
     {
       "id": "OT4",
       "kind": "live",
       "type": "leaderboard",
-      "mode": "pause"
+      "mode": "pause",
+      "any_break": true,
+      "min_songs": 2
     }
   ],
   "finale": {
@@ -160,13 +337,121 @@
     {
       "id": "S-FN",
       "file": "clips/final/stinger-faith-noel.mp3",
-      "track": {
-        "title": "Faith Noel",
-        "artist": "Trans-Siberian Orchestra"
+      "break": {
+        "from": {
+          "title": "Faith Noel",
+          "artist": "Trans-Siberian Orchestra"
+        },
+        "to": {
+          "title": "We Wish You a Merry Christmas",
+          "artist": "Relient K"
+        }
       },
       "before_end_seconds": 10,
       "mode": "duck",
-      "_note": "Placeholder: lead-in from Faith Noel into Relient K over Faith Noel's last ~10 s. Script TBD, NOT recorded; the helper logs one line and skips it while the file is missing."
+      "_note": "Pinned stinger (Jeff t182u): fires 10 s before the end of the song it leads out of, ducked into Faith Noel into Relient K: We Wish You a Merry Christmas, over Faith Noel's last ~10 s. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+    },
+    {
+      "id": "S-RR",
+      "file": "clips/final/stinger-run-run-rudolph.mp3",
+      "break": {
+        "from": {
+          "title": "Jingle Bell Rock",
+          "artist": "Bobby Helms"
+        },
+        "to": {
+          "title": "Run Run Rudolph",
+          "artist": "Kelly Clarkson"
+        }
+      },
+      "before_end_seconds": 5,
+      "mode": "duck",
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Run Run Rudolph (Kelly Clarkson). Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+    },
+    {
+      "id": "S-AP",
+      "file": "clips/final/stinger-afropiano.mp3",
+      "break": {
+        "from": {
+          "title": "Deck The Halls",
+          "artist": "Pentatonix"
+        },
+        "to": {
+          "title": "Santa Claus Is Comin to Town",
+          "artist": "AFROPIANO"
+        }
+      },
+      "before_end_seconds": 5,
+      "mode": "duck",
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into AFROPIANO: Santa Claus Is Comin to Town. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+    },
+    {
+      "id": "S-AI",
+      "file": "clips/final/stinger-all-i-want.mp3",
+      "break": {
+        "from": {
+          "title": "Deck the Halls",
+          "artist": "Mannheim Steamroller"
+        },
+        "to": {
+          "title": "All I Want For Christmas Is You",
+          "artist": "Mariah Carey"
+        }
+      },
+      "before_end_seconds": 5,
+      "mode": "duck",
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into All I Want For Christmas Is You (Bieber and Mariah). Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+    },
+    {
+      "id": "S-GR",
+      "file": "clips/final/stinger-grinch.mp3",
+      "break": {
+        "from": {
+          "title": "Sleigh Ride",
+          "artist": "Pentatonix"
+        },
+        "to": {
+          "title": "A Mean One Mr. Grinch",
+          "artist": "Music Now"
+        }
+      },
+      "before_end_seconds": 5,
+      "mode": "duck",
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into You're A Mean One Mr. Grinch! (trap). Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+    },
+    {
+      "id": "S-BS",
+      "file": "clips/final/stinger-bieber-santa.mp3",
+      "break": {
+        "from": {
+          "title": "It's The Most Wonderful Time Of The Year",
+          "artist": "Thomas Rhett"
+        },
+        "to": {
+          "title": "Santa Claus Is Coming To Town",
+          "artist": "Justin Bieber"
+        }
+      },
+      "before_end_seconds": 5,
+      "mode": "duck",
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Justin Bieber: Santa Claus Is Coming To Town. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+    },
+    {
+      "id": "S-JB",
+      "file": "clips/final/stinger-jingle-bell-rock.mp3",
+      "break": {
+        "from": {
+          "title": "Dance of the Sugar Plum Fairy",
+          "artist": "Lindsey Stirling"
+        },
+        "to": {
+          "title": "Jingle Bell Rock",
+          "artist": "Music Flow Vibes"
+        }
+      },
+      "before_end_seconds": 5,
+      "mode": "duck",
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix), final segment first pass. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
     }
   ]
 }

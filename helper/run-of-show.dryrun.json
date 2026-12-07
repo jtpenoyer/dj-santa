@@ -1,5 +1,5 @@
 {
-  "_comment": "DRY RUN 3 (rehearsal of the first three spots plus the Faith Noel stinger placeholder). Used only by config.dryrun.json / Start-DryRun.bat with EventKey clb-dryrun-3. The night list is helper/run-of-show.json. Spot 01 waits for the opener marker (title AND artist) and fires 90 s into The Christmas Song (played time from the detected track start), ducks and presses Next mid-clip to TSO Faith Noel. Stinger S-FN (not recorded yet, skipped cleanly) would play ~10 s before Faith Noel ends. Spot 02 is ducked and starts ~5 s before the prior song ends (duration table). Spot 03 is a split live board: lead-in starts ~5 s early ducked under the outro, then pause + update bed + the newest verified live clip for slot 03 from Supabase dj_live_clips (event clb-dryrun-2); no live clip -> lead-in + stand-in. After spot 03 the autopilot stops; the music keeps playing. See docs/dryrun-2.md.",
+  "_comment": "DRY RUN 3 (rehearsal of the first three spots plus the Faith Noel stinger placeholder). Used only by config.dryrun.json / Start-DryRun.bat with EventKey clb-dryrun-3. The night list is helper/run-of-show.json. Spot 01 waits for the opener marker (title AND artist) and fires 90 s into The Christmas Song (played time from the detected track start), ducks and presses Next mid-clip to TSO Faith Noel. Stinger S-FN (not recorded yet, skipped cleanly) would play ~10 s before Faith Noel ends. Spot 02 is PINNED to the Relient K 'We Wish You a Merry Christmas' -> Bobby Helms 'Jingle Bell Rock' break: ducked, starting ~5 s before Relient K ends. Spot 03 is PINNED to the Kelly Clarkson 'Run Run Rudolph' -> Michael Buble 'Holly Jolly Christmas' break (Jeff's t179u expectation): a split live board whose lead-in starts ~5 s before Run Run Rudolph ends, ducked under the outro, then pause + update bed + the newest verified live clip for slot 03 from Supabase dj_live_clips (event clb-dryrun-3); no live clip -> lead-in + stand-in. After spot 03 the autopilot stops; the music keeps playing. See docs/dryrun-2.md.",
   "name": "Dry run 3: spots 1-3 (opener at 1:30, early starts, split live board from Supabase)",
   "stop_after_last_item": true,
   "items": [
@@ -24,7 +24,19 @@
       "kind": "canned",
       "type": "intro",
       "file": "clips/final/spot-02-santa-back.mp3",
-      "mode": "duck"
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "We Wish You a Merry Christmas",
+            "artist": "Relient K"
+          },
+          "to": {
+            "title": "Jingle Bell Rock",
+            "artist": "Bobby Helms"
+          }
+        }
+      ]
     },
     {
       "id": "03",
@@ -34,7 +46,19 @@
       "leadin": "clips/final/spot-03-leadin.mp3",
       "standin": "clips/evergreen-snowmen.mp3",
       "missing": "standin",
-      "bed": true
+      "bed": true,
+      "breaks": [
+        {
+          "from": {
+            "title": "Run Run Rudolph",
+            "artist": "Kelly Clarkson"
+          },
+          "to": {
+            "title": "Holly Jolly Christmas",
+            "artist": "Bubl"
+          }
+        }
+      ]
     }
   ],
   "finale": {
@@ -50,13 +74,19 @@
     {
       "id": "S-FN",
       "file": "clips/final/stinger-faith-noel.mp3",
-      "track": {
-        "title": "Faith Noel",
-        "artist": "Trans-Siberian Orchestra"
+      "break": {
+        "from": {
+          "title": "Faith Noel",
+          "artist": "Trans-Siberian Orchestra"
+        },
+        "to": {
+          "title": "We Wish You a Merry Christmas",
+          "artist": "Relient K"
+        }
       },
       "before_end_seconds": 10,
       "mode": "duck",
-      "_note": "Placeholder: lead-in from Faith Noel into Relient K over Faith Noel's last ~10 s. Script TBD, NOT recorded; the helper logs one line and skips it while the file is missing."
+      "_note": "Pinned stinger (Jeff t182u): fires 10 s before the end of the song it leads out of, ducked into Faith Noel into Relient K: We Wish You a Merry Christmas, over Faith Noel's last ~10 s. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
     }
   ]
 }
