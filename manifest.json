@@ -1,8 +1,21 @@
 {
-  "updated": "2026-12-02T04:23:02Z",
-  "event_key": "clb-2026-12-18",
+  "updated": "2026-12-07T07:25:53Z",
+  "event_key": "clb-dryrun-2",
   "final": false,
-  "live": [],
+  "live": [
+    {
+      "slot": "03",
+      "event_key": "clb-dryrun-2",
+      "file": "live/clb-dryrun-2/03-20261207T072553Z.mp3",
+      "size": 207559,
+      "sha256": "242560f06334a420b67e26475c0d31eeae09739e4a1b8d0a608c397223bfa7f7",
+      "created_at": "2026-12-07T07:25:53Z",
+      "final": false,
+      "example": false,
+      "duration": 8.62,
+      "text": "Last I checked, Team Jingle Jammers is one square from bingo! All three spots still up for grabs. No celebrating YET! Jingle UP!"
+    }
+  ],
   "clips": [
     {
       "id": "welcome-001",
