@@ -1877,10 +1877,15 @@ function Test-TrackMatch {
     $t = [string](Get-Prop $Trigger 'title' '')
     $a = [string](Get-Prop $Trigger 'artist' '')
     if (-not $t) { return $false }
-    $title = [string]$Snap.Title
-    $artist = [string]$Snap.Artist
-    if ($title.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
-    if ($a -and $artist.IndexOf($a, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+    # Loose match: ignore case, quotes, punctuation and spacing, so 'Nat King Cole'
+    # matches 'Nat "King" Cole' and 'The Christmas Song' matches '... (Merry Christmas to You)'.
+    $norm = { param($s) ([regex]::Replace(([string]$s).ToLowerInvariant(), '[^a-z0-9]', '')) }
+    $title = & $norm $Snap.Title
+    $artist = & $norm $Snap.Artist
+    $nt = & $norm $t
+    $na = & $norm $a
+    if (-not $nt -or $title.IndexOf($nt, [StringComparison]::Ordinal) -lt 0) { return $false }
+    if ($na -and $artist.IndexOf($na, [StringComparison]::Ordinal) -lt 0) { return $false }
     return $true
 }
 
