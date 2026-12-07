@@ -20,6 +20,16 @@
     When the manifest's "final" flag is set, the helper pauses, plays the final
     live clip and the sign-off, fades the music back in, and stops.
 
+    Split live boards: a live slot with a "leadin" in the run of show plays the
+    pre-recorded lead-in and then the newest verified live clip back to back,
+    with the update bed (helper\assets\update-bed.mp3) running continuously
+    under both while Apple Music is paused. The bed never starts while music is
+    playing and is always stopped before Apple Music resumes. No live clip ready:
+    lead-in + the slot's stand-in (or the lead-in alone, logged).
+
+    Opener marker: a run-of-show item with a "trigger" (title AND artist) waits
+    for that song, ducks over it, and can press Next mid-clip ("skip_next").
+
     Only one key: Q quits (this console window must be focused).
     Everything is logged to helper\logs\autopilot-<time>.log.
     Full details: docs\autopilot.md.
@@ -95,6 +105,14 @@ $script:SeenPlaying = $false
 $script:SawNotPlaying = $false
 $script:TitleStuck = $false
 $script:RecentBoundaryAt = $null
+$script:StopAfterLastItem = $false
+$script:ShowName = ''
+$script:OpenerSeenAt = $null      # opener marker title seen at a boundary (fires once Playing)
+$script:OpenerGaveUp = $false
+$script:Opener = $null            # mid-clip skip state while the opener plays
+$script:Bed = $null               # update bed players while a live board plays
+$script:LiveSeen = @{}
+$script:FirstPlayingAt = $null    # first time the helper saw music playing (opener wait clock)            # live clip name -> first time it was verified from the manifest
 
 # Live clips
 $script:LiveClips = @()           # verified, event-matching clips on disk
@@ -168,6 +186,18 @@ function Get-DefaultConfig {
         DuckVoiceVolume           = 1.0
         DefaultCannedMode         = 'duck'
         DefaultLiveMode           = 'pause'
+        OpenerMaxWaitMinutes      = 12
+        OpenerSkipLatencySeconds  = 0.0
+        UpdateBedFile             = 'helper/assets/update-bed.mp3'
+        UpdateBedEnabled          = $true
+        UpdateBedGainDb           = -22.0
+        UpdateBedFadeInMs         = 450
+        UpdateBedLeadMs           = 500
+        UpdateBedFadeOutMs        = 120
+        UpdateBedLoopStartSec     = 0.15
+        UpdateBedLoopEndSec       = 87.5
+        UpdateBedCrossfadeMs      = 250
+        LiveJoinGapMs             = 0
     }
 }
 
@@ -196,6 +226,7 @@ function Read-Config {
     if ([string]::IsNullOrWhiteSpace([string]$config.CacheDir)) { $config.CacheDir = Join-Path $script:HelperDir 'cache' }
     if ([string]::IsNullOrWhiteSpace([string]$config.LogDir)) { $config.LogDir = Join-Path $script:HelperDir 'logs' }
     if ([string]::IsNullOrWhiteSpace([string]$config.RunOfShowPath)) { $config.RunOfShowPath = Join-Path $script:HelperDir 'run-of-show.json' }
+    elseif (-not [IO.Path]::IsPathRooted([string]$config.RunOfShowPath)) { $config.RunOfShowPath = Join-Path $script:HelperDir ([string]$config.RunOfShowPath) }
     if ([string]::IsNullOrWhiteSpace([string]$config.LocalLiveDir)) { $config.LocalLiveDir = Join-Path $script:HelperDir 'desktest-live' }
 
     $config.SongsBetweenSpots = [int]$config.SongsBetweenSpots
@@ -221,6 +252,18 @@ function Read-Config {
     $config.PauseFadeDownMs = [int]$config.PauseFadeDownMs
     $config.PauseFadeInMs = [int]$config.PauseFadeInMs
     $config.DuckVoiceVolume = [double]$config.DuckVoiceVolume
+    $config.OpenerMaxWaitMinutes = [double]$config.OpenerMaxWaitMinutes
+    $config.OpenerSkipLatencySeconds = [double]$config.OpenerSkipLatencySeconds
+    $config.UpdateBedGainDb = [double]$config.UpdateBedGainDb
+    $config.UpdateBedFadeInMs = [int]$config.UpdateBedFadeInMs
+    $config.UpdateBedLeadMs = [int]$config.UpdateBedLeadMs
+    $config.UpdateBedFadeOutMs = [int]$config.UpdateBedFadeOutMs
+    $config.UpdateBedLoopStartSec = [double]$config.UpdateBedLoopStartSec
+    $config.UpdateBedLoopEndSec = [double]$config.UpdateBedLoopEndSec
+    $config.UpdateBedCrossfadeMs = [int]$config.UpdateBedCrossfadeMs
+    $config.LiveJoinGapMs = [int]$config.LiveJoinGapMs
+    if ($config.UpdateBedFadeOutMs -gt 150) { $config.UpdateBedFadeOutMs = 150 }   # the bed must be gone fast
+    if ($config.UpdateBedFadeOutMs -lt 0) { $config.UpdateBedFadeOutMs = 0 }
     $config.DefaultCannedMode = (Normalize-PlayMode ([string]$config.DefaultCannedMode) 'duck')
     $config.DefaultLiveMode = (Normalize-PlayMode ([string]$config.DefaultLiveMode) 'pause')
     $config.LiveSource = ([string]$config.LiveSource).ToLowerInvariant()
@@ -256,7 +299,7 @@ function Ensure-Directory {
 
 function Write-DjLog {
     param([string]$Message)
-    $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Message
+    $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Message
     Write-Host $line
     if ($script:LogPath) {
         try {
@@ -446,12 +489,13 @@ function Get-SessionSnapshot {
 }
 
 function Initialize-MediaKeys {
-    if (([System.Management.Automation.PSTypeName]'DjMediaKeys').Type) { return }
+    if (([System.Management.Automation.PSTypeName]'DjMediaKeys2').Type) { return }
     Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
-public static class DjMediaKeys {
+public static class DjMediaKeys2 {
     public const byte VK_MEDIA_PLAY_PAUSE = 0xB3;
+    public const byte VK_MEDIA_NEXT_TRACK = 0xB0;
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
     [DllImport("user32.dll")]
@@ -460,14 +504,43 @@ public static class DjMediaKeys {
         keybd_event(VK_MEDIA_PLAY_PAUSE, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
         keybd_event(VK_MEDIA_PLAY_PAUSE, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
+    public static void NextTrack() {
+        keybd_event(VK_MEDIA_NEXT_TRACK, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+        keybd_event(VK_MEDIA_NEXT_TRACK, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
 }
 "@
+}
+
+function Send-MediaNextTrack {
+    try {
+        Initialize-MediaKeys
+        [DjMediaKeys2]::NextTrack()
+    } catch {
+        Write-DjLog ("Media Next key failed: {0}" -f $_.Exception.Message)
+    }
+}
+
+# Press Next on the browser's media session (opener mid-clip skip). Returns 'session', 'mediakey' or ''.
+function Skip-BrowserTrack {
+    $info = Get-BrowserMediaSession
+    if ($null -ne $info) {
+        try {
+            $ok = Wait-WinRtAsync -Operation $info.Session.TrySkipNextAsync() -ResultType ([bool])
+            if ($ok) { return 'session' }
+            Write-DjLog "TrySkipNextAsync returned false; using the Next media key."
+        } catch {
+            Write-DjLog ("TrySkipNextAsync failed ({0}); using the Next media key." -f $_.Exception.Message)
+        }
+    }
+    Send-MediaNextTrack
+    return 'mediakey'
 }
 
 function Send-MediaPlayPause {
     try {
         Initialize-MediaKeys
-        [DjMediaKeys]::PlayPause()
+        [DjMediaKeys2]::PlayPause()
     } catch {
         Write-DjLog ("Media key failed: {0}" -f $_.Exception.Message)
     }
@@ -942,15 +1015,23 @@ function Read-RunOfShow {
             Fallback = [string](Get-Prop $it 'fallback' '')
             Mode     = (Normalize-PlayMode ([string](Get-Prop $it 'mode' '')) (Get-DefaultPlayMode ([string]$it.kind)))
             Order    = $index
+            Trigger  = (Get-Prop $it 'trigger' $null)       # @{ title; artist } opener marker
+            SkipNext = (Get-Prop $it 'skip_next' $null)     # @{ hit_seconds; margin_seconds } mid-clip Next
+            LeadIn   = [string](Get-Prop $it 'leadin' '')   # split live board: pre-recorded lead-in
+            StandIn  = [string](Get-Prop $it 'standin' '')  # played after the lead-in when no live clip is ready
+            Missing  = [string](Get-Prop $it 'missing' '')  # 'standin' (default with a lead-in) or 'next-canned'
+            Bed      = [bool](Get-Prop $it 'bed' ([string]$it.kind -eq 'live'))
         }
         $index += 1
     }
     $script:Show = $items
+    $script:StopAfterLastItem = [bool](Get-Prop $ros 'stop_after_last_item' $false)
+    $script:ShowName = [string](Get-Prop $ros 'name' '')
     $script:Finale = New-Object psobject -Property @{
-        LiveSlot        = [string](Get-Prop $ros.finale 'live_slot' '15')
-        SignoffFile     = [string](Get-Prop $ros.finale.signoff 'file' '')
-        SignoffFallback = [string](Get-Prop $ros.finale.signoff 'fallback' '')
-        Mode            = (Normalize-PlayMode ([string](Get-Prop $ros.finale 'mode' '')) (Get-DefaultPlayMode 'finale'))
+        LiveSlot        = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'live_slot' '15')
+        SignoffFile     = [string](Get-Prop (Get-Prop (Get-Prop $ros 'finale' $null) 'signoff' $null) 'file' '')
+        SignoffFallback = [string](Get-Prop (Get-Prop (Get-Prop $ros 'finale' $null) 'signoff' $null) 'fallback' '')
+        Mode            = (Normalize-PlayMode ([string](Get-Prop (Get-Prop $ros 'finale' $null) 'mode' '')) (Get-DefaultPlayMode 'finale'))
     }
     $spares = @()
     foreach ($sp in @(Get-Prop $ros 'spares' @())) {
@@ -962,6 +1043,12 @@ function Read-RunOfShow {
     }
     $script:Spares = $spares
     Write-DjLog ("Run of show: {0} items ({1} canned, {2} live), {3} spares." -f $items.Count, @($items | Where-Object { $_.Kind -eq 'canned' }).Count, @($items | Where-Object { $_.Kind -eq 'live' }).Count, $spares.Count)
+    if ($script:ShowName) { Write-DjLog ("Run of show name: {0} ({1})" -f $script:ShowName, $path) }
+    foreach ($it in $items) {
+        if ($null -ne $it.Trigger) { Write-DjLog ("  spot {0} waits for the opener marker: '{1}' by '{2}'" -f $it.Id, (Get-Prop $it.Trigger 'title' ''), (Get-Prop $it.Trigger 'artist' '')) }
+        if ($it.LeadIn) { Write-DjLog ("  spot {0} is a split live board: lead-in {1}, stand-in {2}, bed {3}" -f $it.Id, $it.LeadIn, $(if ($it.StandIn) { $it.StandIn } else { '(none)' }), $it.Bed) }
+    }
+    if ($script:StopAfterLastItem) { Write-DjLog "  stop_after_last_item: the autopilot stops after the last item (music keeps playing)." }
 }
 
 function Get-CannedPath {
@@ -987,7 +1074,12 @@ function Sync-MissingCanned {
     # Pull any canned show file that is missing locally from GitHub raw (best effort).
     if (-not [bool]$script:Config.DownloadMissingCanned) { return }
     $files = @()
-    foreach ($it in $script:Show) { if ($it.Kind -eq 'canned' -and $it.File) { $files += $it.File } }
+    foreach ($it in $script:Show) {
+        if ($it.Kind -eq 'canned' -and $it.File) { $files += $it.File }
+        if ($it.LeadIn) { $files += $it.LeadIn }
+        if ($it.StandIn) { $files += $it.StandIn }
+    }
+    if ([bool]$script:Config.UpdateBedEnabled -and [string]$script:Config.UpdateBedFile) { $files += [string]$script:Config.UpdateBedFile }
     if ($script:Finale.SignoffFile) { $files += $script:Finale.SignoffFile }
     foreach ($sp in $script:Spares) { if ($sp.File) { $files += $sp.File } }
     $got = 0
@@ -1007,6 +1099,15 @@ function Sync-MissingCanned {
         $p = Get-CannedPath $it.File $it.Fallback
         if (-not $p) { Write-DjLog ("WARNING: spot {0} has no audio file ({1}); it will be skipped." -f $it.Id, $it.File) }
         elseif ($it.Fallback -and $p -eq (Resolve-RepoPath $it.Fallback)) { Write-DjLog ("Note: spot {0} is using the stand-in {1}." -f $it.Id, $it.Fallback) }
+    }
+    foreach ($it in $script:Show) {
+        if ($it.LeadIn -and -not (Get-CannedPath $it.LeadIn '')) { Write-DjLog ("WARNING: live slot {0} lead-in is missing ({1}); that slot falls back to a plain live clip / next canned spot." -f $it.Id, $it.LeadIn) }
+        if ($it.StandIn -and -not (Get-CannedPath $it.StandIn '')) { Write-DjLog ("WARNING: live slot {0} stand-in is missing ({1}); without a live clip the lead-in plays alone." -f $it.Id, $it.StandIn) }
+    }
+    if ([bool]$script:Config.UpdateBedEnabled) {
+        $bp = Get-CannedPath ([string]$script:Config.UpdateBedFile) ''
+        if ($bp) { Write-DjLog ("Update bed: {0} at {1} dB re the voice." -f $bp, $script:Config.UpdateBedGainDb) }
+        else { Write-DjLog ("WARNING: update bed file missing ({0}); live boards will play without a bed." -f $script:Config.UpdateBedFile) }
     }
 }
 
@@ -1293,6 +1394,16 @@ function Sync-LiveClips {
                 }
             }
             if (-not $ok) { continue }
+            if (-not $script:LiveSeen.ContainsKey($name)) {
+                $seenAt = Get-Date
+                $script:LiveSeen[$name] = $seenAt
+                $createdLocal = ConvertFrom-Iso8601 ($e.created_at)
+                $lag = ''
+                if ($null -ne $createdLocal) {
+                    $lag = (" | published {0} | publish->seen {1:n0} s" -f $createdLocal.ToLocalTime().ToString('HH:mm:ss'), ([DateTimeOffset]$seenAt - $createdLocal).TotalSeconds)
+                }
+                Write-DjLog ("LIVE CLIP FIRST SEEN in manifest (via {0}): slot {1} -> {2}{3}" -f $script:ManifestVia, $e.slot, $name, $lag)
+            }
             $isFinal = [bool](Get-Prop $e 'final' $false)
             if ($isFinal) { $finalEntry = $true }
             $verified += New-Object psobject -Property @{
@@ -1304,6 +1415,18 @@ function Sync-LiveClips {
                 Path    = $dest
                 Example = [bool](Get-Prop $e 'example' $false)
                 Mode    = (Normalize-PlayMode ([string](Get-Prop $e 'mode' '')) '')
+            }
+        }
+        # Sticky: a clip verified earlier stays playable even if this manifest copy omits it
+        # (e.g. the API hit its rate limit and the raw CDN copy is minutes stale).
+        foreach ($old in @($script:LiveClips)) {
+            if (@($verified | Where-Object { $_.Name -eq $old.Name }).Count -gt 0) { continue }
+            if (-not (Test-Path -LiteralPath $old.Path)) { continue }
+            $verified += $old
+            $kk = 'kept:' + $old.Name
+            if (-not $script:RejectedLogged.ContainsKey($kk)) {
+                $script:RejectedLogged[$kk] = $true
+                Write-DjLog ("Keeping verified live clip {0}: this manifest copy (via {1}) does not list it (stale raw copy?)." -f $old.Name, $script:ManifestVia)
             }
         }
         $script:LiveClips = $verified
@@ -1389,6 +1512,7 @@ function New-Plan {
         Files = @($Files); Label = $Label; Action = $Action; IsFinale = ($Action -eq 'finale')
         LiveName = ''; LiveCreated = ''; LiveSlot = ''; LiveOrder = 0; CannedId = ''
         Mode = (Get-DefaultPlayMode $Action)
+        Bed = $false; Split = $false; SkipNext = $null; Trigger = $null
     }
 }
 
@@ -1426,7 +1550,45 @@ function Get-SpotPlan {
         foreach ($it in $script:Show) { if ($it.Id -eq $live.Slot) { $slotItem = $it; break } }
         if ($null -ne $slotItem -and $slotItem.Mode) { $plan.Mode = $slotItem.Mode }
         if ($live.Mode) { $plan.Mode = $live.Mode }
+        if ($null -ne $slotItem) {
+            $plan.Bed = [bool]$slotItem.Bed
+            if ($slotItem.LeadIn) {
+                $lead = Get-CannedPath $slotItem.LeadIn ''
+                if ($lead) {
+                    $plan.Files = @($lead, $live.Path)
+                    $plan.Split = $true
+                    $plan.Label = ("split board {0}: lead-in {1} + live {2}" -f $live.Slot, [IO.Path]::GetFileName($lead), $live.Name)
+                } else {
+                    Write-DjLog ("Lead-in for slot {0} is missing; playing the live clip alone." -f $live.Slot)
+                }
+            }
+        }
         return $plan
+    }
+
+    # Split live board with no live clip ready: lead-in + stand-in (or the lead-in alone). Never dead air.
+    if ($null -ne $current -and $current.Kind -eq 'live' -and $current.LeadIn -and $current.Missing -ne 'next-canned') {
+        $lead = Get-CannedPath $current.LeadIn ''
+        if ($lead) {
+            $files = @($lead)
+            $label = ("split board {0}: lead-in {1}" -f $current.Id, [IO.Path]::GetFileName($lead))
+            $stand = $null
+            if ($current.StandIn) { $stand = Get-CannedPath $current.StandIn '' }
+            if ($stand) {
+                $files += $stand
+                $label += (" + STAND-IN {0}" -f [IO.Path]::GetFileName($stand))
+                Write-DjLog ("NO LIVE CLIP for slot {0} at its boundary; playing the lead-in + stand-in {1}." -f $current.Id, [IO.Path]::GetFileName($stand))
+            } else {
+                $label += ' (lead-in alone)'
+                Write-DjLog ("NO LIVE CLIP and NO STAND-IN for slot {0}; playing the lead-in alone. A stand-in clip needs to be recorded." -f $current.Id)
+            }
+            $plan = New-Plan -Files $files -Label $label -Action 'standin'
+            $plan.CannedId = $current.Id
+            $plan.Mode = $current.Mode
+            $plan.Bed = [bool]$current.Bed
+            $plan.Split = $true
+            return $plan
+        }
     }
 
     # Next canned spot. If the current slot is live (clip not ready), hold it and borrow the next canned one.
@@ -1443,6 +1605,8 @@ function Get-SpotPlan {
         }
         $plan = New-Plan -Files @($p) -Label ("spot {0} ({1})" -f $it.Id, [IO.Path]::GetFileName($p)) -Action 'canned'
         $plan.CannedId = $it.Id
+        $plan.SkipNext = $it.SkipNext
+        $plan.Trigger = $it.Trigger
         $plan.Mode = $it.Mode
         return $plan
     }
@@ -1480,6 +1644,7 @@ function Apply-SpotPlan {
             }
         }
         'canned' { Set-Consumed $Plan.CannedId }
+        'standin' { Set-Consumed $Plan.CannedId }
         default { }
     }
 }
@@ -1490,24 +1655,53 @@ function Apply-SpotPlan {
 
 function Play-Mp3File {
     param([string]$Path, [double]$Volume)
+    $clip = Open-ClipPlayer -Path $Path -Volume $Volume
+    Play-ClipPlayer -Clip $clip -Volume $Volume
+}
+
+# Open a clip without playing it (lets a split board open every file before the music pauses,
+# so the lead-in -> live join is tight and an unreadable file never leaves Apple Music paused).
+function Open-ClipPlayer {
+    param([string]$Path, [double]$Volume = 1.0)
     $full = (Resolve-Path -LiteralPath $Path).ProviderPath
     $player = New-Object System.Windows.Media.MediaPlayer
-    try {
-        $player.Volume = $Volume
-        $player.Open((New-Object System.Uri $full))
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        while (-not $player.NaturalDuration.HasTimeSpan) {
-            if ($sw.ElapsedMilliseconds -gt 8000) { throw ("Timed out opening clip: {0}" -f $full) }
-            Start-Sleep -Milliseconds 50
+    $player.Volume = $Volume
+    $player.Open((New-Object System.Uri $full))
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not $player.NaturalDuration.HasTimeSpan) {
+        if ($sw.ElapsedMilliseconds -gt 8000) {
+            try { $player.Close() } catch { }
+            throw ("Timed out opening clip: {0}" -f $full)
         }
-        $duration = $player.NaturalDuration.TimeSpan
-        # MediaPlayer can reset Volume when media opens; apply it again now and after Play.
+        Start-Sleep -Milliseconds 30
+    }
+    return New-Object psobject -Property @{
+        Player = $player; Path = $full; Name = [IO.Path]::GetFileName($full)
+        Duration = $player.NaturalDuration.TimeSpan
+    }
+}
+
+function Close-ClipPlayer {
+    param($Clip)
+    if ($null -eq $Clip) { return }
+    try { $Clip.Player.Stop() } catch { }
+    try { $Clip.Player.Close() } catch { }
+}
+
+# Play an opened clip to the end. OnTick gets the clip position (seconds) about every 40 ms;
+# it drives the update bed and the opener's mid-clip skip. -NoTail skips the 150 ms settle
+# (used between the two halves of a split board).
+function Play-ClipPlayer {
+    param($Clip, [double]$Volume, [scriptblock]$OnTick, [switch]$NoTail)
+    $player = $Clip.Player
+    try {
+        $duration = $Clip.Duration
         $player.Volume = $Volume
-        Write-DjLog ("  playing {0} ({1:n1}s) at voice volume {2:n2}" -f ([IO.Path]::GetFileName($full)), $duration.TotalSeconds, $Volume)
+        Write-DjLog ("  playing {0} ({1:n2}s) at voice volume {2:n2}" -f $Clip.Name, $duration.TotalSeconds, $Volume)
         $player.Play()
         $player.Volume = $Volume
         $hardStop = $duration.TotalMilliseconds + 5000
-        $sw.Restart()
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
         while ($player.Position -lt $duration -and $sw.ElapsedMilliseconds -lt $hardStop) {
             if ([Console]::KeyAvailable) {
                 $k = [Console]::ReadKey($true)
@@ -1517,12 +1711,253 @@ function Play-Mp3File {
                     break
                 }
             }
-            Start-Sleep -Milliseconds 80
+            if ($null -ne $OnTick) {
+                try { & $OnTick $player.Position.TotalSeconds } catch { Write-DjLog ("  tick error: {0}" -f $_.Exception.Message) }
+            }
+            Start-Sleep -Milliseconds 40
         }
-        Start-Sleep -Milliseconds 150
+        if (-not $NoTail) { Start-Sleep -Milliseconds 150 }
     } finally {
-        try { $player.Stop() } catch { }
-        try { $player.Close() } catch { }
+        Close-ClipPlayer $Clip
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Update bed (music under live boards while Apple Music is paused)
+# Jeff's rule: never starts while Apple Music is playing; always stops before it resumes.
+# ---------------------------------------------------------------------------
+
+function New-BedPlayer {
+    param([string]$Path)
+    $p = New-Object System.Windows.Media.MediaPlayer
+    $p.Volume = 0
+    $p.Open((New-Object System.Uri $Path))
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not $p.NaturalDuration.HasTimeSpan) {
+        if ($sw.ElapsedMilliseconds -gt 4000) { try { $p.Close() } catch { }; throw "Timed out opening the update bed." }
+        Start-Sleep -Milliseconds 20
+    }
+    return $p
+}
+
+function Test-MusicConfirmedStopped {
+    # True when the browser session is not Playing (re-checked briefly: Pause can take a moment to report).
+    if (-not $script:SessionApiOk) { return $true }   # time-only mode: cannot ask; the media key already paused it
+    for ($i = 0; $i -lt 4; $i++) {
+        $info = Get-BrowserMediaSession
+        if ($null -eq $info -or [string]$info.Status -ne 'Playing') { return $true }
+        Start-Sleep -Milliseconds 150
+    }
+    return $false
+}
+
+function Start-UpdateBed {
+    if (-not [bool]$script:Config.UpdateBedEnabled) { return $false }
+    if ($null -ne $script:Bed) { return $true }
+    $path = Get-CannedPath ([string]$script:Config.UpdateBedFile) ''
+    if (-not $path) { Write-DjLog ("  update bed file missing ({0}); this board plays without a bed." -f $script:Config.UpdateBedFile); return $false }
+    if (-not (Test-MusicConfirmedStopped)) {
+        Write-DjLog "  Apple Music still reports Playing; NOT starting the update bed (the bed never overlaps music)."
+        return $false
+    }
+    $full = (Resolve-Path -LiteralPath $path).ProviderPath
+    try {
+        $a = New-BedPlayer $full
+        $b = $null
+        try { $b = New-BedPlayer $full } catch { $b = $null }   # second player for the loop crossfade
+    } catch {
+        Write-DjLog ("  update bed could not open ({0}); this board plays without a bed." -f $_.Exception.Message)
+        return $false
+    }
+    $target = [double]$script:Config.Volume * [Math]::Pow(10.0, [double]$script:Config.UpdateBedGainDb / 20.0)
+    $script:Bed = New-Object psobject -Property @{
+        Active = $a; Spare = $b; Next = $null; XStartMs = 0.0; Target = $target
+        Loops = 0; StartedAt = (Get-Date)
+    }
+    $a.Volume = 0
+    $a.Play()
+    Write-DjLog ("  update bed ON: {0} at volume {1:n3} ({2:n0} dB re voice {3:n2}), fade-in {4} ms; voice in {5} ms" -f `
+        [IO.Path]::GetFileName($full), $target, [double]$script:Config.UpdateBedGainDb, [double]$script:Config.Volume, [int]$script:Config.UpdateBedFadeInMs, [int]$script:Config.UpdateBedLeadMs)
+    return $true
+}
+
+function Update-UpdateBed {
+    $bed = $script:Bed
+    if ($null -eq $bed) { return }
+    $ms = ((Get-Date) - $bed.StartedAt).TotalMilliseconds
+    $g = 1.0
+    $fin = [int]$script:Config.UpdateBedFadeInMs
+    if ($fin -gt 0 -and $ms -lt $fin) { $g = $ms / $fin }
+    $level = [double]$bed.Target * $g
+    $xf = [double][Math]::Max(50, [int]$script:Config.UpdateBedCrossfadeMs)
+    # Loop: the source does not loop cleanly, so crossfade back to LoopStart before LoopEnd.
+    if ($null -eq $bed.Next -and $null -ne $bed.Spare) {
+        $pos = $bed.Active.Position.TotalSeconds
+        if ($pos -ge ([double]$script:Config.UpdateBedLoopEndSec - $xf / 1000.0)) {
+            $n = $bed.Spare
+            $bed.Spare = $null
+            $n.Volume = 0
+            $n.Position = [TimeSpan]::FromSeconds([double]$script:Config.UpdateBedLoopStartSec)
+            $n.Play()
+            $bed.Next = $n
+            $bed.XStartMs = $ms
+            $bed.Loops = [int]$bed.Loops + 1
+            Write-DjLog ("  update bed loop {0} (crossfade {1:n0} ms)" -f $bed.Loops, $xf)
+        }
+    }
+    if ($null -ne $bed.Next) {
+        $t = ($ms - [double]$bed.XStartMs) / $xf
+        if ($t -ge 1.0) {
+            $old = $bed.Active
+            $bed.Active = $bed.Next
+            $bed.Next = $null
+            $bed.Active.Volume = $level
+            try { $old.Stop() } catch { }
+            $bed.Spare = $old   # reuse for the next loop
+        } else {
+            $bed.Active.Volume = $level * (1.0 - $t)
+            $bed.Next.Volume = $level * $t
+        }
+    } else {
+        $bed.Active.Volume = $level
+    }
+}
+
+function Wait-WithBed {
+    # Sleep while keeping the bed's fade/loop moving.
+    param([int]$Ms)
+    $until = (Get-Date).AddMilliseconds($Ms)
+    while ($script:Running -and (Get-Date) -lt $until) {
+        Update-UpdateBed
+        Start-Sleep -Milliseconds 20
+    }
+}
+
+function Wait-UpdateBedLead {
+    # The voice starts UpdateBedLeadMs after the bed (the fade-in begins about 0.5 s before the voice).
+    if ($null -eq $script:Bed) { return }
+    $left = [int]$script:Config.UpdateBedLeadMs - [int]((Get-Date) - $script:Bed.StartedAt).TotalMilliseconds
+    if ($left -gt 0) { Wait-WithBed -Ms $left }
+}
+
+function Stop-UpdateBed {
+    param([string]$Why = 'done')
+    $bed = $script:Bed
+    if ($null -eq $bed) { return }
+    $script:Bed = $null
+    try {
+        $fo = [int]$script:Config.UpdateBedFadeOutMs
+        $players = @(@($bed.Active, $bed.Next) | Where-Object { $null -ne $_ })
+        if ($fo -gt 0) {
+            $start = @($players | ForEach-Object { [double]$_.Volume })
+            $steps = [int][Math]::Max(1, [Math]::Ceiling($fo / 20.0))
+            for ($i = 1; $i -le $steps; $i++) {
+                $k = 1.0 - ($i / $steps)
+                for ($j = 0; $j -lt $players.Count; $j++) { $players[$j].Volume = $start[$j] * $k }
+                Start-Sleep -Milliseconds 20
+            }
+        }
+    } catch { }
+    foreach ($p in @($bed.Active, $bed.Next, $bed.Spare)) {
+        if ($null -eq $p) { continue }
+        try { $p.Volume = 0 } catch { }
+        try { $p.Stop() } catch { }
+        try { $p.Close() } catch { }
+    }
+    Write-DjLog ("  update bed OFF ({0}); ran {1:n2}s" -f $Why, ((Get-Date) - $bed.StartedAt).TotalSeconds)
+}
+
+# ---------------------------------------------------------------------------
+# Opener: title-and-artist marker, mid-clip Next, instant restore at the hit
+# ---------------------------------------------------------------------------
+
+function Test-TrackMatch {
+    param($Snap, $Trigger)
+    if ($null -eq $Trigger -or $null -eq $Snap) { return $false }
+    $t = [string](Get-Prop $Trigger 'title' '')
+    $a = [string](Get-Prop $Trigger 'artist' '')
+    if (-not $t) { return $false }
+    $title = [string]$Snap.Title
+    $artist = [string]$Snap.Artist
+    if ($title.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+    if ($a -and $artist.IndexOf($a, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+    return $true
+}
+
+function Get-PendingOpener {
+    if ($script:OpenerGaveUp) { return $null }
+    $cur = Get-FirstUnconsumed
+    if ($null -ne $cur -and $null -ne $cur.Trigger) { return $cur }
+    return $null
+}
+
+function Initialize-OpenerSkip {
+    param($Clip, $Spec)
+    $hit = [double](Get-Prop $Spec 'hit_seconds' 23.0)
+    $margin = [double](Get-Prop $Spec 'margin_seconds' 0.4)
+    $lat = [double]$script:Config.OpenerSkipLatencySeconds
+    $d = [double]$Clip.Duration.TotalSeconds
+    # run-of-show.md (Opener): skipAt = D - 23.0 + SkipLatency - margin, D = the real clip length.
+    $skipAt = $d - $hit + $lat - $margin
+    if ($skipAt -lt 1.0) { $skipAt = 1.0 }
+    $from = ''
+    try { $from = [string](Get-SessionSnapshot).Key } catch { }
+    $script:Opener = New-Object psobject -Property @{
+        SkipAt = $skipAt; Hit = $hit; Duration = $d; Skipped = $false; SkipWall = $null; SkipHow = ''
+        FromKey = $from; NextAt = $null; NextTitle = ''; Restored = $false; LastPoll = $null; Assumed = $false
+    }
+    Write-DjLog ("  opener: clip D={0:n2}s, Next at clip {1:n2}s (D - {2:n1} + latency {3:n2} - margin {4:n2}); restore at next-song {2:n1}s or clip end" -f $d, $skipAt, $hit, $lat, $margin)
+}
+
+function Restore-OpenerVolume {
+    param([string]$Why)
+    $o = $script:Opener
+    if ($null -eq $o -or $o.Restored) { return }
+    $o.Restored = $true
+    if ($script:VolumeHeld) {
+        try { Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 1.0 -Ms 0 -Label 'instant restore' } catch { }
+    }
+    $songT = ''
+    if ($null -ne $o.NextAt) { $songT = (" next song at {0:n2}s" -f ((Get-Date) - $o.NextAt).TotalSeconds) }
+    Write-DjLog ("  OPENER RESTORE: music back to 100% instantly ({0});{1}" -f $Why, $songT)
+}
+
+function Invoke-OpenerTick {
+    param([double]$ClipPos)
+    $o = $script:Opener
+    if ($null -eq $o) { return }
+    $now = Get-Date
+    if (-not $o.Skipped) {
+        if ($ClipPos -lt $o.SkipAt) { return }
+        $o.Skipped = $true
+        $o.SkipWall = $now
+        if ($script:IsDryRun) {
+            Write-DjLog ("  DRY RUN: would press Next now (clip {0:n2}s)." -f $ClipPos)
+            $o.Restored = $true
+            return
+        }
+        $o.SkipHow = Skip-BrowserTrack
+        Write-DjLog ("  OPENER SKIP: pressed Next at clip {0:n2}s (planned {1:n2}s) via {2}" -f $ClipPos, $o.SkipAt, $o.SkipHow)
+        return
+    }
+    if ($null -eq $o.NextAt -and -not $o.Restored) {
+        if ($null -eq $o.LastPoll -or ($now - $o.LastPoll).TotalMilliseconds -ge 200) {
+            $o.LastPoll = $now
+            $snap = $null
+            try { $snap = Get-SessionSnapshot } catch { }
+            if ($null -ne $snap -and $snap.Key -and $snap.Key -ne $o.FromKey) {
+                $o.NextAt = $now
+                $o.NextTitle = ("{0} -- {1}" -f $snap.Title, $snap.Artist)
+                Write-DjLog ("  next song seen {0:n2}s after Next (clip {1:n2}s): {2}  [measured skip latency; calibrate OpenerSkipLatencySeconds]" -f ($now - $o.SkipWall).TotalSeconds, $ClipPos, $o.NextTitle)
+            } elseif (($now - $o.SkipWall).TotalSeconds -ge 3.0) {
+                $o.NextAt = $o.SkipWall.AddSeconds([Math]::Max(0.0, [double]$script:Config.OpenerSkipLatencySeconds))
+                $o.Assumed = $true
+                Write-DjLog "  no title change seen 3 s after Next; timing the restore from the skip itself."
+            }
+        }
+    }
+    if (-not $o.Restored -and $null -ne $o.NextAt -and ($now - $o.NextAt).TotalSeconds -ge $o.Hit) {
+        Restore-OpenerVolume -Why ("next song reached {0:n1}s" -f $o.Hit)
     }
 }
 
@@ -1538,10 +1973,28 @@ function Invoke-Spot {
     $mode = Normalize-PlayMode ([string]$plan.Mode) (Get-DefaultPlayMode $plan.Action)
     $plan.Mode = $mode
     Write-DjLog ("SPOT ({0}): {1}  [mode={2}]" -f $Reason, $plan.Label, $mode)
+    if ($plan.LiveName) {
+        $seen = $null
+        if ($script:LiveSeen.ContainsKey($plan.LiveName)) { $seen = $script:LiveSeen[$plan.LiveName] }
+        if ($null -ne $seen) { Write-DjLog ("  LIVE CLIP PLAYING: {0} (first seen {1}, {2:n1} min ago)" -f $plan.LiveName, $seen.ToString('HH:mm:ss'), ((Get-Date) - $seen).TotalMinutes) }
+    }
     $how = ''
     $played = $false
     $voiceVol = [double]$script:Config.Volume
+    $special = ([bool]$plan.Split -or [bool]$plan.Bed -or $null -ne $plan.SkipNext)
+    $opened = @()
+    $bedOn = $false
+    $openerRestored = $false
+    $script:Opener = $null
     try {
+        if ($special) {
+            # Open every file before touching the music (tight join; a bad file never strands a pause).
+            foreach ($f in @($plan.Files)) {
+                try { $opened += (Open-ClipPlayer -Path $f -Volume 0) }
+                catch { Write-DjLog ("  could not open {0} ({1}); skipping that part." -f $f, $_.Exception.Message) }
+            }
+            if ($opened.Count -eq 0) { throw "no part of this spot could be opened" }
+        }
         if ($script:IsDryRun) {
             if ($mode -eq 'duck') {
                 $voiceVol = [double]$script:Config.DuckVoiceVolume
@@ -1567,14 +2020,46 @@ function Invoke-Spot {
             $how = Pause-BrowserMusic
         }
 
-        foreach ($f in @($plan.Files)) {
-            if (-not $script:Running) { break }
-            Play-Mp3File -Path $f -Volume $voiceVol
-            $script:RecentFiles = @($script:RecentFiles + $f | Select-Object -Last 4)
-            $played = $true
+        if ([bool]$plan.Bed -and $mode -eq 'pause' -and $script:Running) {
+            if ($script:IsDryRun) { Write-DjLog "  DRY RUN: would start the update bed under this board (music is not paused in dry-run mode)." }
+            else { $bedOn = Start-UpdateBed }
         }
 
-        if (-not $script:IsDryRun -and $script:Running -and $script:VolumeHeld -and -not $how) {
+        if ($special) {
+            $count = $opened.Count
+            for ($i = 0; $i -lt $count; $i++) {
+                $clip = $opened[$i]
+                if (-not $script:Running) { break }
+                $tick = $null
+                if ($bedOn) { $tick = { param($pos) Update-UpdateBed } }
+                if ($i -eq 0 -and $null -ne $plan.SkipNext -and $mode -eq 'duck') {
+                    Initialize-OpenerSkip -Clip $clip -Spec $plan.SkipNext
+                    $tick = { param($pos) Invoke-OpenerTick -ClipPos $pos }
+                }
+                if ($i -eq 0 -and $bedOn) { Wait-UpdateBedLead }
+                if ($i -gt 0 -and [int]$script:Config.LiveJoinGapMs -gt 0) { Wait-WithBed -Ms ([int]$script:Config.LiveJoinGapMs) }
+                if ($i -gt 0) { Write-DjLog ("  join -> part {0} of {1}" -f ($i + 1), $count) }
+                $opened[$i] = $null
+                Play-ClipPlayer -Clip $clip -Volume $voiceVol -OnTick $tick -NoTail:($i -lt ($count - 1))
+                $script:RecentFiles = @($script:RecentFiles + $clip.Path | Select-Object -Last 4)
+                $played = $true
+            }
+            if ($null -ne $script:Opener) {
+                if (-not $script:Opener.Skipped) { Write-DjLog "  opener: the clip ended before the planned Next (check the clip length)." }
+                if (-not $script:Opener.Restored) { Restore-OpenerVolume -Why 'clip ended first' }
+                $openerRestored = [bool]$script:Opener.Restored
+            }
+        } else {
+            foreach ($f in @($plan.Files)) {
+                if (-not $script:Running) { break }
+                Play-Mp3File -Path $f -Volume $voiceVol
+                $script:RecentFiles = @($script:RecentFiles + $f | Select-Object -Last 4)
+                $played = $true
+            }
+        }
+        if ($bedOn) { Stop-UpdateBed -Why 'board finished'; $bedOn = $false }
+
+        if (-not $script:IsDryRun -and $script:Running -and $script:VolumeHeld -and -not $how -and -not $openerRestored) {
             # Duck mode, still playing: short tail, then fade back up.
             if ([int]$script:Config.TailMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.TailMs) }
             if ($script:Running) {
@@ -1584,6 +2069,10 @@ function Invoke-Spot {
     } catch {
         Write-DjLog ("Spot playback failed: {0}" -f $_.Exception.Message)
     } finally {
+        # The bed is always gone BEFORE Apple Music resumes (Jeff's rule: the bed never overlaps music).
+        try { Stop-UpdateBed -Why 'before resume' } catch { }
+        foreach ($c in $opened) { Close-ClipPlayer $c }
+        $script:Opener = $null
         # Always restore music and the original per-app volume, even on error or quit.
         if ($how) {
             if ($script:VolumeHeld) {
@@ -1608,6 +2097,9 @@ function Invoke-Spot {
     if (-not $played) { Write-DjLog "  (spot did not play cleanly; moving on)" }
     if ($plan.IsFinale) {
         Write-DjLog "Finale done. Autopilot stopping; the music keeps playing."
+        $script:Running = $false
+    } elseif ($script:StopAfterLastItem -and $null -eq (Get-FirstUnconsumed)) {
+        Write-DjLog ("Run of show complete ({0} spot(s) played). Autopilot stopping; the music keeps playing." -f $script:State.spots_played)
         $script:Running = $false
     }
 }
@@ -1687,9 +2179,11 @@ function Step-Autopilot {
     if (-not $script:SeenPlaying -and $snap.Status -ne 'Playing') { $script:SawNotPlaying = $true }
     if (-not $script:SeenPlaying -and $snap.Status -eq 'Playing' -and $snap.Key) {
         $script:SeenPlaying = $true
+        $script:FirstPlayingAt = $now
         $atTop = ($snap.HasTimeline -and $snap.PositionSec -lt 15) -or (-not $snap.HasTimeline -and $script:SawNotPlaying)
         if ($null -eq $script:LastSpotAt -and [bool]$script:Config.WelcomeAtPlaylistStart -and $atTop) {
-            Write-DjLog "Playlist just started; the welcome goes now."
+            if ($null -ne (Get-PendingOpener)) { Write-DjLog ("Playlist just started: {0}" -f $script:CurrentTitle) }
+            else { Write-DjLog "Playlist just started; the welcome goes now." }
             $boundary = $true
         }
     }
@@ -1706,6 +2200,36 @@ function Step-Autopilot {
             $script:RecentBoundaryAt = $now
             Write-DjLog ("Track change ({0} since last spot): {1}" -f $script:SongsSinceSpot, $script:CurrentTitle)
         }
+    }
+
+    # Opener marker: the first item waits for its song (title AND artist). Pre-show songs get nothing.
+    $openerItem = Get-PendingOpener
+    if ($null -ne $openerItem) {
+        if ($boundary) {
+            if (Test-TrackMatch -Snap $snap -Trigger $openerItem.Trigger) {
+                $script:OpenerSeenAt = $now
+                Write-DjLog ("OPENER MARKER matched: {0}" -f $script:CurrentTitle)
+            } else {
+                Write-DjLog ("  not the opener (pre-show): {0}; spot {1} waits for '{2}' by '{3}'" -f $script:CurrentTitle, $openerItem.Id, (Get-Prop $openerItem.Trigger 'title' ''), (Get-Prop $openerItem.Trigger 'artist' ''))
+            }
+        }
+        if ($null -ne $script:OpenerSeenAt) {
+            if ($snap.Status -eq 'Playing' -and (Test-TrackMatch -Snap $snap -Trigger $openerItem.Trigger)) {
+                $script:OpenerSeenAt = $null
+                Invoke-Spot -Reason 'opener marker'
+                return
+            }
+            if (($now - $script:OpenerSeenAt).TotalSeconds -gt 8) { $script:OpenerSeenAt = $null }
+        }
+        $waitFrom = $script:StartedAt
+        if ($null -ne $script:FirstPlayingAt) { $waitFrom = $script:FirstPlayingAt }
+        if ($null -eq $script:FirstPlayingAt -or ($now - $waitFrom).TotalMinutes -lt [double]$script:Config.OpenerMaxWaitMinutes) {
+            $script:DueSince = $null
+            $script:PausedSince = $null
+            return
+        }
+        $script:OpenerGaveUp = $true
+        Write-DjLog ("Opener marker not seen within {0} min of the music starting; spot {1} falls back to the normal first-spot rule (next song boundary)." -f $script:Config.OpenerMaxWaitMinutes, $openerItem.Id)
     }
 
     # 2. Fallback when track changes stop arriving (title stuck, untitled, etc.):
@@ -1796,6 +2320,8 @@ function Write-Banner {
     if (-not [string]::IsNullOrWhiteSpace([string]$script:Config.AudioSessionMatch)) {
         Write-Host (" MATCH:     AudioSessionMatch = {0}" -f $script:Config.AudioSessionMatch)
     }
+    if ($script:ShowName) { Write-Host (" SHOW:      {0}" -f $script:ShowName) }
+    Write-Host (" BED:       {0} at {1} dB under live boards (paused only)" -f $script:Config.UpdateBedFile, $script:Config.UpdateBedGainDb)
     Write-Host (" CONFIG:    {0}" -f $script:ConfigFileUsed)
     Write-Host (" LOG:       {0}" -f $script:LogPath)
     Write-Host " Press Q in this window to quit. Nothing else needs touching."
@@ -1850,7 +2376,12 @@ Initialize-BrowserVolume
 Initialize-SvclBackend
 Restore-SavedDuckState
 Sync-LiveClips
-Write-DjLog "Autopilot running. Start the Apple Music playlist; the welcome plays at the first song change (talking over the intro)."
+$pendingOpener = Get-PendingOpener
+if ($null -ne $pendingOpener) {
+    Write-DjLog ("Autopilot running. Spot {0} waits for '{1}' by '{2}'; earlier songs get nothing." -f $pendingOpener.Id, (Get-Prop $pendingOpener.Trigger 'title' ''), (Get-Prop $pendingOpener.Trigger 'artist' ''))
+} else {
+    Write-DjLog "Autopilot running. Start the Apple Music playlist; the welcome plays at the first song change (talking over the intro)."
+}
 Write-DjLog "Apple Music web typically does not report song position, so spots fire right after the next song starts ('song boundary')."
 
 $lastSync = Get-Date
@@ -1878,6 +2409,7 @@ try {
         if ($script:Running) { Start-Sleep -Milliseconds ([int]$script:Config.PollIntervalMilliseconds) }
     }
 } finally {
+    try { Stop-UpdateBed -Why 'helper exiting' } catch { }
     if ($script:VolumeHeld) { Restore-BrowserVolume }
 }
 Write-DjLog "DJ Elf King is off the air. Stay festive."

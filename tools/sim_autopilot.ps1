@@ -68,6 +68,11 @@ function Get-BrowserMediaSession { return New-Object psobject -Property @{ AppId
 function Pause-BrowserMusic { if ($script:MStatus -eq 'Playing') { $script:MStatus='Paused'; $script:Played += ("{0:hh\:mm\:ss}   [PAUSE]" -f ($script:Now - $script:T0)); return 'session' }; return '' }
 function Resume-BrowserMusic { param($How) $script:MStatus='Playing'; $script:Played += ("{0:hh\:mm\:ss}   [RESUME fadeFactor={1:n2}]" -f ($script:Now - $script:T0), $script:VolFactor) }
 function Play-Mp3File { param($Path,$Volume) $script:Played += ("{0:hh\:mm\:ss} song{1}@{2:n0}s vol={3:n2} duck={4:n2}  {5}" -f ($script:Now - $script:T0), $script:Song, $script:Pos, $Volume, $script:VolFactor, (Split-Path -Leaf $Path)); $script:Now = $script:Now.AddSeconds(14) }
+# Split boards / bed (DJSanta.ps1 opens clips first and plays them with Play-ClipPlayer).
+function Open-ClipPlayer { param([string]$Path, [double]$Volume = 1.0) return New-Object psobject -Property @{ Player = $null; Path = $Path; Name = (Split-Path -Leaf $Path); Duration = [TimeSpan]::FromSeconds(14) } }
+function Close-ClipPlayer { param($Clip) }
+function Play-ClipPlayer { param($Clip, [double]$Volume, [scriptblock]$OnTick, [switch]$NoTail) Play-Mp3File -Path $Clip.Path -Volume $Volume }
+function New-BedPlayer { param([string]$Path) $o = [pscustomobject]@{ Volume = 0.0; Position = [TimeSpan]::Zero }; $o | Add-Member ScriptMethod Play { $script:Played += ("{0:hh\:mm\:ss}   [BED on]" -f ($script:Now - $script:T0)) }; $o | Add-Member ScriptMethod Stop { }; $o | Add-Member ScriptMethod Close { }; return $o }
 function Invoke-Download { throw 'offline in sim' }
 function Save-RemoteFile { throw 'offline in sim' }
 function Write-Host { param($Object) }

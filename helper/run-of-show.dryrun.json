@@ -1,0 +1,35 @@
+{
+  "_comment": "DRY RUN 1 (rehearsal of the first three spots). Used only by config.dryrun.json / Start-DryRun.bat with EventKey clb-dryrun-1. The night list is helper/run-of-show.json (untouched). Jeff starts Apple Music at track 2 (John Williams: Somewhere in My Memory). Spot 01 waits for the opener marker (title AND artist), ducks over Cole and presses Next mid-clip to TSO Faith Noel. Spot 02 is ducked at the normal cadence. Spot 03 is a split live board: pause, update bed, pre-recorded lead-in, then the newest verified live clip for slot 03 from manifest.json (event clb-dryrun-1); no live clip -> lead-in + stand-in. After spot 03 the autopilot stops; the music keeps playing. See docs/autopilot.md (Dry run 1).",
+  "name": "Dry run 1: spots 1-3 (opener, rule-two door, split live board)",
+  "stop_after_last_item": true,
+  "items": [
+    {
+      "id": "01",
+      "kind": "canned",
+      "type": "welcome",
+      "file": "clips/final/spot-01-opener.mp3",
+      "mode": "duck",
+      "trigger": { "title": "The Christmas Song", "artist": "Nat King Cole" },
+      "skip_next": { "hit_seconds": 23.0, "margin_seconds": 0.4 }
+    },
+    {
+      "id": "02",
+      "kind": "canned",
+      "type": "intro",
+      "file": "clips/final/spot-02-santa-back.mp3",
+      "mode": "duck"
+    },
+    {
+      "id": "03",
+      "kind": "live",
+      "type": "leaderboard",
+      "mode": "pause",
+      "leadin": "clips/final/spot-03-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true
+    }
+  ],
+  "finale": { "live_slot": "15", "mode": "pause", "signoff": { "file": "", "fallback": "" } },
+  "spares": []
+}

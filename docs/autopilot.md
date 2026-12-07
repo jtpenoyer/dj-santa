@@ -32,6 +32,11 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 | Track changes stop arriving (title stuck, untitled tracks, ads) | After `TrackStuckMinutes` (8) with no change while playing, it counts elapsed time as songs (`AssumedSongMinutes` = 3.5) and plays spots without waiting for a boundary, until a real track change shows up. |
 | The same song repeats | Detected through the timeline (position jumps back to 0), when the site reports one. |
 | Sync fails (Wi-Fi drop) | Keeps the clips it has already verified, retries every 60 s, and canned spots continue. |
+| A manifest copy omits a clip that was already verified (stale raw CDN copy after an API rate limit) | The verified clip stays playable ("sticky"); logged once as "Keeping verified live clip". |
+| Split live board (slot has a `leadin`), live clip ready | Pause, confirm paused, update bed on, lead-in, newest verified live clip for that slot, bed off, resume. See **Split live boards** below. |
+| Split live board, no live clip ready at its boundary | Lead-in + the slot's `standin` under the bed (slot consumed; a late clip for that slot is ignored). No stand-in: the lead-in alone, logged "A stand-in clip needs to be recorded". `"missing": "next-canned"` on the item restores the old hold-the-slot / play-the-next-canned behavior. |
+| Apple Music still reports Playing after the pause | The bed does **not** start (it never overlaps music); the board still plays. |
+| Opener marker (`trigger`) never seen | After `OpenerMaxWaitMinutes` (12) from the moment music first played, spot 1 falls back to the normal first-spot rule (next song boundary). |
 | Live clip fails its size/sha256 check | Deletes the bad download, never plays it, retries the next sync (it is logged up to 3 times). |
 | Live clip from another night or a desk test | Ignored. Its `event_key` doesn't match `EventKey`. |
 | Live clip older than `LiveMaxAgeMinutes` (25) | Skipped as stale standings. |
@@ -39,6 +44,25 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 | Browser audio session can't be found or set (duck) | First the helper retries with official `svcl.exe` if `helper\vendor\svcl.exe` is installed (`Install-SoundVolumeView.bat`). If that is missing or also fails, that spot falls back to a full pause. The log says `falling back to a full pause for this spot`, plus a one-time dump with raw HRESULTs and device counts. Run `helper\List-AudioSessions.bat` while music plays and send the log or a screenshot. You can also set `AudioSessionMatch` in config.json to a regex from that dump. |
 | Helper crashes mid-duck (window closed, power loss) | Next start reads `cache\duck-state.json`, sets the browser session back to the saved original volume, and deletes the file. |
 | `Start-DeskTest.bat -ResetState` | Safe. The bat already passes `-ResetState`; a second one is stripped so PowerShell does not error. |
+
+## Split live boards, update bed, opener marker (built Dec 6, 2026)
+
+**Split live board.** A live item in the run of show can carry `"leadin"` (pre-recorded lead-in, SFX baked in), `"standin"` (a generic Tyler Cruz clip played after the lead-in when no live clip is ready), `"missing"` (`standin`, the default, or `next-canned`) and `"bed"` (default `true` for live items). At that slot the helper:
+
+1. Opens every part first (an unreadable file never strands a pause), fades Apple Music to silence (`PauseFadeDownMs`), pauses it and **confirms it is not Playing** (re-checked up to 4 × 150 ms).
+2. Starts the update bed (`helper/assets/update-bed.mp3`) on a second MediaPlayer at `Volume × 10^(UpdateBedGainDb/20)` = 0.85 × −22 dB ≈ **0.068**, fading in over `UpdateBedFadeInMs` (450 ms). The voice starts `UpdateBedLeadMs` (500 ms) after the bed.
+3. Plays the lead-in, then immediately (`LiveJoinGapMs` 0; the lead-in's own 0.40 s tail is the seam) the newest verified live clip for that slot from the manifest, or the stand-in. The bed runs continuously under both. If a board ever runs past 87.5 s the bed crossfades (250 ms) back to 0.15 s (the source does not loop cleanly).
+4. Stops the bed (`UpdateBedFadeOutMs` ≤ 150 ms, then Stop/Close) **before** Apple Music resumes; the `finally` block stops it again before any resume, and Q / exit / errors stop it too. Then resume + `PauseFadeInMs` fade-in as before.
+
+Plain live clips (no lead-in) also get the bed by default; `"bed": false` on an item turns it off. Finale, `next` jump-ins and canned spots never get the bed. In `DryRun` mode (music untouched) the bed is never started.
+
+**Opener marker.** A run-of-show item with `"trigger": {"title": ..., "artist": ...}` makes spot 1 wait for that song (case-insensitive contains on title **and** artist). Pre-show songs are logged as "not the opener" and get nothing. With `"skip_next": {"hit_seconds": 23.0, "margin_seconds": 0.4}` the helper ducks over the song, presses Next (SMTC `TrySkipNextAsync`, Next media key fallback) at `skipAt = D − 23.0 + OpenerSkipLatencySeconds − margin` (D = the real clip length; 55.69 − 23.0 + 0 − 0.4 = **32.29 s** for the current spot 1), logs the measured title-change latency, and restores the music to 100 % instantly when the next song reaches 23.0 s or the clip ends, whichever is first (no 1.8 s fade-up). `OpenerSkipLatencySeconds` defaults to 0 until the desk value is known; note the documented formula adds the latency (a measured latency arguably should be subtracted), so calibrate from the logged "next song seen … after Next" line.
+
+**Logs.** Times now carry milliseconds. New lines: `LIVE CLIP FIRST SEEN in manifest (via api|raw): slot 03 -> … | published hh:mm:ss | publish->seen N s`, `LIVE CLIP PLAYING: … (first seen hh:mm:ss, N min ago)`, `update bed ON/OFF`, `OPENER MARKER matched`, `OPENER SKIP`, `next song seen … after Next`, `OPENER RESTORE`, `NO LIVE CLIP … stand-in`, `Run of show complete … Autopilot stopping`.
+
+## Dry run 1 (spots 1–3)
+
+`helper/Start-DryRun.bat` → `config.dryrun.json` (real duck/pause/skip, `EventKey` **clb-dryrun-1**, `SyncIntervalSeconds` 20, `-ResetState`) → `helper/run-of-show.dryrun.json` (spot 1 opener on Nat King Cole with the mid-clip skip, spot 2 rule-two door ducked at the night cadence, spot 3 split live board; `stop_after_last_item`). The night list `helper/run-of-show.json` and `config.json` are unchanged. Runbook, fire times and the wake procedure: `docs/dryrun-1.md`. Simulation: `pwsh -NoProfile -File tools/sim_dryrun.ps1 -Scenario live|missing|nostandin|late|stale`.
 
 ## Files and naming
 
