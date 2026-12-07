@@ -9,20 +9,33 @@ Two phases around the one TTS call that the agent makes through the ElevenLabs M
   (agent)  creative_generate_speech(...) with generations_count 1, poll, download.
   publish  level the TTS mp3 (dry: highpass 70 + two-pass loudnorm -16 LUFS, TP -1.8,
            mono 44.1 kHz, 192k, matched to the pre-recorded lead-in) -> publish it with
-           tools/publish_live_clip.py (slot, event key) -> poll GitHub until the clip and
-           its manifest entry are visible -> print the benchmark totals.
+           tools/publish_live_clip.py (slot, event key): git push -> raw URL serves the
+           same sha256 -> Supabase dj_live_clips row -> confirm the row is visible with
+           the anon key (exactly what the helper polls every ~20 s) -> benchmark totals.
+
+Timing (no scheduler routines; see docs/dryrun-2.md):
+  events     read the helper's telemetry rows (dj_helper_events): track starts, spots,
+             clips seen/played, sync errors, last heartbeat.
+  wake-time  compute a wake time from a REAL track start: N s after track X started, or
+             M s before track X's predicted end (duration table), with a Go Live offset
+             fallback when telemetry is missing.
+  wait-until sleep on the box until a wall-clock time (or an anchor as above, re-checked
+             while waiting), print the drift, optionally run prepare right away.
 
 Every phase appends timestamped lines to the benchmark log (default
 docs/benchmarks/<run>.log): wake, board read, text ready, TTS requested, TTS returned,
-mixed, push done, visible on GitHub (api), visible on GitHub (raw).
+mixed, push done, visible on GitHub (raw), supabase row, visible to helper (supabase).
 
-Examples (dry run 1):
-  python3 tools/live_update.py prepare --run dryrun-1 --slot 03 --event-key clb-dryrun-1
-  python3 tools/live_update.py mark    --run dryrun-1 --step "TTS requested"
-  python3 tools/live_update.py publish --run dryrun-1 --slot 03 --event-key clb-dryrun-1 \
+Examples (dry run 2):
+  python3 tools/live_update.py events     --event-key clb-dryrun-2
+  python3 tools/live_update.py wait-until --event-key clb-dryrun-2 --anchor "Michael Buble" \
+          --before-end 150 --fallback-go-live 23:19:00 --fallback-offset 13:30 \
+          --then-prepare --run dryrun-2 --slot 03
+  python3 tools/live_update.py prepare --run dryrun-2 --slot 03 --event-key clb-dryrun-2
+  python3 tools/live_update.py mark    --run dryrun-2 --step "TTS requested"
+  python3 tools/live_update.py publish --run dryrun-2 --slot 03 --event-key clb-dryrun-2 \
           --url '<master_url from creative_get_flow_run_status>'
-  python3 tools/live_update.py publish ... --mp3 /path/to/tts.mp3        # if already downloaded
-  python3 tools/live_update.py totals  --run dryrun-1
+  python3 tools/live_update.py totals  --run dryrun-2
 
 Read-only on Supabase: the public anon key only (env SUPABASE_ANON_KEY, else the public
 value shipped in the bingo site's board-config.js). Never the service-role key.
@@ -42,6 +55,9 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dj_supabase  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 WORK = Path(os.environ.get("DJ_LIVE_WORK", "/workspace/dj-santa-work/live"))
@@ -163,10 +179,11 @@ def totals(run: str, logfile: str | None = None, write: bool = True) -> None:
         t = dt.datetime.fromisoformat(m["t"])
         out.append(f"  {m['step']:<26} {t.strftime('%H:%M:%S.%f')[:-3]}  +{(t - wake).total_seconds():7.1f} s   (step {(t - prev).total_seconds():6.1f} s)")
         prev = t
-    last_visible = [m for m in marks if m["step"].startswith("visible on GitHub")]
-    if last_visible:
-        t = dt.datetime.fromisoformat(last_visible[0]["t"])
-        out.append(f"  WAKE -> FIRST VISIBLE ON GITHUB: {(t - wake).total_seconds():.1f} s ({(t - wake).total_seconds() / 60:.2f} min)")
+    for label, prefix in (("WAKE -> RAW SERVES THE CLIP", "visible on GitHub"), ("WAKE -> VISIBLE TO HELPER (supabase)", "visible to helper")):
+        hit = [m for m in marks if m["step"].startswith(prefix)]
+        if hit:
+            t = dt.datetime.fromisoformat(hit[0]["t"])
+            out.append(f"  {label}: {(t - wake).total_seconds():.1f} s ({(t - wake).total_seconds() / 60:.2f} min)")
     text = "\n".join(out)
     print(text)
     if write:
@@ -461,40 +478,257 @@ def cmd_publish(a) -> int:
         print(f"--no-publish: leveled file at {leveled}")
         totals(a.run, a.log)
         return 0
-    cmd = [sys.executable, str(REPO / "tools" / "publish_live_clip.py"), str(leveled), "--slot", a.slot, "--event-key", a.event_key]
+    cmd = [sys.executable, "-u", str(REPO / "tools" / "publish_live_clip.py"), str(leveled), "--slot", a.slot, "--event-key", a.event_key,
+           "--raw-timeout", str(a.verify_seconds)]
     if text:
         cmd += ["--text", text]
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
-    print(r.stdout)
-    if r.returncode != 0:
-        print(r.stderr, file=sys.stderr)
-        mark(a.run, "push FAILED", r.stderr.strip()[-300:], a.log)
-        return 2
-    m = re.search(r'"file":\s*"([^"]+)"', r.stdout)
-    shm = re.search(r'"sha256":\s*"([0-9a-f]{64})"', r.stdout)
-    rel = m.group(1) if m else ""
-    sha = shm.group(1) if shm else None
-    cm = re.search(r"Committed (\w+)", r.stdout)
-    mark(a.run, "push done", f"{rel} commit {cm.group(1) if cm else '?'}", a.log)
-    # Visible on GitHub: the API (what the helper reads first) and raw (its fallback).
-    api_seen = raw_seen = False
-    deadline = time.time() + a.verify_seconds
-    while time.time() < deadline and not (api_seen and raw_seen):
-        if not api_seen:
-            man = gh_raw(f"repos/{GITHUB_REPO}/contents/manifest.json?ref={BRANCH}")
-            meta = gh_json(f"repos/{GITHUB_REPO}/contents/{rel}?ref={BRANCH}")
-            if man and rel in man and isinstance(meta, dict) and meta.get("path") == rel:
-                api_seen = True
-                mark(a.run, "visible on GitHub (api)", f"manifest lists {rel}; contents API size {meta.get('size')}", a.log)
-        if not raw_seen and raw_ok(rel, sha):
-            raw_seen = True
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(REPO))
+    out_lines: list[str] = []
+    rel = sha = commit = ""
+    row_id = None
+    for line in proc.stdout:  # mark each step the moment it happens
+        out_lines.append(line)
+        print(line, end="")
+        joined = "".join(out_lines)
+        if line.startswith("PUSHED "):
+            m = re.search(r'"file":\s*"([^"]+)"', joined)
+            rel = m.group(1) if m else ""
+            shm = re.search(r'"sha256":\s*"([0-9a-f]{64})"', joined)
+            sha = shm.group(1) if shm else ""
+            cm = re.search(r"Committed (\w+)", joined)
+            commit = cm.group(1) if cm else "?"
+            mark(a.run, "push done", f"{rel} commit {commit}", a.log)
+        elif line.startswith("RAW OK "):
             mark(a.run, "visible on GitHub (raw)", f"raw.githubusercontent.com serves {rel} (sha256 ok)", a.log)
-        if not (api_seen and raw_seen):
-            time.sleep(3)
-    if not api_seen:
-        mark(a.run, "NOT visible via API", f"after {a.verify_seconds}s", a.log)
+        elif line.startswith("SUPABASE ROW "):
+            row_id = line.split()[2]
+            mark(a.run, "supabase row", f"dj_live_clips id {row_id} ({a.event_key} slot {a.slot})", a.log)
+    err = proc.stderr.read()
+    rc = proc.wait()
+    if err:
+        print(err, file=sys.stderr)
+    if rc != 0:
+        mark(a.run, {2: "push FAILED", 3: "raw check FAILED", 4: "supabase insert FAILED"}.get(rc, "publish FAILED"), err.strip()[-300:], a.log)
+        totals(a.run, a.log)
+        return 2
+    # Visible to the helper: the same anon SELECT the helper runs.
+    seen = False
+    for _ in range(10):
+        try:
+            rows = dj_supabase.live_clips(a.event_key, limit=10)
+            hit = next((r for r in rows if str(r.get("id")) == str(row_id)), None)
+            if hit and hit.get("slot") == a.slot:
+                mark(a.run, "visible to helper (supabase)", f"anon select returns id {row_id}, newest for slot {a.slot}: {rows[0].get('id') == hit.get('id')}", a.log)
+                seen = True
+                break
+        except Exception as e:
+            print(f"supabase check: {e}", file=sys.stderr)
+        time.sleep(1)
+    if not seen:
+        mark(a.run, "NOT visible via supabase", f"row {row_id}", a.log)
     totals(a.run, a.log)
-    print("The helper (SyncIntervalSeconds 20) should log 'LIVE CLIP FIRST SEEN' within ~20 s of 'visible on GitHub (api)'.")
+    print("The helper (SyncIntervalSeconds 20) should log 'LIVE CLIP FIRST SEEN ... via supabase' within ~20 s of 'visible to helper (supabase)'.")
+    return 0
+
+
+# ---------------------------------------------------------------------------- telemetry + timing
+
+def norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def loose(a_: str, b_: str) -> bool:
+    if not (a_ and b_):
+        return False
+    if a_ == b_:
+        return True
+    return min(len(a_), len(b_)) >= 4 and (a_ in b_ or b_ in a_)
+
+
+def parse_when(s: str, base: dt.datetime | None = None) -> dt.datetime:
+    """HH:MM[:SS] today (local), or ISO 8601."""
+    s = s.strip()
+    if re.match(r"^\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?$", s):
+        parts = s.split(":")
+        h, m = int(parts[0]), int(parts[1])
+        sec = float(parts[2]) if len(parts) > 2 else 0.0
+        b = (base or now())
+        return b.replace(hour=h, minute=m, second=int(sec), microsecond=int((sec % 1) * 1e6))
+    t = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return t.astimezone()  # always report in the box's local zone (America/Denver)
+
+
+def parse_offset(s: str) -> float:
+    """'13:30' -> 810 s; '90' -> 90 s; '-0:30' allowed."""
+    neg = s.startswith("-")
+    s = s.lstrip("+-")
+    parts = [float(x) for x in s.split(":")]
+    v = 0.0
+    for x in parts:
+        v = v * 60 + x
+    return -v if neg else v
+
+
+def track_table() -> list[dict]:
+    p = REPO / "helper" / "track-durations.json"
+    return json.loads(p.read_text(encoding="utf-8")).get("tracks", []) if p.exists() else []
+
+
+def table_duration(title: str, artist: str) -> tuple[float | None, bool]:
+    nt, na = norm(title), norm(artist)
+    best, score = None, -1
+    for t in track_table():
+        titles = [norm(t.get("title", "")), norm(t.get("catalog_title", ""))]
+        artists = [norm(t.get("artist", "")), norm(t.get("catalog_artist", ""))]
+        ts = max([(1000 + len(x)) if x == nt else (len(x) if loose(x, nt) else -1) for x in titles if x] or [-1])
+        if ts < 0 or not any(loose(y, na) for y in artists if y):
+            continue
+        if ts > score:
+            best, score = t, ts
+    return (float(best["seconds"]), bool(best.get("confirmed"))) if best else (None, False)
+
+
+def fetch_events(event_key: str, since: str = "", kinds: list[str] | None = None) -> list[dict]:
+    since_iso = parse_when(since).isoformat() if since else ""
+    return dj_supabase.helper_events(event_key, since_iso, kinds)
+
+
+def latest_go_live(rows: list[dict]) -> dt.datetime | None:
+    g = [r for r in rows if r["kind"] == "go_live"]
+    return parse_when(g[-1]["at"]) if g else None
+
+
+def find_anchor(rows: list[dict], anchor: str, artist: str = "") -> dict | None:
+    """Latest track_change since the latest go_live whose 'title -- artist' loosely matches."""
+    gl = latest_go_live(rows)
+    na, nart = norm(anchor), norm(artist)
+    hit = None
+    for r in rows:
+        if r["kind"] != "track_change":
+            continue
+        if gl and parse_when(r["at"]) < gl:
+            continue
+        hay = norm(r.get("title") or "") + "|" + norm(r.get("artist") or "")
+        if na and na not in hay and not loose(norm(r.get("title") or ""), na):
+            continue
+        if nart and nart not in norm(r.get("artist") or ""):
+            continue
+        hit = r
+    return hit
+
+
+def anchor_duration(row: dict) -> tuple[float | None, str]:
+    m = re.search(r"duration=([0-9.]+)", row.get("detail") or "")
+    if m:
+        return float(m.group(1)), "helper (duration table on the PC)"
+    d, ok = table_duration(row.get("title") or "", row.get("artist") or "")
+    return d, ("box duration table" + ("" if ok else ", UNCONFIRMED")) if d else "unknown"
+
+
+def compute_wake(a) -> tuple[dt.datetime | None, str]:
+    """Returns (target, how). Anchor on a real track start when telemetry has it, else Go Live offset."""
+    if getattr(a, "anchor", None):
+        try:
+            rows = fetch_events(a.event_key, kinds=["go_live", "track_change"])
+        except Exception as e:
+            rows = []
+            print(f"(telemetry read failed: {e})", file=sys.stderr)
+        r = find_anchor(rows, a.anchor, a.anchor_artist or "")
+        if r:
+            start = parse_when(r["at"])
+            label = f"{r.get('title')} -- {r.get('artist')} started {start.strftime('%H:%M:%S.%f')[:-3]}"
+            if a.after is not None:
+                return start + dt.timedelta(seconds=a.after), f"{a.after:.0f} s after {label} (telemetry)"
+            if a.before_end is not None:
+                d, src = anchor_duration(r)
+                if d is not None:
+                    end = start + dt.timedelta(seconds=d)
+                    return end - dt.timedelta(seconds=a.before_end), f"{a.before_end:.0f} s before the predicted end {end.strftime('%H:%M:%S')} of {label}; length {d:.1f}s from {src}"
+                return None, f"{label} but its length is unknown"
+    if getattr(a, "fallback_go_live", None) and getattr(a, "fallback_offset", None):
+        gl = parse_when(a.fallback_go_live)
+        off = parse_offset(a.fallback_offset)
+        return gl + dt.timedelta(seconds=off), f"FALLBACK: Go Live {gl.strftime('%H:%M:%S')} + {a.fallback_offset} (no telemetry anchor yet)"
+    if getattr(a, "fallback_offset", None):
+        try:
+            gl = latest_go_live(fetch_events(a.event_key, kinds=["go_live"]))
+        except Exception:
+            gl = None
+        if gl:
+            return gl + dt.timedelta(seconds=parse_offset(a.fallback_offset)), f"FALLBACK: helper go_live {gl.strftime('%H:%M:%S')} + {a.fallback_offset}"
+    return None, "no anchor and no fallback"
+
+
+def cmd_events(a) -> int:
+    kinds = None if a.all else ["go_live", "track_change", "spot_start", "spot_end", "clip_seen", "clip_played", "sync_error"]
+    rows = fetch_events(a.event_key, a.since or "", kinds)
+    if not rows:
+        print(f"No helper telemetry for {a.event_key}{' since ' + a.since if a.since else ''}.")
+    for r in rows:
+        at = parse_when(r["at"])
+        rec = parse_when(r["received_at"]).astimezone(at.tzinfo)
+        lag = (rec - at).total_seconds()
+        what = f"{r.get('title') or ''}{' -- ' + r['artist'] if r.get('artist') else ''}"
+        if r["kind"] == "track_change":
+            d, src = anchor_duration(r)
+            end = f"  ends ~{(at + dt.timedelta(seconds=d)).strftime('%H:%M:%S')} ({d:.0f}s)" if d else "  (length unknown)"
+            print(f"{at.strftime('%H:%M:%S.%f')[:-3]}  TRACK START  {what}{end}   [{(r.get('detail') or '')[:80]}] +{lag:.1f}s to db")
+        else:
+            slot = f" slot {r['slot']}" if r.get("slot") else ""
+            print(f"{at.strftime('%H:%M:%S.%f')[:-3]}  {r['kind'].upper():<11}{slot}  {what}  {(r.get('detail') or '')[:140]}  +{lag:.1f}s to db")
+    try:
+        hb = dj_supabase.helper_events(a.event_key, "", ["heartbeat"], limit=1000)
+        if hb:
+            last = parse_when(hb[-1]["at"])
+            print(f"-- last heartbeat {last.strftime('%H:%M:%S')} ({(now() - last).total_seconds():.0f} s ago): {(hb[-1].get('detail') or '')[:160]}")
+        else:
+            print("-- no heartbeats yet")
+    except Exception as e:
+        print(f"-- heartbeat read failed: {e}")
+    return 0
+
+
+def cmd_wake_time(a) -> int:
+    t, how = compute_wake(a)
+    if t is None:
+        print(f"No wake time: {how}")
+        return 2
+    print(f"WAKE AT {t.strftime('%H:%M:%S.%f')[:-3]} {t.strftime('%Z')} ({(t - now()).total_seconds():+.0f} s from now) -- {how}")
+    return 0
+
+
+def cmd_wait_until(a) -> int:
+    def target_now():
+        if a.time:
+            return parse_when(a.time), f"wall clock {a.time}"
+        return compute_wake(a)
+    t, how = target_now()
+    print(f"waiting: target {t.strftime('%H:%M:%S.%f')[:-3] if t else '?'} -- {how}", flush=True)
+    last_check = time.monotonic()
+    last_print = 0.0
+    while True:
+        cur = now()
+        anchored = "telemetry" in how
+        if not a.time and not anchored and time.monotonic() - last_check >= a.recheck:
+            last_check = time.monotonic()
+            t2, how2 = target_now()
+            if t2 is not None and (t is None or abs((t2 - t).total_seconds()) > 0.5 or how2 != how):
+                print(f"retarget: {t2.strftime('%H:%M:%S.%f')[:-3]} -- {how2}", flush=True)
+                t, how = t2, how2
+        if t is not None and cur >= t:
+            break
+        left = (t - cur).total_seconds() if t else 60.0
+        if time.monotonic() - last_print >= 60:
+            print(f"  {cur.strftime('%H:%M:%S')}  {left:.0f} s to go", flush=True)
+            last_print = time.monotonic()
+        time.sleep(max(0.01, min(left - 0.02 if left > 0.05 else 0.01, 1.0, a.recheck)))
+    actual = now()
+    drift = (actual - t).total_seconds()
+    print(f"WAKE target={t.isoformat(timespec='milliseconds')} actual={actual.isoformat(timespec='milliseconds')} drift={drift:+.3f} s -- {how}", flush=True)
+    if a.then_prepare:
+        a.wake_at = actual.isoformat()
+        a.wake_note = f"wait-until: {how}; drift {drift:+.3f} s"
+        return cmd_prepare(a)
     return 0
 
 
@@ -502,11 +736,11 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     def common(sp):
-        sp.add_argument("--run", default="dryrun-1", help="benchmark run name (log docs/benchmarks/<run>.log)")
+        sp.add_argument("--run", default="dryrun-2", help="benchmark run name (log docs/benchmarks/<run>.log)")
         sp.add_argument("--log", default=None, help="explicit benchmark log path")
     sp = sub.add_parser("prepare"); common(sp)
     sp.add_argument("--slot", default="03")
-    sp.add_argument("--event-key", default="clb-dryrun-1")
+    sp.add_argument("--event-key", default="clb-dryrun-2")
     sp.add_argument("--event-name", default=DEFAULT_EVENT_NAME)
     sp.add_argument("--outro", default=None, help="override the slot outro ('' for none)")
     sp.add_argument("--wake-at", default=None, help="ISO time the agent woke (default: now)")
@@ -518,7 +752,7 @@ def main() -> int:
     sp.set_defaults(fn=cmd_mark)
     sp = sub.add_parser("publish"); common(sp)
     sp.add_argument("--slot", default="03")
-    sp.add_argument("--event-key", default="clb-dryrun-1")
+    sp.add_argument("--event-key", default="clb-dryrun-2")
     sp.add_argument("--url", default=None, help="TTS audio URL (master_url / full_res_url)")
     sp.add_argument("--mp3", default=None, help="TTS mp3 already on disk")
     sp.add_argument("--text", default=None)
@@ -526,6 +760,31 @@ def main() -> int:
     sp.add_argument("--no-publish", action="store_true", help="level only; no git, no GitHub")
     sp.add_argument("--verify-seconds", type=int, default=240)
     sp.set_defaults(fn=cmd_publish)
+    def anchor_args(sp):
+        sp.add_argument("--event-key", default="clb-dryrun-2")
+        sp.add_argument("--anchor", default=None, help="track to anchor on (title and/or artist words, loose match)")
+        sp.add_argument("--anchor-artist", default=None, help="optional artist filter for --anchor")
+        g = sp.add_mutually_exclusive_group()
+        g.add_argument("--after", type=float, default=None, help="seconds after the anchor track started")
+        g.add_argument("--before-end", type=float, default=None, help="seconds before the anchor track's predicted end")
+        sp.add_argument("--fallback-go-live", default=None, help="Go Live time HH:MM:SS (used when telemetry has no anchor)")
+        sp.add_argument("--fallback-offset", default=None, help="offset from Go Live, e.g. 13:30")
+    sp = sub.add_parser("events"); common(sp)
+    sp.add_argument("--event-key", default="clb-dryrun-2")
+    sp.add_argument("--since", default=None, help="HH:MM[:SS] today or ISO")
+    sp.add_argument("--all", action="store_true", help="include heartbeats")
+    sp.set_defaults(fn=cmd_events)
+    sp = sub.add_parser("wake-time"); common(sp); anchor_args(sp)
+    sp.set_defaults(fn=cmd_wake_time)
+    sp = sub.add_parser("wait-until"); common(sp); anchor_args(sp)
+    sp.add_argument("time", nargs="?", default=None, help="HH:MM:SS today (local) or ISO; omit to use --anchor/--fallback-*")
+    sp.add_argument("--recheck", type=float, default=15.0, help="seconds between telemetry re-checks while waiting")
+    sp.add_argument("--then-prepare", action="store_true", help="run prepare immediately at wake (wake = actual wake time)")
+    sp.add_argument("--slot", default="03")
+    sp.add_argument("--event-name", default=DEFAULT_EVENT_NAME)
+    sp.add_argument("--outro", default=None)
+    sp.add_argument("--fresh", action="store_true")
+    sp.set_defaults(fn=cmd_wait_until)
     sp = sub.add_parser("totals"); common(sp)
     sp.set_defaults(fn=lambda a: (totals(a.run, a.log, write=False), 0)[1])
     a = p.parse_args()

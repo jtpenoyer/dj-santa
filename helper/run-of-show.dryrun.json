@@ -1,6 +1,6 @@
 {
-  "_comment": "DRY RUN 1 (rehearsal of the first three spots). Used only by config.dryrun.json / Start-DryRun.bat with EventKey clb-dryrun-1. The night list is helper/run-of-show.json (untouched). Jeff starts Apple Music at track 2 (John Williams: Somewhere in My Memory). Spot 01 waits for the opener marker (title AND artist), ducks over Cole and presses Next mid-clip to TSO Faith Noel. Spot 02 is ducked at the normal cadence. Spot 03 is a split live board: pause, update bed, pre-recorded lead-in, then the newest verified live clip for slot 03 from manifest.json (event clb-dryrun-1); no live clip -> lead-in + stand-in. After spot 03 the autopilot stops; the music keeps playing. See docs/autopilot.md (Dry run 1).",
-  "name": "Dry run 1: spots 1-3 (opener, rule-two door, split live board)",
+  "_comment": "DRY RUN 2 (rehearsal of the first three spots plus the Faith Noel stinger placeholder). Used only by config.dryrun.json / Start-DryRun.bat with EventKey clb-dryrun-2. The night list is helper/run-of-show.json. Spot 01 waits for the opener marker (title AND artist) and fires 90 s into The Christmas Song (played time from the detected track start), ducks and presses Next mid-clip to TSO Faith Noel. Stinger S-FN (not recorded yet, skipped cleanly) would play ~10 s before Faith Noel ends. Spot 02 is ducked and starts ~5 s before the prior song ends (duration table). Spot 03 is a split live board: lead-in starts ~5 s early ducked under the outro, then pause + update bed + the newest verified live clip for slot 03 from Supabase dj_live_clips (event clb-dryrun-2); no live clip -> lead-in + stand-in. After spot 03 the autopilot stops; the music keeps playing. See docs/dryrun-2.md.",
+  "name": "Dry run 2: spots 1-3 (opener at 1:30, early starts, split live board from Supabase)",
   "stop_after_last_item": true,
   "items": [
     {
@@ -9,8 +9,15 @@
       "type": "welcome",
       "file": "clips/final/spot-01-opener.mp3",
       "mode": "duck",
-      "trigger": { "title": "The Christmas Song", "artist": "Nat King Cole" },
-      "skip_next": { "hit_seconds": 23.0, "margin_seconds": 0.4 }
+      "trigger": {
+        "title": "The Christmas Song",
+        "artist": "Nat King Cole",
+        "after_seconds": 90
+      },
+      "skip_next": {
+        "hit_seconds": 23.0,
+        "margin_seconds": 0.4
+      }
     },
     {
       "id": "02",
@@ -30,6 +37,26 @@
       "bed": true
     }
   ],
-  "finale": { "live_slot": "15", "mode": "pause", "signoff": { "file": "", "fallback": "" } },
-  "spares": []
+  "finale": {
+    "live_slot": "15",
+    "mode": "pause",
+    "signoff": {
+      "file": "",
+      "fallback": ""
+    }
+  },
+  "spares": [],
+  "stingers": [
+    {
+      "id": "S-FN",
+      "file": "clips/final/stinger-faith-noel.mp3",
+      "track": {
+        "title": "Faith Noel",
+        "artist": "Trans-Siberian Orchestra"
+      },
+      "before_end_seconds": 10,
+      "mode": "duck",
+      "_note": "Placeholder: lead-in from Faith Noel into Relient K over Faith Noel's last ~10 s. Script TBD, NOT recorded; the helper logs one line and skips it while the file is missing."
+    }
+  ]
 }

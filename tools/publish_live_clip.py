@@ -4,8 +4,14 @@
 Takes an already-generated MP3 (this script never calls ElevenLabs or any TTS),
 copies it into the repo as live/<event_key>/<slot>-<UTC stamp>.mp3, records its
 size and SHA-256 in manifest.json's "live" list, and commits + pushes just those
-two paths. The helper polls manifest.json every 60 s and only plays clips whose
-event_key matches its config and whose size/sha256 match.
+two paths. After the push it waits until raw.githubusercontent.com serves the
+file with the same SHA-256, then inserts a row into Supabase public.dj_live_clips
+(anon key only). The helper polls Supabase every ~20 s (the GitHub manifest is a
+slower fallback) and only plays clips whose event_key matches its config, whose
+URL is under jtpenoyer/dj-santa and whose sha256 matches.
+
+Progress lines for tools/live_update.py: "PUSHED <iso>", "RAW OK <iso>",
+"SUPABASE ROW <id> <iso>".
 
 Examples
   # standings clip for spot 7
@@ -33,10 +39,38 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dj_supabase  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_EVENT_KEY = os.environ.get("DJ_EVENT_KEY", "clb-2026-12-18")
 SLOT_RE = re.compile(r"^(0[1-9]|1[0-5]|OT[1-9][0-9]?|next)$")
+RAW_BASE = "https://raw.githubusercontent.com/jtpenoyer/dj-santa"
+
+
+def stamp_now() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+def wait_raw(url: str, sha: str, timeout_s: float) -> float:
+    """Poll the exact raw URL (what the helper downloads) until it serves bytes with this sha256."""
+    t0 = time.monotonic()
+    last = ""
+    while time.monotonic() - t0 < timeout_s:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "dj-santa-publish", "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                body = r.read()
+            got = hashlib.sha256(body).hexdigest()
+            if got == sha:
+                return time.monotonic() - t0
+            last = f"sha mismatch ({got[:12]})"
+        except Exception as e:  # 404 until the CDN has it
+            last = str(e)
+        time.sleep(2)
+    raise RuntimeError(f"raw URL not serving the clip after {timeout_s:.0f}s: {last}")
 KEY_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
 
 
@@ -88,6 +122,8 @@ def main() -> int:
     p.add_argument("--prune-other-events", action="store_true", help="Drop live entries whose event_key differs (files stay in git history)")
     p.add_argument("--no-commit", action="store_true", help="Update files only; no git commit/push")
     p.add_argument("--no-push", action="store_true", help="Commit but do not push")
+    p.add_argument("--no-supabase", action="store_true", help="Skip the raw check + Supabase row (GitHub manifest only)")
+    p.add_argument("--raw-timeout", type=float, default=180.0, help="Seconds to wait for raw.githubusercontent.com to serve the clip")
     a = p.parse_args()
 
     if not SLOT_RE.match(a.slot):
@@ -169,8 +205,23 @@ def main() -> int:
     for attempt in range(1, 4):
         r = git(repo, "push", a.remote, f"HEAD:{a.branch}", check=False)
         if r.returncode == 0:
-            print(f"Pushed {sha} to {a.remote}/{a.branch} at {time.strftime('%H:%M:%S')}. "
-                  "The helper should have it within ~60 s of GitHub serving it (raw CDN can lag up to a few minutes).")
+            print(f"Pushed {sha} to {a.remote}/{a.branch} at {time.strftime('%H:%M:%S')}.")
+            print(f"PUSHED {stamp_now()}", flush=True)
+            if a.no_supabase:
+                return 0
+            raw_url = f"{RAW_BASE}/{a.branch}/{rel}"
+            try:
+                took = wait_raw(raw_url, entry["sha256"], a.raw_timeout)
+                print(f"RAW OK {stamp_now()} ({took:.1f}s after push) {raw_url}", flush=True)
+            except Exception as e:
+                print(f"RAW CHECK FAILED: {e}. No Supabase row; the helper can still find it via the GitHub manifest fallback.", file=sys.stderr)
+                return 3
+            try:
+                row = dj_supabase.insert_live_clip(a.event_key, a.slot, raw_url, entry["sha256"], entry["size"], entry.get("duration"))
+                print(f"SUPABASE ROW {row.get('id')} {stamp_now()} created_at={row.get('created_at')}", flush=True)
+            except Exception as e:
+                print(f"SUPABASE INSERT FAILED: {e}. The helper can still find it via the GitHub manifest fallback (slower).", file=sys.stderr)
+                return 4
             return 0
         print(f"push attempt {attempt} failed: {r.stderr.strip()}", file=sys.stderr)
         git(repo, "pull", "--rebase", "--autostash", a.remote, a.branch, check=False)

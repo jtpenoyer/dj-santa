@@ -5,9 +5,17 @@
       "id": "01",
       "kind": "canned",
       "type": "welcome",
-      "file": "clips/show/01-welcome-booth-lockout.mp3",
-      "fallback": "clips/welcome.mp3",
-      "mode": "duck"
+      "file": "clips/final/spot-01-opener.mp3",
+      "mode": "duck",
+      "trigger": {
+        "title": "The Christmas Song",
+        "artist": "Nat King Cole",
+        "after_seconds": 90
+      },
+      "skip_next": {
+        "hit_seconds": 23.0,
+        "margin_seconds": 0.4
+      }
     },
     {
       "id": "02",
@@ -146,6 +154,19 @@
       "file": "clips/show/spare-03-intro-cookies.mp3",
       "fallback": "clips/intro-cookies.mp3",
       "mode": "duck"
+    }
+  ],
+  "stingers": [
+    {
+      "id": "S-FN",
+      "file": "clips/final/stinger-faith-noel.mp3",
+      "track": {
+        "title": "Faith Noel",
+        "artist": "Trans-Siberian Orchestra"
+      },
+      "before_end_seconds": 10,
+      "mode": "duck",
+      "_note": "Placeholder: lead-in from Faith Noel into Relient K over Faith Noel's last ~10 s. Script TBD, NOT recorded; the helper logs one line and skips it while the file is missing."
     }
   ]
 }

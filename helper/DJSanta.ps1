@@ -123,6 +123,26 @@ $script:RejectedLogged = @{}
 $script:ManifestETag = ''
 $script:ManifestVia = 'local'
 $script:ApiBackoffUntil = $null
+$script:LastGitHubManifestAt = $null
+$script:SupabaseFailing = $false
+$script:SupabaseErrorLoggedAt = $null
+
+# Telemetry (Supabase dj_helper_events, fire-and-forget from a background runspace)
+$script:TelemetryQueue = $null
+$script:TelemetryStats = $null
+$script:TelemetryPs = $null
+$script:TelemetryHandle = $null
+$script:LastHeartbeatAt = $null
+
+# Track clock (early starts) and stingers
+$script:Stingers = @()
+$script:Durations = @()
+$script:Track = $null            # current track: Key, Title, Artist, StartAt, PlayedSec, LastAt, Duration, Valid, Why
+$script:SpotWatch = $null        # track changes / played time observed while a spot plays
+$script:PostSpot = $null         # SpotWatch handed to the track clock after a spot
+$script:SplitPending = $null     # SplitPauseAt 'songend': pause during the lead-in
+$script:SpotTickBed = $false
+$script:SpotTickOpener = $false
 
 # Per-app (Core Audio) volume
 $script:VolumeApiOk = $false
@@ -198,6 +218,26 @@ function Get-DefaultConfig {
         UpdateBedLoopEndSec       = 87.5
         UpdateBedCrossfadeMs      = 250
         LiveJoinGapMs             = 0
+        # Live-clip manifest in Supabase (anon key only; the key is public, same as the leaderboard site).
+        SupabaseUrl               = 'https://kyzbktbicjmxcgkcdrvh.supabase.co'
+        SupabaseAnonKey           = ''
+        SupabaseTable             = 'dj_live_clips'
+        LiveUrlPrefix             = 'https://raw.githubusercontent.com/jtpenoyer/dj-santa/'
+        GitHubManifestFallback    = $true
+        GitHubManifestIntervalSeconds = 180
+        # Telemetry: fire-and-forget rows to Supabase (never blocks playback).
+        TelemetryEnabled          = $true
+        TelemetryTable            = 'dj_helper_events'
+        HeartbeatSeconds          = 60
+        # Early starts: count played time from each detected track start against a duration table.
+        TrackDurationsPath        = 'track-durations.json'
+        EarlyStartEnabled         = $true
+        EarlyStartSeconds         = 5.0
+        SplitLeadInEarly          = $true
+        SplitPauseAt              = 'later'
+        SplitPauseLeadSeconds     = 0.3
+        TrackOverrunSeconds       = 3.0
+        OddPauseSeconds           = 2.0
     }
 }
 
@@ -262,6 +302,21 @@ function Read-Config {
     $config.UpdateBedLoopEndSec = [double]$config.UpdateBedLoopEndSec
     $config.UpdateBedCrossfadeMs = [int]$config.UpdateBedCrossfadeMs
     $config.LiveJoinGapMs = [int]$config.LiveJoinGapMs
+    $config.GitHubManifestIntervalSeconds = [int]$config.GitHubManifestIntervalSeconds
+    if ($config.GitHubManifestIntervalSeconds -lt 60) { $config.GitHubManifestIntervalSeconds = 60 }
+    $config.HeartbeatSeconds = [int]$config.HeartbeatSeconds
+    if ($config.HeartbeatSeconds -lt 15) { $config.HeartbeatSeconds = 15 }
+    $config.EarlyStartSeconds = [double]$config.EarlyStartSeconds
+    if ($config.EarlyStartSeconds -lt 0) { $config.EarlyStartSeconds = 0 }
+    if ($config.EarlyStartSeconds -gt 20) { $config.EarlyStartSeconds = 20 }
+    $config.SplitPauseLeadSeconds = [double]$config.SplitPauseLeadSeconds
+    $config.TrackOverrunSeconds = [double]$config.TrackOverrunSeconds
+    $config.OddPauseSeconds = [double]$config.OddPauseSeconds
+    $config.SplitPauseAt = ([string]$config.SplitPauseAt).ToLowerInvariant()
+    if ($config.SplitPauseAt -ne 'songend') { $config.SplitPauseAt = 'later' }
+    $config.SupabaseUrl = ([string]$config.SupabaseUrl).TrimEnd('/')
+    $config.SupabaseAnonKey = ([string]$config.SupabaseAnonKey).Trim()
+    if (-not [IO.Path]::IsPathRooted([string]$config.TrackDurationsPath)) { $config.TrackDurationsPath = Join-Path $script:HelperDir ([string]$config.TrackDurationsPath) }
     if ($config.UpdateBedFadeOutMs -gt 150) { $config.UpdateBedFadeOutMs = 150 }   # the bed must be gone fast
     if ($config.UpdateBedFadeOutMs -lt 0) { $config.UpdateBedFadeOutMs = 0 }
     $config.DefaultCannedMode = (Normalize-PlayMode ([string]$config.DefaultCannedMode) 'duck')
@@ -1042,11 +1097,28 @@ function Read-RunOfShow {
         }
     }
     $script:Spares = $spares
+    $stingers = @()
+    foreach ($st in @(Get-Prop $ros 'stingers' @())) {
+        $stingers += New-Object psobject -Property @{
+            Id         = [string](Get-Prop $st 'id' '')
+            File       = [string](Get-Prop $st 'file' '')
+            Track      = (Get-Prop $st 'track' $null)
+            BeforeEnd  = [double](Get-Prop $st 'before_end_seconds' 10)
+            Mode       = (Normalize-PlayMode ([string](Get-Prop $st 'mode' '')) 'duck')
+        }
+    }
+    $script:Stingers = $stingers
     Write-DjLog ("Run of show: {0} items ({1} canned, {2} live), {3} spares." -f $items.Count, @($items | Where-Object { $_.Kind -eq 'canned' }).Count, @($items | Where-Object { $_.Kind -eq 'live' }).Count, $spares.Count)
     if ($script:ShowName) { Write-DjLog ("Run of show name: {0} ({1})" -f $script:ShowName, $path) }
     foreach ($it in $items) {
-        if ($null -ne $it.Trigger) { Write-DjLog ("  spot {0} waits for the opener marker: '{1}' by '{2}'" -f $it.Id, (Get-Prop $it.Trigger 'title' ''), (Get-Prop $it.Trigger 'artist' '')) }
+        if ($null -ne $it.Trigger) { Write-DjLog ("  spot {0} waits for the opener marker: '{1}' by '{2}', {3:n0} s into the song" -f $it.Id, (Get-Prop $it.Trigger 'title' ''), (Get-Prop $it.Trigger 'artist' ''), [double](Get-Prop $it.Trigger 'after_seconds' 0)) }
         if ($it.LeadIn) { Write-DjLog ("  spot {0} is a split live board: lead-in {1}, stand-in {2}, bed {3}" -f $it.Id, $it.LeadIn, $(if ($it.StandIn) { $it.StandIn } else { '(none)' }), $it.Bed) }
+    }
+    foreach ($st in $stingers) {
+        $sp = Get-CannedPath $st.File ''
+        $state = 'ready'
+        if (-not $sp) { $state = 'NOT RECORDED YET (will be skipped cleanly)' }
+        Write-DjLog ("  stinger {0}: {1:n0} s before the end of '{2}' by '{3}' -> {4} [{5}]" -f $st.Id, $st.BeforeEnd, (Get-Prop $st.Track 'title' ''), (Get-Prop $st.Track 'artist' ''), $st.File, $state)
     }
     if ($script:StopAfterLastItem) { Write-DjLog "  stop_after_last_item: the autopilot stops after the last item (music keeps playing)." }
 }
@@ -1193,6 +1265,413 @@ function Get-FileSha256 {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+# ---------------------------------------------------------------------------
+# Telemetry: rows to Supabase dj_helper_events (anon key; never blocks playback)
+# ---------------------------------------------------------------------------
+
+$script:TelemetryWorkerScript = {
+    param($Queue, $Stats, $Url, $Key)
+    $pending = New-Object 'System.Collections.Generic.List[string]'
+    $backoff = 0.0
+    $nextTry = [DateTime]::UtcNow
+    $post = {
+        param([string]$Body)
+        $req = [System.Net.WebRequest]::Create($Url)
+        $req.Method = 'POST'
+        $req.Timeout = 4000
+        $req.ReadWriteTimeout = 4000
+        $req.ContentType = 'application/json'
+        $req.Headers['apikey'] = $Key
+        $req.Headers['Authorization'] = 'Bearer ' + $Key
+        $req.Headers['Prefer'] = 'return=minimal'
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+        $req.ContentLength = $bytes.Length
+        $rs = $req.GetRequestStream()
+        try { $rs.Write($bytes, 0, $bytes.Length) } finally { $rs.Close() }
+        $resp = $req.GetResponse()
+        $resp.Close()
+    }
+    while ($true) {
+        $item = $null
+        while ($pending.Count -lt 400 -and $Queue.TryDequeue([ref]$item)) { $pending.Add($item) }
+        while ($pending.Count -gt 300) { $pending.RemoveAt(0); $Stats.Dropped = [int]$Stats.Dropped + 1 }
+        if ($pending.Count -gt 0 -and [DateTime]::UtcNow -ge $nextTry) {
+            $batch = @($pending.ToArray() | Select-Object -First 50)
+            try {
+                & $post ('[' + ($batch -join ',') + ']')
+                $pending.RemoveRange(0, $batch.Count)
+                $Stats.Sent = [int]$Stats.Sent + $batch.Count
+                $backoff = 0.0
+            } catch {
+                $msg = $_.Exception.Message
+                $code = 0
+                try { if ($null -ne $_.Exception.InnerException -and $null -ne $_.Exception.InnerException.Response) { $code = [int]$_.Exception.InnerException.Response.StatusCode } } catch { }
+                if ($code -eq 0 -and $msg -match '\((\d{3})\)') { $code = [int]$Matches[1] }
+                $Stats.Failed = [int]$Stats.Failed + 1
+                $Stats.LastError = ("{0} {1}" -f $code, $msg)
+                if ($code -ge 400 -and $code -lt 500 -and $code -ne 408 -and $code -ne 429) {
+                    # A row the policy refuses: send the batch one by one once, then drop what still fails.
+                    foreach ($one in $batch) {
+                        try { & $post ('[' + $one + ']'); $Stats.Sent = [int]$Stats.Sent + 1 } catch { $Stats.Dropped = [int]$Stats.Dropped + 1 }
+                    }
+                    $pending.RemoveRange(0, $batch.Count)
+                } else {
+                    if ($backoff -le 0) { $backoff = 2.0 } else { $backoff = [Math]::Min(60.0, $backoff * 2.0) }
+                    $nextTry = [DateTime]::UtcNow.AddSeconds($backoff)
+                }
+            }
+        }
+        if ($Stats.Stop) {
+            if ($pending.Count -eq 0 -and $Queue.IsEmpty) { break }
+            if ([DateTime]::UtcNow -ge $Stats.StopBy) { break }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+}
+
+function Start-TelemetryWorker {
+    if (-not [bool]$script:Config.TelemetryEnabled) { Write-DjLog "Telemetry: off (TelemetryEnabled is false)."; return }
+    if (-not $script:Config.SupabaseAnonKey -or -not $script:Config.SupabaseUrl) { Write-DjLog "Telemetry: off (no SupabaseAnonKey in the config)."; return }
+    try {
+        $script:TelemetryQueue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+        $script:TelemetryStats = [hashtable]::Synchronized(@{ Sent = 0; Failed = 0; Dropped = 0; LastError = ''; Stop = $false; StopBy = [DateTime]::UtcNow })
+        $url = "{0}/rest/v1/{1}" -f $script:Config.SupabaseUrl, $script:Config.TelemetryTable
+        $rs = [runspacefactory]::CreateRunspace()
+        $rs.Open()
+        $ps = [powershell]::Create()
+        $ps.Runspace = $rs
+        [void]$ps.AddScript($script:TelemetryWorkerScript).AddArgument($script:TelemetryQueue).AddArgument($script:TelemetryStats).AddArgument($url).AddArgument($script:Config.SupabaseAnonKey)
+        $script:TelemetryPs = $ps
+        $script:TelemetryHandle = $ps.BeginInvoke()
+        Write-DjLog ("Telemetry: on -> {0} (event {1}; heartbeat every {2} s)." -f $script:Config.TelemetryTable, $script:Config.EventKey, $script:Config.HeartbeatSeconds)
+    } catch {
+        $script:TelemetryQueue = $null
+        Write-DjLog ("Telemetry: could not start ({0}); continuing without it." -f $_.Exception.Message)
+    }
+}
+
+function Stop-TelemetryWorker {
+    if ($null -eq $script:TelemetryStats -or $null -eq $script:TelemetryPs) { return }
+    try {
+        $script:TelemetryStats.StopBy = [DateTime]::UtcNow.AddSeconds(3)
+        $script:TelemetryStats.Stop = $true
+        [void]$script:TelemetryHandle.AsyncWaitHandle.WaitOne(3500)
+        $script:TelemetryPs.Dispose()
+    } catch { }
+}
+
+function Limit-Text {
+    param($Text, [int]$Max)
+    if ($null -eq $Text) { return $null }
+    $t = [string]$Text
+    if ($t.Length -gt $Max) { $t = $t.Substring(0, $Max) }
+    return $t
+}
+
+function Write-Telemetry {
+    # Enqueue only; the background runspace posts. Never throws, never waits.
+    param([string]$Kind, [string]$Title = '', [string]$Artist = '', [string]$Slot = '', [string]$Detail = '', $At = $null)
+    if ($null -eq $script:TelemetryQueue) { return }
+    try {
+        if ($null -eq $At) { $At = Get-Date }
+        $slotV = $null
+        if ($Slot -and $Slot -match '^[A-Za-z0-9_-]{1,16}$') { $slotV = $Slot }
+        $row = [ordered]@{
+            event_key = [string]$script:Config.EventKey
+            at        = ([DateTime]$At).ToString('yyyy-MM-ddTHH:mm:ss.fffzzz', [Globalization.CultureInfo]::InvariantCulture)
+            kind      = $Kind
+            title     = $(if ($Title) { Limit-Text $Title 200 } else { $null })
+            artist    = $(if ($Artist) { Limit-Text $Artist 200 } else { $null })
+            slot      = $slotV
+            detail    = $(if ($Detail) { Limit-Text $Detail 1000 } else { $null })
+        }
+        $script:TelemetryQueue.Enqueue(($row | ConvertTo-Json -Compress))
+    } catch { }
+}
+
+function Get-TelemetrySummary {
+    if ($null -eq $script:TelemetryStats) { return 'off' }
+    $q = 0
+    if ($null -ne $script:TelemetryQueue) { $q = $script:TelemetryQueue.Count }
+    $s = ("sent {0}, queued {1}, failed {2}, dropped {3}" -f $script:TelemetryStats.Sent, $q, $script:TelemetryStats.Failed, $script:TelemetryStats.Dropped)
+    if ($script:TelemetryStats.LastError -and [int]$script:TelemetryStats.Failed -gt 0) { $s += (" (last error: {0})" -f (Limit-Text $script:TelemetryStats.LastError 80)) }
+    return $s
+}
+
+function Send-Heartbeat {
+    $now = Get-Date
+    if ($null -ne $script:LastHeartbeatAt -and ($now - $script:LastHeartbeatAt).TotalSeconds -lt [int]$script:Config.HeartbeatSeconds) { return }
+    $script:LastHeartbeatAt = $now
+    $tc = ''
+    if ($null -ne $script:Track) {
+        $d = 'unknown'
+        if ($null -ne $script:Track.Duration) { $d = ("{0:n1}" -f $script:Track.Duration) }
+        $tc = ("; track_played={0:n1}s of {1}; clock={2}" -f $script:Track.PlayedSec, $d, $(if ($script:Track.Valid) { 'ok' } else { $script:Track.Why }))
+    }
+    $t = ''; $a = ''
+    if ($null -ne $script:Track) { $t = $script:Track.Title; $a = $script:Track.Artist }
+    Write-Telemetry -Kind 'heartbeat' -Title $t -Artist $a -Detail ("status={0}; spots={1}; songs_since_spot={2}; gap_min={3:n1}; sync={4}{5}" -f $script:CurrentStatus, [int]$script:State.spots_played, $script:SongsSinceSpot, (Get-GapMinutes), $script:LastSyncMessage, $tc)
+}
+
+# ---------------------------------------------------------------------------
+# Track durations and the track clock (early starts)
+# ---------------------------------------------------------------------------
+
+function ConvertTo-MatchKey { param($s) return ([regex]::Replace(([string]$s).ToLowerInvariant(), '[^a-z0-9]', '')) }
+
+function Test-LooseContains {
+    param([string]$A, [string]$B)
+    if (-not $A -or -not $B) { return $false }
+    if ($A -eq $B) { return $true }
+    if ([Math]::Min($A.Length, $B.Length) -lt 4) { return $false }
+    return ($A.IndexOf($B, [StringComparison]::Ordinal) -ge 0 -or $B.IndexOf($A, [StringComparison]::Ordinal) -ge 0)
+}
+
+function Read-TrackDurations {
+    $script:Durations = @()
+    $p = [string]$script:Config.TrackDurationsPath
+    if (-not $p -or -not (Test-Path -LiteralPath $p)) { Write-DjLog ("Track durations: none ({0} not found); spots stay on song boundaries." -f $p); return }
+    try {
+        $j = (Get-Content -LiteralPath $p -Raw -Encoding UTF8) | ConvertFrom-Json
+        $list = @()
+        foreach ($t in @(Get-Prop $j 'tracks' @())) {
+            $titles = @((ConvertTo-MatchKey (Get-Prop $t 'title' '')), (ConvertTo-MatchKey (Get-Prop $t 'catalog_title' ''))) | Where-Object { $_ }
+            $artists = @((ConvertTo-MatchKey (Get-Prop $t 'artist' '')), (ConvertTo-MatchKey (Get-Prop $t 'catalog_artist' ''))) | Where-Object { $_ }
+            $list += New-Object psobject -Property @{
+                Titles = @($titles); Artists = @($artists)
+                Label = ("{0} -- {1}" -f (Get-Prop $t 'title' ''), (Get-Prop $t 'artist' ''))
+                Seconds = [double](Get-Prop $t 'seconds' 0)
+                Confirmed = [bool](Get-Prop $t 'confirmed' $false)
+            }
+        }
+        $script:Durations = $list
+        Write-DjLog ("Track durations: {0} tracks ({1} unconfirmed) from {2}" -f $list.Count, @($list | Where-Object { -not $_.Confirmed }).Count, $p)
+    } catch {
+        Write-DjLog ("Track durations unreadable ({0}); spots stay on song boundaries." -f $_.Exception.Message)
+    }
+}
+
+function Get-TrackDuration {
+    # Title AND artist (loose). Returns the table entry or $null.
+    param([string]$Title, [string]$Artist)
+    $nt = ConvertTo-MatchKey $Title
+    $na = ConvertTo-MatchKey $Artist
+    if (-not $nt -or -not $na) { return $null }
+    $best = $null
+    $bestScore = -1
+    foreach ($d in $script:Durations) {
+        if ($d.Seconds -le 0) { continue }
+        $tScore = -1
+        foreach ($x in $d.Titles) {
+            if ($x -eq $nt) { $tScore = [Math]::Max($tScore, 1000 + $x.Length) }
+            elseif (Test-LooseContains $x $nt) { $tScore = [Math]::Max($tScore, $x.Length) }
+        }
+        if ($tScore -lt 0) { continue }
+        $aOk = $false
+        foreach ($y in $d.Artists) { if (Test-LooseContains $y $na) { $aOk = $true } }
+        if (-not $aOk) { continue }
+        if ($tScore -gt $bestScore) { $bestScore = $tScore; $best = $d }
+    }
+    return $best
+}
+
+function Start-SpotWatch {
+    $now = Get-Date
+    $snap = $null
+    try { $snap = Get-SessionSnapshot } catch { }
+    $key = $null; $st = 'unknown'
+    if ($null -ne $snap) { $key = $snap.Key; $st = $snap.Status }
+    $script:SpotWatch = @{ Key = $key; Title = ''; Artist = ''; ChangedAt = $null; PlayedSec = 0.0; LastAt = $now; LastStatus = $st; LastPoll = $now }
+}
+
+function Watch-TrackDuringSpot {
+    # Called from clip ticks: notices track changes and counts played time while a spot plays.
+    $w = $script:SpotWatch
+    if ($null -eq $w) { return }
+    $now = Get-Date
+    if (($now - $w.LastPoll).TotalMilliseconds -lt 250) { return }
+    $w.LastPoll = $now
+    $snap = $null
+    try { $snap = Get-SessionSnapshot } catch { return }
+    if ($null -eq $snap) { return }
+    $dt = ($now - $w.LastAt).TotalSeconds
+    if ($w.LastStatus -eq 'Playing' -and $dt -gt 0 -and $dt -lt 5) { $w.PlayedSec = [double]$w.PlayedSec + $dt }
+    $w.LastAt = $now
+    $w.LastStatus = $snap.Status
+    if ($snap.Key -and $snap.Key -ne $w.Key) {
+        $w.Key = $snap.Key
+        $w.Title = $snap.Title
+        $w.Artist = $snap.Artist
+        $w.ChangedAt = $now
+        $w.PlayedSec = 0.0
+        Write-DjLog ("  track change during the spot: {0} -- {1}" -f $snap.Title, $snap.Artist)
+    }
+}
+
+function Stop-SpotWatch {
+    if ($null -ne $script:SpotWatch) { Watch-TrackDuringSpot }
+    $script:PostSpot = $script:SpotWatch
+    $script:SpotWatch = $null
+}
+
+function Format-Sec { param([double]$S) $m = [Math]::Floor($S / 60.0); return ("{0}:{1:00.0}" -f [int]$m, ($S - 60.0 * $m)) }
+
+function Update-TrackClock {
+    # Keeps played seconds for the current song, counted from its detected start.
+    param($Snap, [bool]$Boundary, [DateTime]$Now)
+    if (-not $Snap.Key) { return }
+    $ps = $script:PostSpot
+    $script:PostSpot = $null
+    $newTrack = ($Boundary -or $null -eq $script:Track -or $Snap.Key -ne $script:Track.Key)
+    if (-not $newTrack) {
+        $t = $script:Track
+        if ($null -ne $ps -and $ps.Key -eq $t.Key -and $null -eq $ps.ChangedAt) {
+            $t.PlayedSec = [double]$t.PlayedSec + [double]$ps.PlayedSec
+            if ($Snap.Status -eq 'Playing') { $t.PlayedSec += [Math]::Max(0.0, ($Now - $ps.LastAt).TotalSeconds) }
+            $t.LastAt = $Now
+            $t.LastStatus = $Snap.Status
+            return
+        }
+        $dt = ($Now - $t.LastAt).TotalSeconds
+        $t.LastAt = $Now
+        if ($dt -lt 0) { $dt = 0 }
+        if ($Snap.Status -eq 'Playing') {
+            if ($dt -gt 5) { $dt = 5 }
+            $t.PlayedSec = [double]$t.PlayedSec + $dt
+        } elseif ($t.Valid) {
+            $t.OddPause = [double]$t.OddPause + $dt
+            if ($t.OddPause -ge [double]$script:Config.OddPauseSeconds) {
+                $t.Valid = $false; $t.Why = 'paused'
+                Write-DjLog ("  track clock: music {0} outside a spot; this song falls back to the song boundary." -f $Snap.Status)
+            }
+        }
+        if ($t.Valid -and $null -ne $t.Duration -and $t.PlayedSec -gt ($t.Duration + [double]$script:Config.TrackOverrunSeconds)) {
+            $t.Valid = $false; $t.Why = 'overran'
+            Write-DjLog ("  track clock: played {0:n1}s, past the table length {1:n1}s; boundary fallback for this song." -f $t.PlayedSec, $t.Duration)
+        }
+        return
+    }
+    $start = $Now
+    $played = 0.0
+    $how = 'seen at boundary'
+    $valid = $true
+    $why = ''
+    if ($null -ne $ps -and $ps.Key -eq $Snap.Key -and $null -ne $ps.ChangedAt) {
+        $start = $ps.ChangedAt
+        $played = [double]$ps.PlayedSec
+        if ($Snap.Status -eq 'Playing') { $played += [Math]::Max(0.0, ($Now - $ps.LastAt).TotalSeconds) }
+        $how = 'seen during a spot'
+    } elseif (-not $Boundary) {
+        $valid = $false; $why = 'start not seen'; $how = 'already playing when first seen'
+    }
+    $entry = Get-TrackDuration -Title $Snap.Title -Artist $Snap.Artist
+    $dur = $null
+    if ($null -ne $entry) { $dur = [double]$entry.Seconds }
+    elseif ($valid) { $valid = $false; $why = 'duration unknown' }
+    $script:Track = @{ Key = $Snap.Key; Title = $Snap.Title; Artist = $Snap.Artist; StartAt = $start; PlayedSec = $played; LastAt = $Now; LastStatus = $Snap.Status; Duration = $dur; Valid = $valid; Why = $why; OddPause = 0.0; StingerDone = @{} }
+    $durTxt = 'no table length'
+    if ($null -ne $entry) {
+        $durTxt = ("length {0}{1}" -f (Format-Sec $dur), $(if ($entry.Confirmed) { '' } else { ' (UNCONFIRMED)' }))
+        if ($valid) { $durTxt += ("; ends about {0}" -f $start.AddSeconds($dur - $played + ($Now - $start).TotalSeconds).ToString('HH:mm:ss')) }
+    }
+    $clock = 'early start ok'
+    if (-not $valid) { $clock = ("song-boundary fallback: {0}" -f $why) }
+    if ([bool]$script:Config.EarlyStartEnabled) { Write-DjLog ("  track clock: started {0} ({1}); {2}; {3}" -f $start.ToString('HH:mm:ss.fff'), $how, $durTxt, $clock) }
+    $detail = ("start={0}; how={1}; duration={2}; clock={3}" -f $start.ToString('HH:mm:ss.fff'), $how, $(if ($null -ne $dur) { ([double]$dur).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture) } else { 'unknown' }), $clock)
+    Write-Telemetry -Kind 'track_change' -Title $Snap.Title -Artist $Snap.Artist -Detail $detail -At $start
+}
+
+function Get-EarlyLeadSeconds {
+    # How long before the song's end the next due spot should start.
+    $overhead = ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0
+    $early = [double]$script:Config.EarlyStartSeconds + $overhead
+    $late = [double]$script:Config.EndOfTrackLeadSeconds
+    if ($script:FinalFlag) { return $late }
+    $cur = Get-FirstUnconsumed
+    if ($null -eq $cur) { return $early }
+    if ($cur.Kind -eq 'live') {
+        if ($cur.LeadIn -and [bool]$script:Config.SplitLeadInEarly) { return $early }
+        return $late
+    }
+    if ($cur.Mode -eq 'duck') { return $early }
+    return $late
+}
+
+function Get-DueStinger {
+    param($Snap, [double]$Remaining)
+    foreach ($st in @($script:Stingers)) {
+        if (-not $st.Id -or (Test-Consumed ('stinger:' + $st.Id))) { continue }
+        if (-not (Test-TrackMatch -Snap $Snap -Trigger $st.Track)) { continue }
+        $lead = $st.BeforeEnd
+        if ($st.Mode -eq 'duck') { $lead += ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0 }
+        if ($Remaining -gt $lead -or $Remaining -lt 1.0) { continue }
+        $path = Get-CannedPath $st.File ''
+        if (-not $path) {
+            Write-DjLog ("Stinger {0} due ({1:n1}s left in the song) but {2} is not recorded yet; skipped." -f $st.Id, $Remaining, $st.File)
+            Set-Consumed ('stinger:' + $st.Id); Save-State
+            continue
+        }
+        if (Test-SpotDueAtNextBoundary) {
+            Write-DjLog ("Stinger {0} skipped: a spot is due at this song's end." -f $st.Id)
+            Set-Consumed ('stinger:' + $st.Id); Save-State
+            continue
+        }
+        $plan = New-Plan -Files @($path) -Label ("stinger {0}: {1}" -f $st.Id, (Split-Path -Leaf $path)) -Action 'stinger'
+        $plan.Mode = $st.Mode
+        $plan.CannedId = 'stinger:' + $st.Id
+        return $plan
+    }
+    return $null
+}
+
+# ---------------------------------------------------------------------------
+# Live clips: Supabase manifest (primary), GitHub manifest (fallback)
+# ---------------------------------------------------------------------------
+
+function Test-LiveUrlAllowed {
+    param([string]$Url)
+    $prefix = [string]$script:Config.LiveUrlPrefix
+    if (-not $Url) { return $false }
+    if (-not $Url.StartsWith($prefix, [StringComparison]::Ordinal)) { return $false }
+    if ($Url.Contains('..') -or $Url.Contains('?') -or $Url.Contains('#') -or $Url.Contains('%') -or $Url.Contains('\')) { return $false }
+    if (-not $Url.EndsWith('.mp3', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    try {
+        $u = [Uri]$Url
+        $p = [Uri]$prefix
+        if ($u.Scheme -ne 'https' -or $u.Host -ne $p.Host) { return $false }
+        if (-not $u.AbsolutePath.StartsWith($p.AbsolutePath, [StringComparison]::Ordinal)) { return $false }
+    } catch { return $false }
+    return $true
+}
+
+function Read-SupabaseLive {
+    # Newest row per slot for tonight's event_key. Throws on failure.
+    $base = [string]$script:Config.SupabaseUrl
+    $key = [string]$script:Config.SupabaseAnonKey
+    $u = "{0}/rest/v1/{1}?select=id,event_key,slot,url,sha256,size_bytes,duration_s,created_at&event_key=eq.{2}&order=created_at.desc&limit=60" -f $base, $script:Config.SupabaseTable, [Uri]::EscapeDataString([string]$script:Config.EventKey)
+    $r = Invoke-HttpGet -Url $u -Accept 'application/json' -Headers @{ apikey = $key; Authorization = ('Bearer ' + $key) } -TimeoutMs 6000
+    $rows = @($r.Text | ConvertFrom-Json)
+    $out = @()
+    $seenSlots = @{}
+    foreach ($row in $rows) {
+        if ($null -eq $row) { continue }
+        $slot = [string](Get-Prop $row 'slot' '')
+        if (-not $slot -or $seenSlots.ContainsKey($slot)) { continue }
+        $seenSlots[$slot] = $true
+        $ca = Get-Prop $row 'created_at' ''
+        if ($ca -is [DateTime]) { $createdIso = ([DateTime]$ca).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ') } else { $createdIso = [string]$ca }
+        $size = 0
+        $sb = Get-Prop $row 'size_bytes' $null
+        if ($null -ne $sb) { $size = [long]$sb }
+        $out += New-Object psobject -Property @{
+            slot = $slot; event_key = [string](Get-Prop $row 'event_key' ''); url = [string](Get-Prop $row 'url' ''); file = ''
+            sha256 = [string](Get-Prop $row 'sha256' ''); size = $size; created_at = $createdIso
+            final = ($null -ne $script:Finale -and $slot -eq [string]$script:Finale.LiveSlot); example = $false; via = 'supabase'
+        }
+    }
+    return $out
+}
+
 function Get-SlotOrder {
     param([string]$Slot)
     if ($Slot -eq 'next') { return -1 }
@@ -1215,6 +1694,8 @@ function Test-LiveEntryShape {
     if ($ek -ne [string]$script:Config.EventKey) { return ("event_key '{0}' is not tonight's '{1}'" -f $ek, $script:Config.EventKey) }
     if (-not $file -and -not $url) { return 'no file/url' }
     if (-not $sha -and $size -le 0) { return 'no sha256 or size' }
+    if ($url -and -not (Test-LiveUrlAllowed $url)) { return ("url is not under {0} (or not a plain .mp3)" -f $script:Config.LiveUrlPrefix) }
+    if ([string](Get-Prop $Entry 'via' '') -eq 'supabase' -and $sha -notmatch '^[0-9a-fA-F]{64}$') { return 'supabase row without a sha256' }
     if ([bool](Get-Prop $Entry 'example' $false) -and -not [bool]$script:Config.AllowExampleLeaderboard) { return 'example clip (AllowExampleLeaderboard is false)' }
     $name = [IO.Path]::GetFileName(($file, $url | Where-Object { $_ } | Select-Object -First 1))
     if (-not $name.StartsWith($slot + '-')) { return ("file name '{0}' does not start with slot '{1}-'" -f $name, $slot) }
@@ -1226,12 +1707,13 @@ function Test-LiveEntryShape {
 function Invoke-HttpGet {
     # Small HttpWebRequest wrapper (same behavior on PS 5.1 and 7): supports ETag / 304
     # and streams to a temp file. Returns @{ Status; ETag; Text }.
-    param([string]$Url, [string]$Accept = '*/*', [string]$ETag = '', [string]$OutFile = '')
+    param([string]$Url, [string]$Accept = '*/*', [string]$ETag = '', [string]$OutFile = '', [hashtable]$Headers = $null, [int]$TimeoutMs = 20000)
     $req = [System.Net.WebRequest]::Create($Url)
     $req.Method = 'GET'
     $req.UserAgent = 'DJElfKingAutopilot/2.0'
     $req.Accept = $Accept
-    $req.Timeout = 20000
+    $req.Timeout = $TimeoutMs
+    if ($null -ne $Headers) { foreach ($hk in $Headers.Keys) { $req.Headers[[string]$hk] = [string]$Headers[$hk] } }
     $req.ReadWriteTimeout = 30000
     $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
     $req.Headers['Cache-Control'] = 'no-cache'
@@ -1275,7 +1757,7 @@ function Get-GitHubApiUrl {
 }
 
 function Test-ApiUsable {
-    if ($script:Config.LiveSource -ne 'github' -or -not [bool]$script:Config.UseGitHubApi) { return $false }
+    if (@('github', 'supabase') -notcontains $script:Config.LiveSource -or -not [bool]$script:Config.UseGitHubApi) { return $false }
     if ($null -ne $script:ApiBackoffUntil -and (Get-Date) -lt $script:ApiBackoffUntil) { return $false }
     return $true
 }
@@ -1345,13 +1827,52 @@ function Read-LiveManifest {
 
 function Sync-LiveClips {
     try {
-        $m = Read-LiveManifest
+        $entries = @()
+        $m = $null
+        $useSupa = ($script:Config.LiveSource -eq 'supabase' -and $script:Config.SupabaseAnonKey)
+        if ($script:Config.LiveSource -eq 'supabase' -and -not $script:Config.SupabaseAnonKey -and -not $script:RejectedLogged.ContainsKey('nosupakey')) {
+            $script:RejectedLogged['nosupakey'] = $true
+            Write-DjLog "LiveSource is 'supabase' but SupabaseAnonKey is empty; using the GitHub manifest only."
+        }
+        $supaOk = $false
+        if ($useSupa) {
+            try {
+                $entries += @(Read-SupabaseLive)
+                $supaOk = $true
+                if ($script:SupabaseFailing) { Write-DjLog "Supabase live-clip list is reachable again." }
+                $script:SupabaseFailing = $false
+            } catch {
+                $script:SupabaseFailing = $true
+                if ($null -eq $script:SupabaseErrorLoggedAt -or ((Get-Date) - $script:SupabaseErrorLoggedAt).TotalSeconds -ge 60) {
+                    $script:SupabaseErrorLoggedAt = Get-Date
+                    Write-Telemetry -Kind 'sync_error' -Detail ("supabase: {0}" -f $_.Exception.Message)
+                    Write-DjLog ("Supabase live-clip read failed ({0}); the GitHub manifest is the fallback." -f $_.Exception.Message)
+                }
+            }
+        }
+        $ghEvery = [int]$script:Config.GitHubManifestIntervalSeconds
+        if (-not $supaOk) { $ghEvery = 60 }
+        $needGh = (-not $useSupa) -or ([bool]$script:Config.GitHubManifestFallback -and ($null -eq $script:LastGitHubManifestAt -or ((Get-Date) - $script:LastGitHubManifestAt).TotalSeconds -ge $ghEvery))
+        if ($needGh) {
+            try {
+                $m = Read-LiveManifest
+                $script:LastGitHubManifestAt = Get-Date
+                foreach ($ge in @(Get-Prop $m 'live' @())) { $entries += $ge }
+            } catch {
+                $script:LastGitHubManifestAt = Get-Date
+                if (-not $supaOk) { throw }
+                Write-DjLog ("GitHub manifest fallback read failed ({0}); Supabase list is fine." -f $_.Exception.Message)
+            }
+        }
+        $viaNow = $script:ManifestVia
+        if ($supaOk) { $viaNow = 'supabase' }
         $liveDir = Join-Path (Join-Path $script:Config.CacheDir 'live') (([string]$script:Config.EventKey) -replace '[^A-Za-z0-9_.-]', '_')
         Ensure-Directory $liveDir
         $verified = @()
         $newCount = 0
         $finalEntry = $false
-        foreach ($e in @(Get-Prop $m 'live' @())) {
+        $namesDone = @{}
+        foreach ($e in $entries) {
             $why = Test-LiveEntryShape $e
             $file = [string](Get-Prop $e 'file' '')
             $url = [string](Get-Prop $e 'url' '')
@@ -1365,6 +1886,10 @@ function Sync-LiveClips {
                 continue
             }
             $name = [IO.Path]::GetFileName(($file, $url | Where-Object { $_ } | Select-Object -First 1))
+            if ($namesDone.ContainsKey($name)) { continue }
+            $namesDone[$name] = $true
+            $eVia = [string](Get-Prop $e 'via' '')
+            if (-not $eVia) { $eVia = $script:ManifestVia }
             $dest = Join-Path $liveDir $name
             $sha = ([string](Get-Prop $e 'sha256' '')).ToLowerInvariant()
             $size = [long](Get-Prop $e 'size' 0)
@@ -1402,7 +1927,8 @@ function Sync-LiveClips {
                 if ($null -ne $createdLocal) {
                     $lag = (" | published {0} | publish->seen {1:n0} s" -f $createdLocal.ToLocalTime().ToString('HH:mm:ss'), ([DateTimeOffset]$seenAt - $createdLocal).TotalSeconds)
                 }
-                Write-DjLog ("LIVE CLIP FIRST SEEN in manifest (via {0}): slot {1} -> {2}{3}" -f $script:ManifestVia, $e.slot, $name, $lag)
+                Write-DjLog ("LIVE CLIP FIRST SEEN in manifest (via {0}): slot {1} -> {2}{3}" -f $eVia, $e.slot, $name, $lag)
+                Write-Telemetry -Kind 'clip_seen' -Slot ([string]$e.slot) -Detail ("{0} via {1}{2}" -f $name, $eVia, $lag)
             }
             $isFinal = [bool](Get-Prop $e 'final' $false)
             if ($isFinal) { $finalEntry = $true }
@@ -1426,25 +1952,29 @@ function Sync-LiveClips {
             $kk = 'kept:' + $old.Name
             if (-not $script:RejectedLogged.ContainsKey($kk)) {
                 $script:RejectedLogged[$kk] = $true
-                Write-DjLog ("Keeping verified live clip {0}: this manifest copy (via {1}) does not list it (stale raw copy?)." -f $old.Name, $script:ManifestVia)
+                Write-DjLog ("Keeping verified live clip {0}: this listing (via {1}) does not include it (stale copy?)." -f $old.Name, $viaNow)
             }
         }
         $script:LiveClips = $verified
         $topFinal = $false
-        $topFinal = [bool](Get-Prop $m 'final' $false)
-        $mEvent = [string](Get-Prop $m 'event_key' '')
+        $mEvent = ''
+        if ($null -ne $m) {
+            $topFinal = [bool](Get-Prop $m 'final' $false)
+            $mEvent = [string](Get-Prop $m 'event_key' '')
+        }
         if ($topFinal -and $mEvent -and $mEvent -ne [string]$script:Config.EventKey) { $topFinal = $false }
         if (($topFinal -or $finalEntry) -and -not $script:FinalFlag) {
             $script:FinalFlag = $true
             Write-DjLog "FINAL flag is set in the manifest: finale at the next song boundary."
         }
         $script:LastSyncAt = Get-Date
-        $script:LastSyncMessage = ("OK via {0}, {1} live clip(s) verified" -f $script:ManifestVia, $verified.Count)
+        $script:LastSyncMessage = ("OK via {0}, {1} live clip(s) verified" -f $viaNow, $verified.Count)
         if ($newCount -gt 0) { $script:LastSyncMessage += (", {0} new" -f $newCount) }
     } catch {
         $script:LastSyncAt = Get-Date
         $script:LastSyncMessage = ("FAILED ({0})" -f $_.Exception.Message)
         Write-DjLog ("Sync failed, keeping what we have: {0}" -f $_.Exception.Message)
+        Write-Telemetry -Kind 'sync_error' -Detail ([string]$_.Exception.Message)
     }
 }
 
@@ -1829,6 +2359,7 @@ function Wait-WithBed {
     $until = (Get-Date).AddMilliseconds($Ms)
     while ($script:Running -and (Get-Date) -lt $until) {
         Update-UpdateBed
+        Watch-TrackDuringSpot
         Start-Sleep -Milliseconds 20
     }
 }
@@ -1966,48 +2497,83 @@ function Invoke-OpenerTick {
     }
 }
 
+function Invoke-SpotTick {
+    param([double]$Pos)
+    Watch-TrackDuringSpot
+    if ($script:SpotTickBed) { Update-UpdateBed }
+    if ($script:SpotTickOpener) { Invoke-OpenerTick -ClipPos $Pos }
+    $sp = $script:SplitPending
+    if ($null -ne $sp -and -not $sp.Done -and ((Get-Date) -ge $sp.At -or ($null -ne $script:SpotWatch -and $null -ne $script:SpotWatch.ChangedAt))) {
+        # SplitPauseAt 'songend': pause right at the song end, under the rest of the lead-in.
+        $sp.Done = $true
+        Write-DjLog ("  split: song end reached during the lead-in (clip {0:n2}s); pausing the music now." -f $Pos)
+        if ($script:IsDryRun) { Write-DjLog "  DRY RUN: would fade the outro out and pause here."; return }
+        if ($script:VolumeHeld) { Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 0.0 -Ms ([int]$script:Config.PauseFadeDownMs) -Label 'outro down to silence before pause' }
+        $sp.How = Pause-BrowserMusic
+    }
+}
+
 function Invoke-Spot {
-    param([string]$Reason)
-    $plan = $null
-    try { $plan = Get-SpotPlan } catch { Write-DjLog ("Could not pick a spot: {0}" -f $_.Exception.Message) }
+    # $SongEndAt: estimated end of the current song when the spot starts early (track clock);
+    # $Plan: a ready plan (stingers); otherwise the next spot is picked from the run of show.
+    param([string]$Reason, $SongEndAt = $null, $Plan = $null)
+    $plan = $Plan
+    if ($null -eq $plan) {
+        try { $plan = Get-SpotPlan } catch { Write-DjLog ("Could not pick a spot: {0}" -f $_.Exception.Message) }
+    }
     if ($null -eq $plan -or @($plan.Files).Count -eq 0) {
         Write-DjLog ("Spot due ({0}) but nothing is playable; letting the music run." -f $Reason)
-        Reset-Gap
+        if ($null -eq $Plan) { Reset-Gap }
         return
     }
+    $isStinger = ($plan.Action -eq 'stinger')
     $mode = Normalize-PlayMode ([string]$plan.Mode) (Get-DefaultPlayMode $plan.Action)
     $plan.Mode = $mode
+    $early = ($null -ne $SongEndAt)
+    $earlySplit = ($early -and [bool]$plan.Split -and [bool]$script:Config.SplitLeadInEarly -and $mode -eq 'pause' -and @($plan.Files).Count -ge 1)
     Write-DjLog ("SPOT ({0}): {1}  [mode={2}]" -f $Reason, $plan.Label, $mode)
+    if ($early) { Write-DjLog ("  early start: song ends about {0}" -f ([DateTime]$SongEndAt).ToString('HH:mm:ss.fff')) }
+    if ($earlySplit) { Write-DjLog ("  split early: lead-in ducked under the outro; music pauses at {0}" -f $(if ($script:Config.SplitPauseAt -eq 'songend') { 'the song end' } else { 'the song end or the lead-in end, whichever is later' })) }
+    $spotKind = 'spot'
+    if ($isStinger) { $spotKind = 'stinger' }
+    Write-Telemetry -Kind 'spot_start' -Slot ([string]$(if ($plan.LiveSlot) { $plan.LiveSlot } elseif ($plan.CannedId -and -not $isStinger) { $plan.CannedId } else { '' })) -Detail ("{0}: {1}; mode={2}; reason={3}{4}" -f $spotKind, $plan.Label, $mode, $Reason, $(if ($early) { "; song_end_est=" + ([DateTime]$SongEndAt).ToString('HH:mm:ss.fff') } else { '' }))
     if ($plan.LiveName) {
         $seen = $null
         if ($script:LiveSeen.ContainsKey($plan.LiveName)) { $seen = $script:LiveSeen[$plan.LiveName] }
-        if ($null -ne $seen) { Write-DjLog ("  LIVE CLIP PLAYING: {0} (first seen {1}, {2:n1} min ago)" -f $plan.LiveName, $seen.ToString('HH:mm:ss'), ((Get-Date) - $seen).TotalMinutes) }
+        if ($null -ne $seen) {
+            Write-DjLog ("  LIVE CLIP PLAYING: {0} (first seen {1}, {2:n1} min ago)" -f $plan.LiveName, $seen.ToString('HH:mm:ss'), ((Get-Date) - $seen).TotalMinutes)
+            Write-Telemetry -Kind 'clip_played' -Slot ([string]$plan.LiveSlot) -Detail ("{0}; first seen {1}" -f $plan.LiveName, $seen.ToString('HH:mm:ss.fff'))
+        }
     }
     $how = ''
     $played = $false
     $voiceVol = [double]$script:Config.Volume
-    $special = ([bool]$plan.Split -or [bool]$plan.Bed -or $null -ne $plan.SkipNext)
     $opened = @()
     $bedOn = $false
     $openerRestored = $false
+    $splitPaused = $false
     $script:Opener = $null
+    $script:SpotTickBed = $false
+    $script:SpotTickOpener = $false
+    $script:SplitPending = $null
+    Start-SpotWatch
     try {
-        if ($special) {
-            # Open every file before touching the music (tight join; a bad file never strands a pause).
-            foreach ($f in @($plan.Files)) {
-                try { $opened += (Open-ClipPlayer -Path $f -Volume 0) }
-                catch { Write-DjLog ("  could not open {0} ({1}); skipping that part." -f $f, $_.Exception.Message) }
-            }
-            if ($opened.Count -eq 0) { throw "no part of this spot could be opened" }
+        # Open every file before touching the music (tight join; a bad file never strands a pause).
+        foreach ($f in @($plan.Files)) {
+            try { $opened += (Open-ClipPlayer -Path $f -Volume 0) }
+            catch { Write-DjLog ("  could not open {0} ({1}); skipping that part." -f $f, $_.Exception.Message) }
         }
+        if ($opened.Count -eq 0) { throw "no part of this spot could be opened" }
+        if ($earlySplit -and $opened.Count -lt 2) { $earlySplit = $false; $mode = 'duck'; Write-DjLog "  only the lead-in is playable; it plays ducked and the music keeps going." }
+
         if ($script:IsDryRun) {
-            if ($mode -eq 'duck') {
+            if ($mode -eq 'duck' -or $earlySplit) {
                 $voiceVol = [double]$script:Config.DuckVoiceVolume
                 Write-DjLog ("  DRY RUN: would duck the browser to {0:n0}% (no volume change, music keeps playing)." -f (100.0 * [double]$script:Config.DuckLevel))
             } else {
                 Write-DjLog "  DRY RUN: would pause the browser, play this clip, then fade back in."
             }
-        } elseif ($mode -eq 'duck') {
+        } elseif ($mode -eq 'duck' -or $earlySplit) {
             if (Enter-BrowserVolume) {
                 $duck = [double]$script:Config.DuckLevel
                 Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$script:Config.FadeDownMs) -Label ("down to {0:n0}%" -f (100.0 * $duck))
@@ -2015,6 +2581,7 @@ function Invoke-Spot {
                 $voiceVol = [double]$script:Config.DuckVoiceVolume
             } else {
                 Write-DjLog "  falling back to a full pause for this spot."
+                $earlySplit = $false
                 $how = Pause-BrowserMusic
             }
         } else {
@@ -2025,44 +2592,71 @@ function Invoke-Spot {
             $how = Pause-BrowserMusic
         }
 
-        if ([bool]$plan.Bed -and $mode -eq 'pause' -and $script:Running) {
+        if (-not $earlySplit -and [bool]$plan.Bed -and $mode -eq 'pause' -and $script:Running) {
             if ($script:IsDryRun) { Write-DjLog "  DRY RUN: would start the update bed under this board (music is not paused in dry-run mode)." }
             else { $bedOn = Start-UpdateBed }
         }
 
-        if ($special) {
-            $count = $opened.Count
-            for ($i = 0; $i -lt $count; $i++) {
-                $clip = $opened[$i]
-                if (-not $script:Running) { break }
-                $tick = $null
-                if ($bedOn) { $tick = { param($pos) Update-UpdateBed } }
-                if ($i -eq 0 -and $null -ne $plan.SkipNext -and $mode -eq 'duck') {
-                    Initialize-OpenerSkip -Clip $clip -Spec $plan.SkipNext
-                    $tick = { param($pos) Invoke-OpenerTick -ClipPos $pos }
+        $count = $opened.Count
+        for ($i = 0; $i -lt $count; $i++) {
+            $clip = $opened[$i]
+            if (-not $script:Running) { break }
+            if ($earlySplit -and $i -eq 1 -and $null -ne $script:SplitPending -and $script:SplitPending.Done) {
+                $how = [string]$script:SplitPending.How
+                $splitPaused = $true
+                $voiceVol = [double]$script:Config.Volume
+                if ([bool]$plan.Bed -and $script:Running -and -not $script:IsDryRun) { $bedOn = Start-UpdateBed }
+                if ($bedOn) { Wait-UpdateBedLead }
+            }
+            if ($earlySplit -and $i -eq 1 -and -not $splitPaused) {
+                # Lead-in done, music still playing (ducked): pause at the song end, or now if that already passed.
+                $pauseAt = ([DateTime]$SongEndAt).AddSeconds(-[double]$script:Config.SplitPauseLeadSeconds)
+                $waited = 0.0
+                $t0 = Get-Date
+                while ($script:Running -and (Get-Date) -lt $pauseAt) {
+                    Watch-TrackDuringSpot
+                    if ($null -ne $script:SpotWatch -and $null -ne $script:SpotWatch.ChangedAt) { Write-DjLog "  split: the next song already started; pausing now."; break }
+                    Start-Sleep -Milliseconds 40
                 }
-                if ($i -eq 0 -and $bedOn) { Wait-UpdateBedLead }
-                if ($i -gt 0 -and [int]$script:Config.LiveJoinGapMs -gt 0) { Wait-WithBed -Ms ([int]$script:Config.LiveJoinGapMs) }
-                if ($i -gt 0) { Write-DjLog ("  join -> part {0} of {1}" -f ($i + 1), $count) }
-                $opened[$i] = $null
-                Play-ClipPlayer -Clip $clip -Volume $voiceVol -OnTick $tick -NoTail:($i -lt ($count - 1))
-                $script:RecentFiles = @($script:RecentFiles + $clip.Path | Select-Object -Last 4)
-                $played = $true
+                $waited = ((Get-Date) - $t0).TotalSeconds
+                Write-DjLog ("  split: pausing the music now (waited {0:n2}s after the lead-in; song end est {1})" -f $waited, ([DateTime]$SongEndAt).ToString('HH:mm:ss.fff'))
+                if ($script:IsDryRun) {
+                    Write-DjLog "  DRY RUN: would fade the outro out and pause here."
+                } else {
+                    if ($script:VolumeHeld) { Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 0.0 -Ms ([int]$script:Config.PauseFadeDownMs) -Label 'outro down to silence before pause' }
+                    $how = Pause-BrowserMusic
+                }
+                $splitPaused = $true
+                $voiceVol = [double]$script:Config.Volume
+                if ([bool]$plan.Bed -and $script:Running -and -not $script:IsDryRun) { $bedOn = Start-UpdateBed }
+                if ($bedOn) { Wait-UpdateBedLead }
             }
-            if ($null -ne $script:Opener) {
-                if (-not $script:Opener.Skipped) { Write-DjLog "  opener: the clip ended before the planned Next (check the clip length)." }
-                if (-not $script:Opener.Restored) { Restore-OpenerVolume -Why 'clip ended first' }
-                $openerRestored = [bool]$script:Opener.Restored
+            $script:SpotTickBed = $bedOn
+            $script:SpotTickOpener = $false
+            if ($i -eq 0 -and $null -ne $plan.SkipNext -and $mode -eq 'duck') {
+                Initialize-OpenerSkip -Clip $clip -Spec $plan.SkipNext
+                $script:SpotTickOpener = $true
             }
-        } else {
-            foreach ($f in @($plan.Files)) {
-                if (-not $script:Running) { break }
-                Play-Mp3File -Path $f -Volume $voiceVol
-                $script:RecentFiles = @($script:RecentFiles + $f | Select-Object -Last 4)
-                $played = $true
+            if ($i -eq 0 -and $bedOn) { Wait-UpdateBedLead }
+            if ($i -gt 0 -and -not ($earlySplit -and $i -eq 1) -and [int]$script:Config.LiveJoinGapMs -gt 0) { Wait-WithBed -Ms ([int]$script:Config.LiveJoinGapMs) }
+            if ($i -gt 0) { Write-DjLog ("  join -> part {0} of {1}" -f ($i + 1), $count) }
+            $opened[$i] = $null
+            if ($earlySplit -and $i -eq 0 -and $script:Config.SplitPauseAt -eq 'songend') {
+                $script:SplitPending = @{ At = ([DateTime]$SongEndAt).AddSeconds(-[double]$script:Config.SplitPauseLeadSeconds); Done = $false; How = '' }
             }
+            $tick = { param($pos) Invoke-SpotTick -Pos $pos }
+            Play-ClipPlayer -Clip $clip -Volume $voiceVol -OnTick $tick -NoTail:($i -lt ($count - 1))
+            $script:RecentFiles = @($script:RecentFiles + $clip.Path | Select-Object -Last 4)
+            $played = $true
+        }
+        $script:SpotTickOpener = $false
+        if ($null -ne $script:Opener) {
+            if (-not $script:Opener.Skipped) { Write-DjLog "  opener: the clip ended before the planned Next (check the clip length)." }
+            if (-not $script:Opener.Restored) { Restore-OpenerVolume -Why 'clip ended first' }
+            $openerRestored = [bool]$script:Opener.Restored
         }
         if ($bedOn) { Stop-UpdateBed -Why 'board finished'; $bedOn = $false }
+        $script:SpotTickBed = $false
 
         if (-not $script:IsDryRun -and $script:Running -and $script:VolumeHeld -and -not $how -and -not $openerRestored) {
             # Duck mode, still playing: short tail, then fade back up.
@@ -2074,6 +2668,10 @@ function Invoke-Spot {
     } catch {
         Write-DjLog ("Spot playback failed: {0}" -f $_.Exception.Message)
     } finally {
+        $script:SpotTickBed = $false
+        $script:SpotTickOpener = $false
+        if ($null -ne $script:SplitPending -and $script:SplitPending.Done -and -not $how) { $how = [string]$script:SplitPending.How }
+        $script:SplitPending = $null
         # The bed is always gone BEFORE Apple Music resumes (Jeff's rule: the bed never overlaps music).
         try { Stop-UpdateBed -Why 'before resume' } catch { }
         foreach ($c in $opened) { Close-ClipPlayer $c }
@@ -2093,6 +2691,14 @@ function Invoke-Spot {
             }
         }
         if ($script:VolumeHeld) { Restore-BrowserVolume }
+        Stop-SpotWatch
+    }
+    Write-Telemetry -Kind 'spot_end' -Slot ([string]$(if ($plan.LiveSlot) { $plan.LiveSlot } elseif ($plan.CannedId -and -not $isStinger) { $plan.CannedId } else { '' })) -Detail ("{0}: {1}; played={2}" -f $spotKind, $plan.Label, $played)
+    if ($isStinger) {
+        # Stingers ride between songs: no cadence reset, not counted as a spot.
+        Set-Consumed $plan.CannedId
+        Save-State
+        return
     }
     # Apply even on a playback error, so a broken file is not retried forever.
     try { Apply-SpotPlan $plan } catch { Write-DjLog ("State update failed: {0}" -f $_.Exception.Message) }
@@ -2206,25 +2812,37 @@ function Step-Autopilot {
             Write-DjLog ("Track change ({0} since last spot): {1}" -f $script:SongsSinceSpot, $script:CurrentTitle)
         }
     }
+    $boundarySeen = $boundary -or ($null -ne $script:Track -and $snap.Key -and $snap.Key -ne $script:Track.Key -and $null -ne $script:LastTrackChangeAt -and ($now - $script:LastTrackChangeAt).TotalSeconds -lt 2)
+    Update-TrackClock -Snap $snap -Boundary $boundarySeen -Now $now
 
     # Opener marker: the first item waits for its song (title AND artist). Pre-show songs get nothing.
     $openerItem = Get-PendingOpener
     if ($null -ne $openerItem) {
+        $after = [double](Get-Prop $openerItem.Trigger 'after_seconds' 0)
         if ($boundary) {
             if (Test-TrackMatch -Snap $snap -Trigger $openerItem.Trigger) {
                 $script:OpenerSeenAt = $now
-                Write-DjLog ("OPENER MARKER matched: {0}" -f $script:CurrentTitle)
+                if ($after -gt 0) { Write-DjLog ("OPENER MARKER matched: {0}; spot {1} fires {2:n0} s into the song" -f $script:CurrentTitle, $openerItem.Id, $after) }
+                else { Write-DjLog ("OPENER MARKER matched: {0}" -f $script:CurrentTitle) }
             } else {
                 Write-DjLog ("  not the opener (pre-show): {0}; spot {1} waits for '{2}' by '{3}'" -f $script:CurrentTitle, $openerItem.Id, (Get-Prop $openerItem.Trigger 'title' ''), (Get-Prop $openerItem.Trigger 'artist' ''))
             }
         }
         if ($null -ne $script:OpenerSeenAt) {
-            if ($snap.Status -eq 'Playing' -and (Test-TrackMatch -Snap $snap -Trigger $openerItem.Trigger)) {
+            $isMatch = Test-TrackMatch -Snap $snap -Trigger $openerItem.Trigger
+            if ($snap.Status -eq 'Playing' -and $isMatch) {
+                $intoSong = ($now - $script:OpenerSeenAt).TotalSeconds
+                if ($null -ne $script:Track -and $script:Track.Key -eq $snap.Key) { $intoSong = [double]$script:Track.PlayedSec }
+                if ($intoSong -ge $after) {
+                    $script:OpenerSeenAt = $null
+                    if ($after -gt 0) { Invoke-Spot -Reason ("opener marker, {0:n1}s into the song" -f $intoSong) }
+                    else { Invoke-Spot -Reason 'opener marker' }
+                    return
+                }
+            } elseif (-not $isMatch -and $snap.Key) {
+                Write-DjLog "  opener song changed before the opener fired; waiting for it again."
                 $script:OpenerSeenAt = $null
-                Invoke-Spot -Reason 'opener marker'
-                return
-            }
-            if (($now - $script:OpenerSeenAt).TotalSeconds -gt 8) { $script:OpenerSeenAt = $null }
+            } elseif ($after -le 0 -and ($now - $script:OpenerSeenAt).TotalSeconds -gt 8) { $script:OpenerSeenAt = $null }
         }
         $waitFrom = $script:StartedAt
         if ($null -ne $script:FirstPlayingAt) { $waitFrom = $script:FirstPlayingAt }
@@ -2253,13 +2871,30 @@ function Step-Autopilot {
         }
     }
 
-    # 3. Pre-end trigger: pause in the last second of the song, so the next song does not bleed in.
-    if ([bool]$script:Config.UseTimelineForTrackEnd -and $snap.HasTimeline -and $snap.Status -eq 'Playing') {
-        $remaining = $snap.EndSec - $snap.PositionSec
-        if ($remaining -le [double]$script:Config.EndOfTrackLeadSeconds -and $remaining -ge -2 -and (Test-SpotDueAtNextBoundary)) {
+    # 3. Pre-end trigger: start early (stingers, ducked spots and split lead-ins ~EarlyStartSeconds before
+    #    the end; plain pauses in the last second). Remaining time comes from the timeline when the player
+    #    reports one, otherwise from the duration table counted from the detected track start.
+    $remaining = $null
+    $remSrc = ''
+    if ($snap.Status -eq 'Playing') {
+        if ([bool]$script:Config.UseTimelineForTrackEnd -and $snap.HasTimeline) {
+            $remaining = $snap.EndSec - $snap.PositionSec; $remSrc = 'timeline'
+        } elseif ([bool]$script:Config.EarlyStartEnabled -and $null -ne $script:Track -and $script:Track.Valid -and $script:Track.Key -eq $snap.Key -and $null -ne $script:Track.Duration) {
+            $remaining = [double]$script:Track.Duration - [double]$script:Track.PlayedSec; $remSrc = 'duration table'
+        }
+    }
+    if ($null -ne $remaining -and $null -eq $openerItem) {
+        $st = Get-DueStinger -Snap $snap -Remaining $remaining
+        if ($null -ne $st) {
+            Invoke-Spot -Reason ("stinger, {0:n1}s left ({1})" -f $remaining, $remSrc) -Plan $st -SongEndAt $now.AddSeconds([Math]::Max(0.0, $remaining))
+            return
+        }
+        $lead = [double]$script:Config.EndOfTrackLeadSeconds
+        if ($remSrc -eq 'duration table' -or [bool]$script:Config.EarlyStartEnabled) { $lead = Get-EarlyLeadSeconds }
+        if ($remaining -le $lead -and $remaining -ge -2 -and (Test-SpotDueAtNextBoundary)) {
             $script:SongsSinceSpot += 1
-            Invoke-Spot -Reason ("end of track, {0:n1}s left" -f $remaining)
-            # The boundary right after resume belongs to the song we just counted.
+            Invoke-Spot -Reason ("early start, {0:n1}s left ({1})" -f $remaining, $remSrc) -SongEndAt $now.AddSeconds([Math]::Max(0.0, $remaining))
+            # The boundary right after the spot belongs to the song we just counted.
             $script:SkipChangeUntil = (Get-Date).AddSeconds(45)
             return
         }
@@ -2376,6 +3011,8 @@ try {
 }
 Read-State
 Sync-MissingCanned
+Read-TrackDurations
+Start-TelemetryWorker
 Initialize-MediaSessionApi
 Initialize-BrowserVolume
 Initialize-SvclBackend
@@ -2387,7 +3024,12 @@ if ($null -ne $pendingOpener) {
 } else {
     Write-DjLog "Autopilot running. Start the Apple Music playlist; the welcome plays at the first song change (talking over the intro)."
 }
-Write-DjLog "Apple Music web typically does not report song position, so spots fire right after the next song starts ('song boundary')."
+if ([bool]$script:Config.EarlyStartEnabled) {
+    Write-DjLog ("Early starts: on. Apple Music web reports no position, so the helper counts played time from each detected track start against the duration table; ducked spots, split lead-ins and stingers start about {0:n0} s before the song ends. Unknown or paused songs fall back to the song boundary." -f [double]$script:Config.EarlyStartSeconds)
+} else {
+    Write-DjLog "Apple Music web typically does not report song position, so spots fire right after the next song starts ('song boundary')."
+}
+Write-Telemetry -Kind 'go_live' -Detail ("mode={0}; config={1}; run_of_show={2}; live_source={3}; early_start={4}; host={5}" -f $(if ($script:IsDryRun) { 'dry' } else { 'live' }), (Split-Path -Leaf $script:ConfigFileUsed), (Split-Path -Leaf ([string]$script:Config.RunOfShowPath)), $script:Config.LiveSource, [bool]$script:Config.EarlyStartEnabled, $env:COMPUTERNAME)
 
 $lastSync = Get-Date
 $lastStatus = Get-Date
@@ -2399,6 +3041,7 @@ try {
                 $lastSync = Get-Date
             }
             Step-Autopilot
+            Send-Heartbeat
             if (((Get-Date) - $lastStatus).TotalSeconds -ge [int]$script:Config.StatusEverySeconds) {
                 Write-Status
                 $lastStatus = Get-Date
@@ -2416,5 +3059,8 @@ try {
 } finally {
     try { Stop-UpdateBed -Why 'helper exiting' } catch { }
     if ($script:VolumeHeld) { Restore-BrowserVolume }
+    Write-Telemetry -Kind 'heartbeat' -Detail 'helper exiting'
+    Write-DjLog ("Telemetry: {0}" -f (Get-TelemetrySummary))
+    Stop-TelemetryWorker
 }
 Write-DjLog "DJ Elf King is off the air. Stay festive."

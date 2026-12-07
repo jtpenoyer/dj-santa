@@ -64,6 +64,16 @@ Plain live clips (no lead-in) also get the bed by default; `"bed": false` on an 
 
 `helper/Start-DryRun.bat` → `config.dryrun.json` (real duck/pause/skip, `EventKey` **clb-dryrun-1**, `SyncIntervalSeconds` 20, `-ResetState`) → `helper/run-of-show.dryrun.json` (spot 1 opener on Nat King Cole with the mid-clip skip, spot 2 rule-two door ducked at the night cadence, spot 3 split live board; `stop_after_last_item`). The night list `helper/run-of-show.json` and `config.json` are unchanged. Runbook, fire times and the wake procedure: `docs/dryrun-1.md`. Simulation: `pwsh -NoProfile -File tools/sim_dryrun.ps1 -Scenario live|missing|nostandin|late|stale`.
 
+## Dry run 2 changes (built Dec 7, 2026): Supabase live clips, early starts, telemetry
+
+See **docs/dryrun-2.md** for the full procedure, the Supabase tables/policies and the timeline.
+
+- **Live clips:** `LiveSource: supabase`. The helper polls `public.dj_live_clips` every `SyncIntervalSeconds` (20) with the public anon key (`SupabaseAnonKey`), takes the newest row per slot, checks the URL is under `LiveUrlPrefix` (`https://raw.githubusercontent.com/jtpenoyer/dj-santa/`), downloads it and verifies sha256. The GitHub manifest is the fallback: read every `GitHubManifestIntervalSeconds` (180), or every 60 s while Supabase fails. It still carries `final` and `next`. Logs show `LIVE CLIP FIRST SEEN … (via supabase) … publish->seen N s`. `tools/publish_live_clip.py` pushes, waits until raw serves the same sha256, then inserts the row.
+- **Opener delay:** `trigger.after_seconds` (90): spot 1 fires after that much played time of the trigger song.
+- **Early starts (approved by Jeff Dec 6, 5 s standard):** `EarlyStartEnabled`, `EarlyStartSeconds` (5), `TrackDurationsPath` (`track-durations.json`). Ducked spots, split-board lead-ins and stingers start about 5 s before the song ends, using played time counted from the detected track start. Unknown, unseen-start, paused or overrunning songs fall back to the song boundary. Split boards: `SplitLeadInEarly` (on by default) and `SplitPauseAt` `later` (default) or `songend`.
+- **Stingers:** the run of show `stingers` list (`id`, `file`, `track {title, artist}`, `before_end_seconds`, `mode`). Each plays once, does not count as a spot or reset the cadence, is skipped if a spot is due at that song's end, and is skipped with one log line if the file is missing (`S-FN`, Faith Noel → Relient K, is a placeholder).
+- **Telemetry:** `TelemetryEnabled`, `TelemetryTable` (`dj_helper_events`), `HeartbeatSeconds` (60). Rows are sent fire-and-forget from a background runspace. Read them on the box with `python3 tools/live_update.py events --event-key <key>`. Compute anchored wakes with `wake-time` or `wait-until --anchor … --after/--before-end …`.
+
 ## Files and naming
 
 ```text
