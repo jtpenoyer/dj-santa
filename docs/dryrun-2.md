@@ -52,6 +52,44 @@ Sanity sims (one run each, no Monte Carlo): `tools/sim_dryrun.ps1 -Scenario live
 Sim results (new helper, PS 5.1 JSON emulation): live, missing, nostandin, late, supadown, stinger, start at Cole or Faith Hill, `-SplitPauseAt songend`, `-DurationErrorSec +/-1.5`, detect lag 0 and 1.9 s, stress timing (2.5 s sync, 150 ms step), no per-app volume: every scenario consumes spots 1-3 with no bed/music overlap and no loop errors.
 
 
+### Dry run 3 results (Mon Dec 7, 2026, Go Live 19:32:13.8 MST)
+
+Jeff: no ElevenLabs credits for dry run 3, so no TTS and no live clip was published. Spot 3 played the pre-recorded lead-in plus the stand-in. Apple Music was paused on Pentatonix: Deck The Halls at Go Live and moved to John Williams at 19:32:38.6, so offsets are given from the John Williams start.
+
+**Benchmark (agent, slot 03)**
+
+| Step | Wall clock (MST) | Since wake |
+|---|---|---|
+| Wake (`wait-until --pin-slot 03`) | 19:44:51.282 | 0.0 s |
+| Board read | 19:44:51.731 | +0.4 s |
+| Text ready (draft only) | 19:44:51.733 | +0.5 s |
+| TTS / publish | not done (no credit OK) | – |
+
+Draft live text (template A1-6, 128 billed characters, not recorded): "Last I checked, Team Jingle Jammers is one square from bingo! All three spots still up for grabs. No celebrating YET! Jingle UP!"
+
+**Fire times vs the 5 s-early target (telemetry `dj_helper_events`)**
+
+| Item | Start (MST) | Prior song end (helper `song_end_est`) | Seconds before end | From John Williams start |
+|---|---|---|---|---|
+| Spot 1 (opener marker) | 19:35:15.417 | – (90.5 s into Cole) | – | +2:36.8 |
+| S-FN | no telemetry (clip not recorded; a skipped stinger only writes the PC log) | Faith Noel ended ~19:40:27 | – | – |
+| Spot 2 (Relient K -> Jingle Bell Rock) | 19:42:34.763 | 19:42:40.558 | 5.80 s | +9:56.1 |
+| Spot 3 (Run Run Rudolph -> Holly Jolly Christmas) | 19:47:15.410 | 19:47:21.218 | 5.81 s | +14:36.8 |
+
+Both spots logged "early start, 5.9s left (duration table)" and their pinned break, so the early starts and the pinned placement worked. No `sync_error`, `clip_seen` or `clip_played` rows. Telemetry has no pause/fade event; check the PC log for the pause. Some rows reached the database late: Faith Noel +23 s and Jingle Bell Rock +15 s (both "seen during a spot").
+
+**Wake bug and fix.** The worker woke at 19:44:51.3, only 144 s before spot 3 fired, instead of 200 s. Two causes:
+1. The wait loop stopped re-reading telemetry once it had any telemetry anchor. It latched onto the pre-show John Williams start and never moved on to Faith Noel, Relient K or Jingle Bell Rock.
+2. From John Williams it added the table durations of slots 3-7, including Cole's full 192 s. Cole is cut at the opener skip and actually played about 131 s.
+
+Fix (Dec 7, evening):
+- `wait-until` keeps re-reading telemetry after anchoring and retargets on every newer `track_change`.
+- The anchor is the latest started song at or before the pinned "leaves" song, preferring the leaves song's own start (Run Run Rudolph for slot 03).
+- A song whose next start is in the telemetry counts its actual played length (next start minus this start), so Cole counts about 2:11. A cut song with no next start yet (Cole's opener, the slot 21 Silent Night bit) uses an as-played estimate (opener: 90 s + the mid-clip Next, about 122 s; slot 21: about 27 s), never the full table length.
+- Rows are timed by their own event timestamp `at`, not `received_at`.
+
+Replay: `python3 tools/replay_wake_test.py` (replays the recorded clb-dryrun-3 rows from Supabase `dj_helper_events`, read with the anon key). Simulating the fixed worker second by second, it wakes at **19:43:53.6 MST**, anchored on Jingle Bell Rock (Run Run Rudolph had not started yet). With Run Run Rudolph's own start the computed wake is 19:43:55.3, 200 s before the 19:47:15.4 fire.
+
 ## What changed since dry run 1
 
 | Dry run 1 problem | Dry run 2 fix |
@@ -111,7 +149,7 @@ python3 tools/live_update.py wait-until --event-key clb-dryrun-3 --pin-slot 03 \
 ```
 
 - Run it with Shell `block_until_ms: 0`, then AwaitShell with `pattern: "WAKE target="` (about 11 min; one AwaitShell can wait up to 13 min).
-- **Anchor (pinned break):** spot 3 is pinned to Run Run Rudolph -> Holly Jolly Christmas. `--pin-slot 03` reads that break from `helper/run-of-show.dryrun.json` (`--ros` for another file), takes the latest real `track_change` row at or before Run Run Rudolph (Faith Noel, Relient K, Jingle Bell Rock or Run Run Rudolph itself; Cole is ignored because it is cut), adds the table durations through Run Run Rudolph for the predicted end, and wakes `--pipeline 160` + `--margin 40` s before the spot's fire time (end - `--fire-lead` 5.9 s). The wait re-reads telemetry every 15 s and retargets as soon as a later anchor row appears, so the estimate tightens as songs start (about 0.5 s of error per song).
+- **Anchor (pinned break):** spot 3 is pinned to Run Run Rudolph -> Holly Jolly Christmas. `--pin-slot 03` reads that break from `helper/run-of-show.dryrun.json` (`--ros` for another file), takes the latest real `track_change` row at or before Run Run Rudolph (Faith Noel, Relient K, Jingle Bell Rock or Run Run Rudolph itself; Cole is ignored because it is cut), adds the table durations through Run Run Rudolph for the predicted end, and wakes `--pipeline 160` + `--margin 40` s before the spot's fire time (end - `--fire-lead` 5.9 s). The wait re-reads telemetry every 15 s (every ~2 s in the last minute) and retargets as soon as a later anchor row appears, **including after it has already anchored** (fixed after dry run 3; see Dry run 3 results). Songs already finished count their actual played length from the next song's start, and cut songs (Cole's opener) use an as-played estimate instead of the full table length.
 - **Fallback:** with no usable telemetry row yet, the target is Go Live + 11:00. If an anchor row appears later it takes over; if the fallback arrives while the previous song is still playing, the worker keeps waiting (hard cap +60 s).
 - At the wake it prints `WAKE target=… actual=… drift=±N s`, then runs `prepare` immediately (wake mark = actual wake, drift in the note).
 - Then: one ElevenLabs call (`generations_count` 1), mark `TTS requested`, poll, then `live_update.py publish --run dryrun-3 --slot 03 --event-key clb-dryrun-3 --url '<master_url>'`. Publish pushes to GitHub, waits for raw to serve the same sha256, inserts the Supabase row, confirms the anon SELECT sees it, and prints totals.

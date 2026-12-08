@@ -26,7 +26,8 @@ Timing (no scheduler routines; see docs/dryrun-2.md):
 Pinned breaks (Jeff t182u, Dec 7 2026): every spot fires at a fixed planned song break (helper/run-of-show*.json
 "breaks": leaves song -> ducks into song). `--pin-slot 03` reads that slot's first break, finds the latest real
 track start in the telemetry at or before the 'leaves' song (title AND artist, table slot order), adds the table
-durations from that song through the 'leaves' song to get its predicted end, subtracts the helper's early start
+durations from that song through the 'leaves' song to get its predicted end (a finished song counts its actual
+played length from the next song's start; a cut song such as Cole's opener uses an as-played estimate), subtracts the helper's early start
 (--fire-lead, default 5.9 s) to get the fire time F, and wakes at F - --pipeline (default 160 s, wake -> visible to
 the helper) - --margin (default 40 s, the row must be visible well before F; the helper polls every ~20 s).
 
@@ -668,62 +669,151 @@ def predecessor_playing(event_key: str) -> tuple[bool, str]:
     tracks = [r for r in rows if r["kind"] == "track_change" and not (gl and parse_when(r["at"]) < gl)]
     if not tracks:
         return False, "no track reported yet"
+    tracks.sort(key=event_time)
     r = tracks[-1]
     d, _src = anchor_duration(r)
     if d is None:
         return False, f"{r.get('title')} (length unknown)"
-    end = parse_when(r["at"]) + dt.timedelta(seconds=d)
+    end = event_time(r) + dt.timedelta(seconds=d)
     left = (end - now()).total_seconds()
     return left > -3.0, f"{r.get('title')} -- {r.get('artist')} (predicted end {end.strftime('%H:%M:%S')}, {left:+.0f} s)"
 
 
-CUT_SLOTS = {3, 21}
+CUT_SLOTS = {3, 21}          # Cole's opener (cut at the mid-clip skip) and Cole's Silent Night bit (cut)
+SN_BIT_PLAYED_S = 27.0
+_CUT_CACHE: dict[str, dict[int, float]] = {}
 
 
-def pinned_wake(a) -> tuple[dt.datetime | None, str]:
+def event_time(row: dict) -> dt.datetime:
+    """The row's OWN event timestamp (`at`, the PC wall clock when it happened), never `received_at`.
+    Rows reached the database up to 23 s late during spots in dry run 3."""
+    return parse_when(row["at"])
+
+
+def cut_estimates(ros_path: str) -> dict[int, float]:
+    """Table slots that are cut short by the helper, with an estimate of their as-played length.
+    Slot 3 (Cole's opener): after_seconds (90) + the mid-clip Next at clip D - hit + latency - margin.
+    Slot 21 (Cole's Silent Night bit): about 27 s as played."""
+    key = str(ros_path)
+    if key in _CUT_CACHE:
+        return dict(_CUT_CACHE[key])
+    out: dict[int, float] = {}
+    p = Path(ros_path)
+    if not p.is_absolute():
+        p = REPO / p
+    try:
+        items = json.loads(p.read_text(encoding="utf-8")).get("items", [])
+    except Exception:
+        items = []
+    for it in items:
+        trig, sk = it.get("trigger") or {}, it.get("skip_next")
+        if not sk or trig.get("after_seconds") is None:
+            continue
+        sl = table_slot(trig.get("title", ""), trig.get("artist", ""))
+        if sl <= 0:
+            continue
+        f = it.get("file") or it.get("fallback") or ""
+        try:
+            d = duration(REPO / f) if f else 0.0
+        except Exception:
+            d = 0.0
+        if d <= 0:
+            d = 55.69                                   # spot 1 v2c mixed length
+        skip_at = max(1.0, d - float(sk.get("hit_seconds", 23.0)) - float(sk.get("margin_seconds", 0.4)))
+        out[sl] = float(trig["after_seconds"]) + skip_at
+    if 21 in CUT_SLOTS:
+        out.setdefault(21, SN_BIT_PLAYED_S)
+    _CUT_CACHE[key] = dict(out)
+    return out
+
+
+def track_starts(rows: list[dict], max_slot: int) -> list[tuple[int, dt.datetime, dict]]:
+    """(slot, event time, row) for track_change rows since the latest go_live, in event-time order, slots 1..max_slot.
+    Songs after the pinned 'leaves' song (and stray earlier songs such as a paused leftover at Go Live) are dropped."""
+    gl = latest_go_live(rows)
+    out = []
+    for r in rows:
+        if r.get("kind") != "track_change":
+            continue
+        t = event_time(r)
+        if gl and t < gl:
+            continue
+        sl = table_slot(r.get("title") or "", r.get("artist") or "")
+        if 0 < sl <= max_slot:
+            out.append((sl, t, r))
+    out.sort(key=lambda x: x[1])
+    return out
+
+
+def pinned_wake(a, rows: list[dict] | None = None) -> tuple[dt.datetime | None, str]:
     """Wake time from the slot's PINNED song break (no gap math).
 
-    Predicted end of the 'leaves' song = (latest real track start at or before it, from telemetry) + the table
-    durations of every song from that start song through the 'leaves' song. Fire F = end - fire_lead.
-    Wake = F - pipeline - margin. Returns (None, why) when telemetry has no usable start yet.
+    Predicted end of the 'leaves' song L:
+      * anchor = the LATEST track start at or before L (prefer L's own start once it has started);
+      * for every song from the anchor through L: if the telemetry has the next song's start, that song's
+        played length is next start - this start (so a cut song such as Cole's opener counts its real
+        ~2:11, not the 192 s table length); otherwise the table length, or the cut estimate if the song
+        is cut by the helper and has no next start yet.
+    Fire F = end - fire_lead. Wake = F - pipeline - margin.
+    Rows are timed by their own `at`. Returns (None, why) when telemetry has no usable start yet.
     """
     br = pinned_break(a.ros, a.pin_slot)
     if not br:
         return None, f"slot {a.pin_slot} has no pinned break in {a.ros}"
     fr, to = br["from"], br.get("to") or {}
-    from_slot = table_slot(fr.get("title", ""), fr.get("artist", ""))
-    if from_slot <= 0:
+    L = table_slot(fr.get("title", ""), fr.get("artist", ""))
+    if L <= 0:
         return None, f"pinned 'from' song {fr} is not in the duration table"
-    try:
-        rows = fetch_events(a.event_key, kinds=["go_live", "track_change"])
-    except Exception as e:
-        return None, f"telemetry read failed: {e}"
-    gl = latest_go_live(rows)
-    best, best_slot = None, 0
-    for r in rows:
-        if r["kind"] != "track_change" or (gl and parse_when(r["at"]) < gl):
-            continue
-        sl = table_slot(r.get("title") or "", r.get("artist") or "")
-        if sl in CUT_SLOTS:
-            continue       # Cole's opener (cut at the skip) and Cole's Silent Night bit (cut) are not full-length anchors
-        if 0 < sl <= from_slot and sl >= best_slot:
-            best, best_slot = r, sl        # latest start of the song closest to (or equal to) the 'leaves' song
-    if best is None:
+    if rows is None:
+        try:
+            rows = fetch_events(a.event_key, kinds=["go_live", "track_change"])
+        except Exception as e:
+            return None, f"telemetry read failed: {e}"
+    starts = track_starts(rows, L)
+    if not starts:
         return None, "no track start at or before the pinned song in telemetry yet"
+    # latest start (by event time) whose slot is the highest seen so far and <= L
+    top = max(sl for sl, _, _ in starts)
+    anchor_i = max((i for i in range(len(starts)) if starts[i][0] == top), key=lambda i: starts[i][1])
+    a_slot, a_start, a_row = starts[anchor_i]
     by_slot = {int(t.get("slot", 0)): t for t in track_table()}
+    cuts = cut_estimates(a.ros)
+
+    def next_start_after(i: int, slot: int) -> dt.datetime | None:
+        for sl2, t2, _ in starts[i + 1:]:
+            if sl2 > slot:
+                return t2
+        return None
+
     total = 0.0
-    for sl in range(best_slot, from_slot + 1):
+    parts = []
+    for sl in range(a_slot, L + 1):
         t = by_slot.get(sl)
         if not t:
             return None, f"table slot {sl} missing"
-        total += float(t["seconds"])
-    start = parse_when(best["at"])
-    end = start + dt.timedelta(seconds=total)
+        # index of the (latest) start of this slot at/after the anchor
+        idx = None
+        for i in range(anchor_i, len(starts)):
+            if starts[i][0] == sl:
+                idx = i
+        nxt = next_start_after(idx, sl) if idx is not None else None
+        if sl < L and nxt is not None and idx is not None:
+            d = (nxt - starts[idx][1]).total_seconds()
+            parts.append(f"slot {sl} {d:.1f}s actual")
+        elif sl in cuts:
+            d = min(cuts[sl], float(t["seconds"]))
+            parts.append(f"slot {sl} {d:.1f}s cut estimate")
+        else:
+            d = float(t["seconds"])
+            parts.append(f"slot {sl} {d:.1f}s table")
+        total += d
+    end = a_start + dt.timedelta(seconds=total)
     fire = end - dt.timedelta(seconds=a.fire_lead)
     wake = fire - dt.timedelta(seconds=a.pipeline + a.margin)
-    walk = "" if best_slot == from_slot else f" + table durations of slots {best_slot + 1}-{from_slot}"
-    return wake, (f"pinned break {fr.get('title')} -> {to.get('title')}: {best.get('title')} started {start.strftime('%H:%M:%S.%f')[:-3]}{walk} "
-                  f"= predicted end {end.strftime('%H:%M:%S')}; spot fires {fire.strftime('%H:%M:%S')} (end - {a.fire_lead:g} s); "
+    own = " (its own start)" if a_slot == L else ""
+    return wake, (f"pinned break {fr.get('title')} -> {to.get('title')}: {a_row.get('title')} started "
+                  f"{a_start.strftime('%H:%M:%S.%f')[:-3]}{own} + {', '.join(parts)} = predicted end {end.strftime('%H:%M:%S')}; "
+                  f"spot fires {fire.strftime('%H:%M:%S')} (end - {a.fire_lead:g} s); "
                   f"wake = fire - {a.pipeline:g} s pipeline - {a.margin:g} s margin (telemetry)")
 
 
@@ -833,7 +923,9 @@ def cmd_wait_until(a) -> int:
         anchored = "telemetry" in how
         left = (t - cur).total_seconds() if t else 60.0
         interval = FINE_POLL_S if (t is None or left <= FINE_WINDOW_S) else a.recheck
-        if not a.time and not anchored and time.monotonic() - last_check >= interval:
+        # Re-read telemetry even after anchoring (dry run 3: the wait latched onto the pre-show JW start and
+        # never moved to Faith Noel / Relient K / Jingle Bell Rock, so the wake was ~56 s late).
+        if not a.time and time.monotonic() - last_check >= interval:
             last_check = time.monotonic()
             t2, how2 = target_now()
             if t2 is not None and (t is None or abs((t2 - t).total_seconds()) > 0.5 or how2 != how):
