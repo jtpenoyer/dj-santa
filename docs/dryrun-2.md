@@ -22,6 +22,24 @@ The remaining 0.10 s with the default 0.6 s detection lag comes from the helper'
 
 **C) Update bed on split live-update boards (Jeff t193u, t194u).** Only split live-update boards (spot + live update: 3, 5, 7, 9, 11, 13, 14, OT2, OT4) use the update bed. Regular spots and stingers play over the playlist with no bed; beds baked into their own files (such as the spot 2 jiggle) are unchanged. On an early-start split board the bed now starts **under the lead-in at the spot's early start**, while the outgoing song plays ducked (before: it started only after the music paused; dry run 3 log: bed on at 19:47:25.886). There is no bed-lead wait before the lead-in, so the pinned early start is not pushed late; the bed fades in over 450 ms under the lead-in. It runs continuously through the lead-in, the pause gap and the live middle / stand-in. At the end the music resumes at 0 and fades in over `PauseFadeInMs` (900 ms) while the bed fades out over the same 900 ms (**crossfade**), instead of stopping the bed and then fading the music in. Bed level unchanged (-22 dB), dry, volume and fades only. Sim (`-Scenario missing`): bed player starts at the spot 3 early start (+14:28.6, same moment as the lead-in voice, music at 0.40), stays on through the pause and the stand-in, music resumes with the bed still running, bed stops 1.0 s later at volume 0; no violations.
 
+**Go Live worker: zero-credit live-update test (Jeff t196u, approved).** At the real spot-3 wake, publish the EXISTING dry run 2 live clip `live/clb-dryrun-2/03-20261207T072553Z.mp3` as `clb-dryrun-5` slot 03 through the normal publish path (new unique name `live/clb-dryrun-5/03-<stamp>.mp3` on GitHub + `dj_live_clips` row, anon key). No TTS. `publish --from-file` copies the finished clip byte-for-byte (no re-leveling, so the sha256 stays `242560f06334a420b67e26475c0d31eeae09739e4a1b8d0a608c397223bfa7f7`); `--dry-run` prints the planned path and sha256 without git or Supabase.
+
+```bash
+cd /workspace/dj-santa
+# 1. at Go Live, in the background:
+python3 tools/live_update.py wait-until --pin-slot 03 --event-key clb-dryrun-5 --run dryrun-5 \
+    --fallback-go-live <GO LIVE HH:MM:SS> --fallback-offset 11:00 --then-prepare --slot 03 --fresh
+# 2. at the wake (prints WAKE target=...; prepare runs right away: board read + text for the record)
+# 3. immediately, no TTS:
+python3 tools/live_update.py publish --run dryrun-5 --slot 03 --event-key clb-dryrun-5 \
+    --from-file live/clb-dryrun-2/03-20261207T072553Z.mp3
+# 4. timestamps are marked by publish itself (push done, visible on GitHub (raw), supabase row, visible to helper (supabase));
+#    extra notes: python3 tools/live_update.py mark --run dryrun-5 --step "<step>" --note "<text>"
+# dry check beforehand (no row, no push):
+python3 tools/live_update.py publish --run dryrun-5-drycheck --slot 03 --event-key clb-dryrun-5 \
+    --from-file live/clb-dryrun-2/03-20261207T072553Z.mp3 --dry-run
+```
+
 **Jeff's steps (PC) for dry run 5:** `git pull`, press Q on any running helper, double-click `helper/Start-DryRun.bat` (EventKey `clb-dryrun-5`), check the startup lines `Audio sessions at startup ...` and the spot 3 line `split early: ... music fades to silence 0.3s before the predicted song end, then pauses at the song end`, start Apple Music on John Williams, send Go Live, and after the run send the helper log and say whether any music was heard under the spot 3 lead-in after Run Run Rudolph ended. The box agent uses `--event-key clb-dryrun-5 --run dryrun-5` and makes no TTS call without a credit OK.
 
 ## Dry run 4 results (Go Live 21:05:23 MST, Dec 7, 2026; EventKey `clb-dryrun-4`)

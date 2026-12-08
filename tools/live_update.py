@@ -458,25 +458,45 @@ def cmd_mark(a) -> int:
 
 
 def cmd_publish(a) -> int:
+    import hashlib
+    from_file = getattr(a, "from_file", None)
+    dry = bool(getattr(a, "dry_run", False))
+    if from_file and (a.url or a.mp3):
+        sys.exit("--from-file cannot be combined with --url/--mp3")
+    if not from_file and not a.url and not a.mp3:
+        sys.exit("give --url, --mp3 or --from-file")
     st = load_state(a.run)
     steps = [m["step"] for m in st.get("marks", [])]
-    if "TTS returned" not in steps:
+    if from_file and not dry:
+        mark(a.run, "existing clip selected", f"{from_file} (no TTS, published byte-for-byte)", a.log)
+    elif not from_file and "TTS returned" not in steps:
         mark(a.run, "TTS returned", a.tts_note or "TTS ready (marked by publish)", a.log)
     text = a.text or st.get("text", "")
     workdir = WORK / a.run
     workdir.mkdir(parents=True, exist_ok=True)
     raw = workdir / f"{a.slot}-tts.mp3"
-    if a.url:
-        req = urllib.request.Request(a.url, headers={"User-Agent": "dj-santa-live-update"})
-        with urllib.request.urlopen(req, timeout=60) as r, raw.open("wb") as f:
-            shutil.copyfileobj(r, f)
-        mark(a.run, "TTS downloaded", f"{raw.stat().st_size} bytes", a.log)
-    elif a.mp3:
-        shutil.copyfile(a.mp3, raw)
+    if from_file:
+        src = Path(from_file)
+        if not src.is_file() or src.stat().st_size < 1024:
+            sys.exit(f"--from-file: missing or too small: {src}")
+        leveled = workdir / f"{a.slot}-from-file.mp3"
+        shutil.copyfile(src, leveled)   # already a finished, leveled live clip: no re-encode
+        sha_src = hashlib.sha256(src.read_bytes()).hexdigest()
+        li, lt = loudness(leveled)
+        res = {"lufs": li, "true_peak": lt, "duration": round(duration(leveled), 3), "input_lufs": li}
+        print(f"from-file: {src} ({src.stat().st_size} bytes, sha256 {sha_src}); copied unchanged, no leveling")
     else:
-        sys.exit("give --url or --mp3")
-    leveled = workdir / f"{a.slot}-live-leveled.mp3"
-    res = level(raw, leveled)
+        if a.url:
+            req = urllib.request.Request(a.url, headers={"User-Agent": "dj-santa-live-update"})
+            with urllib.request.urlopen(req, timeout=60) as r, raw.open("wb") as f:
+                shutil.copyfileobj(r, f)
+            mark(a.run, "TTS downloaded", f"{raw.stat().st_size} bytes", a.log)
+        elif a.mp3:
+            shutil.copyfile(a.mp3, raw)
+        else:
+            sys.exit("give --url, --mp3 or --from-file")
+        leveled = workdir / f"{a.slot}-live-leveled.mp3"
+        res = level(raw, leveled)
     lead = LEADIN_FILES.get(a.slot)
     match = ""
     if lead and lead.exists():
@@ -484,7 +504,17 @@ def cmd_publish(a) -> int:
         match = f"; lead-in {li:.1f} LUFS / TP {lt:.1f} (delta {res['lufs'] - li:+.1f} LU)"
     if res["true_peak"] > -1.4:
         print(f"WARNING: true peak {res['true_peak']:.1f} dBTP is hotter than -1.5", file=sys.stderr)
-    mark(a.run, "mixed", f"{res['duration']:.2f}s, {res['lufs']:.1f} LUFS, TP {res['true_peak']:.1f} dBTP, mono 44.1k 192k (input {res['input_lufs']:.1f}){match}", a.log)
+    if not dry:
+        mark(a.run, "mixed" if not from_file else "existing clip ready", f"{res['duration']:.2f}s, {res['lufs']:.1f} LUFS, TP {res['true_peak']:.1f} dBTP, mono 44.1k 192k (input {res['input_lufs']:.1f}){match}", a.log)
+    if dry:
+        sha = hashlib.sha256(leveled.read_bytes()).hexdigest()
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        print("DRY RUN: nothing committed, pushed or inserted.")
+        print(f"  source for publish: {leveled} ({leveled.stat().st_size} bytes)")
+        print(f"  sha256: {sha}")
+        print(f"  would publish as: live/{a.event_key}/{a.slot}-{stamp}.mp3 (stamp = publish time, UTC)")
+        print(f"  would insert dj_live_clips row: event_key={a.event_key} slot={a.slot} sha256={sha} size={leveled.stat().st_size} duration={res['duration']}")
+        return 0
     if a.no_publish:
         print(f"--no-publish: leveled file at {leveled}")
         totals(a.run, a.log)
@@ -991,6 +1021,8 @@ def main() -> int:
     sp.add_argument("--event-key", default="clb-dryrun-5")
     sp.add_argument("--url", default=None, help="TTS audio URL (master_url / full_res_url)")
     sp.add_argument("--mp3", default=None, help="TTS mp3 already on disk")
+    sp.add_argument("--from-file", default=None, help="existing FINISHED live clip (e.g. live/clb-dryrun-2/03-....mp3): published byte-for-byte, no leveling, no TTS")
+    sp.add_argument("--dry-run", action="store_true", help="prepare the file and print the planned path + sha256; no git, no Supabase row, no benchmark marks")
     sp.add_argument("--text", default=None)
     sp.add_argument("--tts-note", default="")
     sp.add_argument("--no-publish", action="store_true", help="level only; no git, no GitHub")
