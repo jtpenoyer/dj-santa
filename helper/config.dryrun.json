@@ -1,7 +1,7 @@
 {
-  "_comment": "Dry run 3 (rehearsal): real pause/duck/skip (DryRun=false), EventKey clb-dryrun-3 so nothing here can play on Dec 18. Live clips: Supabase dj_live_clips every 20 s (anon key = the public leaderboard key), GitHub manifest every 3 min as fallback. Telemetry rows to dj_helper_events. Early starts from helper/track-durations.json. Three spots then stop. Launch with Start-DryRun.bat. See docs/dryrun-2.md.",
+  "_comment": "Dry run 4 (rehearsal; same spots as dry run 3 plus per-clip audibility logging): real pause/duck/skip (DryRun=false), EventKey clb-dryrun-4 so nothing here can play on Dec 18. Live clips: Supabase dj_live_clips every 20 s (anon key = the public leaderboard key), GitHub manifest every 3 min as fallback. Telemetry rows to dj_helper_events. Early starts from helper/track-durations.json. Three spots then stop. Launch with Start-DryRun.bat. See docs/dryrun-2.md.",
   "DryRun": false,
-  "EventKey": "clb-dryrun-3",
+  "EventKey": "clb-dryrun-4",
   "SongsBetweenSpots": 2,
   "MinGapMinutes": 4,
   "MaxGapMinutes": 10,

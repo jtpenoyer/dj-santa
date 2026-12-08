@@ -2,6 +2,33 @@
 
 All times are America/Denver (MST). Built December 6–7, 2026 after dry run 1. Zero ElevenLabs credits were spent building or testing this.
 
+## Dry run 4 (spot 2 was silent in dry run 3; EventKey `clb-dryrun-4`)
+
+Dec 7, 2026 (America/Denver). Jeff heard spot 1 and spot 3 but **nothing at spot 2**. Zero ElevenLabs credits; same clips, same pins, only diagnostics and a guard change. Dry-run-3 rows and files are left alone.
+
+**What the dry run 3 telemetry shows for spot 2** (`spot-02-santa-back.mp3`): `spot_start` 19:42:34.763 (early start, 5.8 s before the song end, duck mode), `spot_end` 19:42:56.546, `played=True`. That is 21.78 s for a 17.35 s clip plus lead and restore, so the helper's player position advanced through the whole clip (a stalled player would have hit the hard stop and taken 24 s or more). The file is tracked (commit cd33005), 416,957 bytes, the same format as spots 1 and 3, with audio all the way through. The music kept playing afterwards (no pause fallback). **The helper never measured sound, only the player position, so `played=True` could be logged for a clip nobody heard.** The root cause is not proven from this evidence. Hypotheses, in order:
+
+1. The helper's own audio session (powershell.exe) was muted, low, or on a different output device from the music. The old code could also match and duck its own session. It is now never held (`MatchCandidates` skips the helper pid), and a muted or low own session is repaired at clip start and logged.
+2. The song changed mid-spot (early starts always do). If the new song's audio opened a new session that was not held, it played at full volume over the voice. Spot 2 is the only plain-duck spot that crosses a track change this way. Now logged 1 s after the change.
+3. A device or routing mismatch (Chrome and the helper on different outputs).
+4. Perception (the voice at 17 s lost under a full-volume song).
+
+**New logging, every spot and stinger** (PC console and Supabase `dj_helper_events`):
+
+- `clip file: <full path> (exists, N bytes ...)` (or `NOT FOUND or unreadable`)
+- `playing <clip> (x s) at voice volume 1.00` and `clip start: ... output device '<name>'; music held: <app pid original now>`
+- `clip +1.0s: player volume ..., muted=False ...; peak so far ...; own session ...` (player volume and the helper session's real meter peak 1 s in)
+- `audio sessions: ...` (all render sessions, volume, mute, peak) at start, and `audio 1 s after the track change (<song>): music held: ...`
+- `clip done: <clip> played to position P of D s; own audio peak max X; audible=yes; OK`
+- Silence or a short play logs `WARNING: no sound measured ...` or `WARNING: <clip> is NOT counted as played (<why>)`, and `spot_end` carries `played=False`.
+- `spot_end` detail: `played=<..>; clips=[name pos=x/y s peak=.. audible=.. ...]`, so the played position in seconds is in telemetry.
+
+Reproduce with `pwsh tools/sim_dryrun.ps1 -SilentClip spot-02-santa-back.mp3` (WARNING, `played=False`) or `-ShortClip spot-02-santa-back.mp3`.
+
+**Jeff's steps (PC):** `git pull`, press Q on any running helper, double-click `helper/Start-DryRun.bat` (EventKey `clb-dryrun-4`), start Apple Music on John Williams, send Go Live, and send the helper log after the run. The box agent uses `--event-key clb-dryrun-4 --run dryrun-4` and makes no TTS call without a credit OK.
+
+**At the spot 2 break (We Wish You a Merry Christmas to Jingle Bell Rock) watch for:** `SPOT (early start, 5.x s left ...): spot 02`, `clip file: ...spot-02-santa-back.mp3 (exists, 416,957 bytes`, `holding browser volume`, `clip start: ... output device`, `clip +1.0s: ...`, `audio 1 s after the track change`, and `clip done: ... audible=yes; OK` (or a WARNING). Also say whether you heard it.
+
 ## Dry run 3 (fixes from dry run 2; EventKey `clb-dryrun-3`)
 
 Built December 7, 2026 (America/Denver) from Jeff's dry-run-2 notes (t179u), then **re-based on pinned song breaks** the same day (Jeff t182u: "Pinning makes the most sense and you shouldn't have to run any more timing simulations that way"). Zero ElevenLabs credits. Same spots 1-3 and the same clips; only the helper timing, the pause, the config and `tools/live_update.py` changed. Supabase rows and the repo clip from dry run 2 are left as they are (new EventKey, so they are ignored).

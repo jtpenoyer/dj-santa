@@ -136,7 +136,7 @@ Documented during dry run 1 on December 6, 2026 (America/Denver), from Jeff's no
 
    **Split live boards (implemented, switchable, on by default unless it causes problems):** the board's pre-recorded lead-in starts 5 seconds early, ducked under the prior song's outro, then music pauses at the song's end or right after the lead-in, whichever is later (`SplitPauseAt` `later`; `songend` pauses at the song end under the rest of the lead-in), and the live middle and outro play over the update bed. Switch: `SplitLeadInEarly`.
 
-**Dry run 3 alterations (Dec 7, 2026, built; EventKey `clb-dryrun-3`; details in docs/dryrun-2.md).**
+**Dry run 3 alterations (Dec 7, 2026, built; EventKey `clb-dryrun-3`, bumped to `clb-dryrun-4` for dry run 4; details in docs/dryrun-2.md).**
 
 4. **Pinned song breaks (replaces the minimum-gap fix; Jeff t182u, Dec 7).** Every spot 02–14 and every stinger fires at a fixed planned song break instead of a gap rule: 5.9 s before the end of the named song, ducked into the next. `MinGapMinutes` no longer places anything (it only guards unpinned items and degraded modes). Spot 3 is pinned to Run Run Rudolph into Holly Jolly Christmas; a new AFROPIANO stinger slot S-AP sits at Deck The Halls into AFROPIANO. A missed break fires at the next boundary (logged), except spot 13 (dropped). See the **Pinned break map** above; `tools/check_pins.ps1` verifies it.
 

@@ -450,6 +450,160 @@ public static class DjBrowserVolume
     }
 
     // Full inventory for List-AudioSessions.ps1 (and the Hold failure message).
+    // ---- Spot audibility diagnostics (dry run 3: spot 2 logged played=True but Jeff heard nothing) ----
+    // Read-only except OwnRepair(): meters the HELPER's own audio session (the voice clip is rendered by this
+    // process) so the log can say whether the clip produced sound, and which music sessions were held/ducked.
+    private static DjISimpleAudioVolume OwnVol;
+    private static DjIAudioMeterInformation OwnMeter;
+
+    private static uint OwnPid()
+    {
+        try { return (uint)Process.GetCurrentProcess().Id; } catch { return 0; }
+    }
+
+    // Find this process's render session (the clip must be playing, or it may not exist yet).
+    // Returns a one-line description, or "" when no session of this process exists on any render device.
+    public static string OwnMeterOpen()
+    {
+        OwnMeterClose();
+        uint me = OwnPid();
+        if (me == 0) return "";
+        List<Candidate> all = EnumerateAll();
+        Candidate pick = null;
+        for (int i = 0; i < all.Count; i++)
+        {
+            Candidate c = all[i];
+            if (c.IsSystemSounds || c.Pid != me || c.Volume == null) continue;
+            if (pick == null || (c.Active && !pick.Active)) pick = c;
+        }
+        string desc = "";
+        if (pick != null)
+        {
+            OwnVol = pick.Volume;
+            OwnMeter = (object)pick.Volume as DjIAudioMeterInformation;
+            int mute = 0;
+            try { pick.Volume.GetMute(out mute); } catch { }
+            desc = "own session " + pick.ProcessName + " pid=" + pick.Pid.ToString()
+                + " " + pick.State.ToString() + " volume=" + pick.CurrentVolume.ToString("0.##")
+                + " muted=" + (mute != 0 ? "YES" : "no")
+                + " meter=" + (OwnMeter != null ? "ok" : "MISSING")
+                + " device='" + pick.DeviceName + "'" + (string.IsNullOrEmpty(pick.DefaultFor) ? "" : " (default " + pick.DefaultFor + ")");
+        }
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (pick != null && object.ReferenceEquals(all[i].Volume, pick.Volume)) continue;
+            SafeRelease(all[i].Volume);
+        }
+        return desc;
+    }
+
+    // Peak of this process's session right now (0..1), or -1 when no meter is open.
+    public static float OwnMeterPeak()
+    {
+        if (OwnMeter == null) return -1f;
+        float peak = 0f;
+        try
+        {
+            int hr = OwnMeter.GetPeakValue(out peak);
+            if (hr < 0) return -1f;
+        }
+        catch { return -1f; }
+        return peak;
+    }
+
+    public static void OwnMeterClose()
+    {
+        if (OwnVol != null) SafeRelease(OwnVol);
+        OwnVol = null;
+        OwnMeter = null;
+    }
+
+    // Unmute this process's session and put its volume at 100% (a muted or lowered session would silence the voice).
+    // Returns what was changed, or "" when nothing needed changing / no session is open.
+    public static string OwnRepair()
+    {
+        if (OwnVol == null) return "";
+        StringBuilder sb = new StringBuilder();
+        try
+        {
+            int mute = 0;
+            OwnVol.GetMute(out mute);
+            if (mute != 0) { OwnVol.SetMute(0, IntPtr.Zero); sb.Append("unmuted own session; "); }
+            float v = 1f;
+            OwnVol.GetMasterVolume(out v);
+            if (v < 0.99f) { OwnVol.SetMasterVolume(1.0f, IntPtr.Zero); sb.Append("own session volume " + v.ToString("0.##") + " -> 1.00; "); }
+        }
+        catch (Exception ex) { sb.Append("repair error: " + ex.Message); }
+        return sb.ToString();
+    }
+
+    // The music sessions currently held for ducking, with their volume right now.
+    public static string DescribeHeldNow()
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Held.Count; i++)
+        {
+            if (sb.Length > 0) sb.Append("; ");
+            float now = -1f;
+            int mute = 0;
+            try { Held[i].Volume.GetMasterVolume(out now); } catch { }
+            try { Held[i].Volume.GetMute(out mute); } catch { }
+            sb.Append(Held[i].ProcessName + " pid=" + Held[i].Pid.ToString() + " original=" + Held[i].Original.ToString("0.##")
+                + " now=" + (now < 0f ? "?" : now.ToString("0.##")) + (mute != 0 ? " MUTED" : ""));
+        }
+        return sb.Length == 0 ? "(none held)" : sb.ToString();
+    }
+
+    // One line per render session (system sounds skipped): process, state, peak, volume, mute, device; HELPER / HELD tags.
+    public static string SessionsBrief(int max)
+    {
+        uint me = OwnPid();
+        List<Candidate> all = EnumerateAll();
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (int i = 0; i < all.Count; i++)
+        {
+            Candidate c = all[i];
+            if (!c.IsSystemSounds && n < max)
+            {
+                bool held = false;
+                for (int j = 0; j < Held.Count; j++)
+                {
+                    if (Held[j].Pid == c.Pid && string.Equals(Held[j].InstanceId, c.InstanceId, StringComparison.OrdinalIgnoreCase)) { held = true; break; }
+                }
+                int mute = 0;
+                if (c.Volume != null) { try { c.Volume.GetMute(out mute); } catch { } }
+                if (sb.Length > 0) sb.Append(" | ");
+                sb.Append(c.ProcessName + "#" + c.Pid.ToString()
+                    + (me != 0 && c.Pid == me ? "[HELPER]" : "") + (held ? "[HELD]" : "")
+                    + " " + (c.Active ? "Active" : (c.State == 2 ? "Expired" : "Inactive"))
+                    + " peak=" + c.Peak.ToString("0.###") + " vol=" + c.CurrentVolume.ToString("0.##")
+                    + (mute != 0 ? " MUTED" : "") + " dev='" + c.DeviceName + "'");
+                n++;
+            }
+            SafeRelease(c.Volume);
+        }
+        return sb.Length == 0 ? "(no render sessions found)" : sb.ToString();
+    }
+
+    // Friendly name of the default (multimedia) render device: where the voice clip is sent.
+    public static string DefaultRenderName()
+    {
+        DjIMMDeviceEnumerator enumerator = null;
+        DjIMMDevice dev = null;
+        try
+        {
+            enumerator = CreateEnumerator();
+            int hr = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out dev);
+            if (hr < 0 || dev == null) return "(no default render device: " + FormatHr(hr) + ")";
+            string id = "";
+            dev.GetId(out id);
+            return SafeFriendlyName(dev, id);
+        }
+        catch (Exception ex) { return "(error: " + ex.Message + ")"; }
+        finally { SafeRelease(dev); SafeRelease(enumerator); }
+    }
+
     public static DjAudioSessionRow[] ListSessions()
     {
         List<Candidate> all = EnumerateAll();
@@ -1015,6 +1169,8 @@ public static class DjBrowserVolume
         {
             Candidate c = all[i];
             if (c.IsSystemSounds) { if (annotateAll) c.MatchReason = ""; continue; }
+            // The helper's own session (the voice clip) is never a music session: never hold or duck it.
+            if (!annotateAll && helperPid > 0 && c.Pid == (uint)helperPid) continue;
 
             string reason = null;
             int bonus = 0;

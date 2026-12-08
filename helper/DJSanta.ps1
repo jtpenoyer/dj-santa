@@ -2463,11 +2463,129 @@ function Play-Mp3File {
     Play-ClipPlayer -Clip $clip -Volume $Volume
 }
 
+# ---------------------------------------------------------------------------
+# Clip audibility diagnostics (dry run 3: spot 2 logged played=True but Jeff heard nothing).
+# Every clip logs its resolved file, the output device, the player volume at the start and 1 s in, the helper's own
+# audio-session meter, and the position reached at the end; a clip whose own session never showed any sound, or that
+# stopped short of its length, is logged and reported as NOT played instead of played=True.
+# ---------------------------------------------------------------------------
+
+function Test-AudioDiagReady { return ([bool]$script:VolumeApiOk -and [bool]([System.Management.Automation.PSTypeName]'DjBrowserVolume').Type) }
+function Invoke-OwnMeterOpen { try { return [string][DjBrowserVolume]::OwnMeterOpen() } catch { return '' } }
+function Get-OwnMeterPeak { try { return [double][DjBrowserVolume]::OwnMeterPeak() } catch { return -1.0 } }
+function Close-OwnMeter { try { [DjBrowserVolume]::OwnMeterClose() } catch { } }
+function Invoke-OwnRepair { try { return [string][DjBrowserVolume]::OwnRepair() } catch { return ('repair failed: ' + $_.Exception.Message) } }
+function Get-HeldNowText { try { return [string][DjBrowserVolume]::DescribeHeldNow() } catch { return '(unavailable)' } }
+function Get-SessionsBriefText { try { return [string][DjBrowserVolume]::SessionsBrief(10) } catch { return ('(unavailable: ' + $_.Exception.Message + ')') } }
+function Get-DefaultOutputName { try { return [string][DjBrowserVolume]::DefaultRenderName() } catch { return '(unavailable)' } }
+
+function Get-ClipFileInfoText {
+    param([string]$Path)
+    try {
+        $full = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
+        $fi = Get-Item -LiteralPath $full -ErrorAction Stop
+        $sha = ''
+        try { $sha = (Get-FileHash -LiteralPath $full -Algorithm SHA256 -ErrorAction Stop).Hash.Substring(0, 12).ToLowerInvariant() } catch { }
+        return ("clip file: {0} (exists, {1:n0} bytes, modified {2}, sha256 {3}...)" -f $full, $fi.Length, $fi.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'), $sha)
+    } catch {
+        return ("clip file: {0} NOT FOUND or unreadable ({1})" -f $Path, $_.Exception.Message)
+    }
+}
+
+function Get-PlayerStateText {
+    param($Player)
+    if ($null -eq $Player) { return 'player n/a' }
+    try { return ("player volume {0:n2}, muted={1}, balance={2:n1}, hasAudio={3}" -f [double]$Player.Volume, [bool]$Player.IsMuted, [double]$Player.Balance, [bool]$Player.HasAudio) }
+    catch { return ('player state unreadable: ' + $_.Exception.Message) }
+}
+
+function New-ClipAudioProbe {
+    param($Clip, [double]$Volume)
+    $dev = ''
+    if (Test-AudioDiagReady) { $dev = Get-DefaultOutputName }
+    $p = @{
+        Name = [string]$Clip.Name; Path = [string]$Clip.Path; Dur = [double]$Clip.Duration.TotalSeconds; Player = $Clip.Player
+        MeterOpen = $false; Tries = 0; LastTry = -9.0; PeakMax = 0.0; Samples = 0; Logged1 = $false; Repaired = $false
+        Dev = $dev; OwnDesc = ''; LastPos = 0.0; Ready = [bool](Test-AudioDiagReady)
+    }
+    Write-DjLog ("  clip start: {0}; {1}; output device '{2}'; music held: {3}" -f $p.Name, (Get-PlayerStateText $Clip.Player), $(if ($dev) { $dev } else { 'unknown' }), $(if ($script:VolumeHeld -and (Test-AudioDiagReady)) { Get-HeldNowText } else { 'no' }))
+    return $p
+}
+
+function Update-ClipAudioProbe {
+    # Called every loop pass of Play-ClipPlayer with the clip position (s): meters the helper's own audio session,
+    # logs the 1 s snapshot, and repairs a muted/lowered own session once if nothing audible has been measured by 2 s.
+    param($Probe, [double]$Pos)
+    $Probe.LastPos = $Pos
+    $ready = [bool]$Probe.Ready
+    if ($ready -and -not $Probe.MeterOpen -and $Pos -ge 0.4 -and $Probe.Tries -lt 5 -and ($Pos - $Probe.LastTry) -ge 0.4) {
+        $Probe.Tries = [int]$Probe.Tries + 1
+        $Probe.LastTry = $Pos
+        $d = Invoke-OwnMeterOpen
+        if ($d) { $Probe.MeterOpen = $true; $Probe.OwnDesc = $d }
+    }
+    if ($Probe.MeterOpen) {
+        $pk = Get-OwnMeterPeak
+        if ($pk -ge 0) {
+            $Probe.Samples = [int]$Probe.Samples + 1
+            if ($pk -gt $Probe.PeakMax) { $Probe.PeakMax = $pk }
+        }
+    }
+    if (-not $Probe.Logged1 -and $Pos -ge 1.0) {
+        $Probe.Logged1 = $true
+        $held = 'no'
+        $brief = ''
+        if ($ready) {
+            if ($script:VolumeHeld) { $held = Get-HeldNowText }
+            $brief = Get-SessionsBriefText
+        }
+        $own = $Probe.OwnDesc
+        if (-not $own) { $own = $(if ($ready) { 'own audio session not found yet' } else { 'own session meter n/a (no Core Audio)' }) }
+        Write-DjLog ("  clip +{0:n1}s: {1}; peak so far {2:n3}; {3}; music held: {4}" -f $Pos, (Get-PlayerStateText $Probe.Player), $Probe.PeakMax, $own, $held)
+        if ($brief) { Write-DjLog ("  audio sessions: {0}" -f $brief) }
+        Write-Telemetry -Kind 'heartbeat' -Detail (Limit-Text ("clip audio {0} +{1:n1}s: {2}; peak {3:n3}; device '{4}'; {5}; held=[{6}]; sessions={7}" -f $Probe.Name, $Pos, (Get-PlayerStateText $Probe.Player), $Probe.PeakMax, $Probe.Dev, $own, $held, $brief) 990)
+    }
+    if ($Probe.MeterOpen -and -not $Probe.Repaired -and $Pos -ge 2.0 -and $Probe.PeakMax -lt 0.0005) {
+        $Probe.Repaired = $true
+        $fix = Invoke-OwnRepair
+        Write-DjLog ("  WARNING: no sound measured from the helper's audio session {0:n1}s into {1} (peak {2:n4}). Repair: {3}" -f $Pos, $Probe.Name, $Probe.PeakMax, $(if ($fix) { $fix } else { 'nothing to change (check the output device and the Volume Mixer)' }))
+        Write-Telemetry -Kind 'heartbeat' -Detail (Limit-Text ("clip audio SILENT? {0} +{1:n1}s peak {2:n4}; repair: {3}; device '{4}'" -f $Probe.Name, $Pos, $Probe.PeakMax, $fix, $Probe.Dev) 990)
+    }
+}
+
+function Complete-ClipAudioProbe {
+    param($Probe, [double]$Pos, [bool]$Quit = $false)
+    $audible = $null
+    if ($Probe.MeterOpen) { $audible = ([double]$Probe.PeakMax -ge 0.0005) }
+    $ok = $true
+    $why = ''
+    if (-not $Quit -and $script:Running -and $Pos -lt ($Probe.Dur - 0.5)) { $ok = $false; $why = 'stopped short of its length' }
+    if ($audible -eq $false) { $ok = $false; $why = $(if ($why) { $why + '; ' } else { '' }) + 'no sound on the helper audio session' }
+    $res = [pscustomobject]@{
+        Name = $Probe.Name; Path = $Probe.Path; Pos = $Pos; Dur = $Probe.Dur; PeakMax = [double]$Probe.PeakMax
+        Samples = [int]$Probe.Samples; Audible = $audible; Ok = $ok; Why = $why; Dev = $Probe.Dev
+    }
+    $script:LastClipResult = $res
+    $script:SpotClipLog = @($script:SpotClipLog) + $res
+    $aud = $(if ($null -eq $audible) { 'unknown (no meter)' } elseif ($audible) { 'yes' } else { 'NO' })
+    Write-DjLog ("  clip done: {0} played to position {1:n2} of {2:n2}s; own audio peak max {3:n3} ({4} sample(s)); audible={5}; {6}" -f $Probe.Name, $Pos, $Probe.Dur, $Probe.PeakMax, $Probe.Samples, $aud, $(if ($ok) { 'OK' } else { 'NOT COUNTED AS PLAYED: ' + $why }))
+    if ($Probe.MeterOpen) { Close-OwnMeter }
+}
+
+function Get-ClipLogSummary {
+    $parts = @()
+    foreach ($r in @($script:SpotClipLog)) {
+        $parts += ("{0} pos={1:n2}/{2:n2}s peak={3:n3} audible={4}{5}" -f $r.Name, $r.Pos, $r.Dur, $r.PeakMax, $(if ($null -eq $r.Audible) { '?' } else { [string]$r.Audible }), $(if ($r.Ok) { '' } else { ' FAIL(' + $r.Why + ')' }))
+    }
+    return ($parts -join ' | ')
+}
+
 # Open a clip without playing it (lets a split board open every file before the music pauses,
 # so the lead-in -> live join is tight and an unreadable file never leaves Apple Music paused).
 function Open-ClipPlayer {
     param([string]$Path, [double]$Volume = 1.0)
     $full = (Resolve-Path -LiteralPath $Path).ProviderPath
+    Write-DjLog ("  " + (Get-ClipFileInfoText $full))
     $player = New-Object System.Windows.Media.MediaPlayer
     $player.Volume = $Volume
     $player.Open((New-Object System.Uri $full))
@@ -2498,12 +2616,16 @@ function Close-ClipPlayer {
 function Play-ClipPlayer {
     param($Clip, [double]$Volume, [scriptblock]$OnTick, [switch]$NoTail)
     $player = $Clip.Player
+    $probe = $null
+    $lastPos = 0.0
+    $quit = $false
     try {
         $duration = $Clip.Duration
         $player.Volume = $Volume
         Write-DjLog ("  playing {0} ({1:n2}s) at voice volume {2:n2}" -f $Clip.Name, $duration.TotalSeconds, $Volume)
         $player.Play()
         $player.Volume = $Volume
+        try { $probe = New-ClipAudioProbe -Clip $Clip -Volume $Volume } catch { Write-DjLog ("  (clip audio probe unavailable: {0})" -f $_.Exception.Message) }
         $hardStop = $duration.TotalMilliseconds + 5000
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         while ($player.Position -lt $duration -and $sw.ElapsedMilliseconds -lt $hardStop) {
@@ -2511,15 +2633,20 @@ function Play-ClipPlayer {
                 $k = [Console]::ReadKey($true)
                 if ($k.Key -eq 'Q') {
                     $script:Running = $false
+                    $quit = $true
                     Write-DjLog "Quit requested during a spot; stopping the clip."
                     break
                 }
             }
+            $lastPos = $player.Position.TotalSeconds
+            if ($null -ne $probe) { try { Update-ClipAudioProbe -Probe $probe -Pos $lastPos } catch { Write-DjLog ("  probe error: {0}" -f $_.Exception.Message); $probe = $null } }
             if ($null -ne $OnTick) {
-                try { & $OnTick $player.Position.TotalSeconds } catch { Write-DjLog ("  tick error: {0}" -f $_.Exception.Message) }
+                try { & $OnTick $lastPos } catch { Write-DjLog ("  tick error: {0}" -f $_.Exception.Message) }
             }
             Start-Sleep -Milliseconds 40
         }
+        try { $lastPos = [Math]::Max($lastPos, $player.Position.TotalSeconds) } catch { }
+        if ($null -ne $probe) { try { Complete-ClipAudioProbe -Probe $probe -Pos $lastPos -Quit $quit } catch { Write-DjLog ("  probe error: {0}" -f $_.Exception.Message) } }
         if (-not $NoTail) { Start-Sleep -Milliseconds 150 }
     } finally {
         Close-ClipPlayer $Clip
@@ -2802,9 +2929,25 @@ function Step-SplitPause {
     return $sp.Done
 }
 
+function Log-AudioAfterTrackChange {
+    # A song change in the middle of a spot (early starts always have one): one snapshot of the music sessions 1 s after it,
+    # to show whether the new song's audio is on a session we are still holding down (dry run 3 spot 2 diagnostic).
+    $w = $script:SpotWatch
+    if ($null -eq $w -or $null -eq $w.ChangedAt -or $w.ContainsKey('AudioLogged')) { return }
+    if (((Get-Date) - $w.ChangedAt).TotalSeconds -lt 1.0) { return }
+    $w['AudioLogged'] = $true
+    if (-not (Test-AudioDiagReady)) { return }
+    $held = $(if ($script:VolumeHeld) { Get-HeldNowText } else { 'no' })
+    $brief = Get-SessionsBriefText
+    Write-DjLog ("  audio 1 s after the track change ({0}): music held: {1}" -f $w.Title, $held)
+    Write-DjLog ("  audio sessions: {0}" -f $brief)
+    Write-Telemetry -Kind 'heartbeat' -Detail (Limit-Text ("audio 1s after track change {0}; held=[{1}]; sessions={2}" -f $w.Title, $held, $brief) 990)
+}
+
 function Invoke-SpotTick {
     param([double]$Pos)
     Watch-TrackDuringSpot
+    Log-AudioAfterTrackChange
     if ($script:SpotTickBed) { Update-UpdateBed }
     if ($script:SpotTickOpener) { Invoke-OpenerTick -ClipPos $Pos }
     if ($null -ne $script:SplitPending -and -not $script:SplitPending.Done) { [void](Step-SplitPause) }
@@ -2919,6 +3062,9 @@ function Invoke-Spot {
     $script:SpotTickBed = $false
     $script:SpotTickOpener = $false
     $script:SplitPending = $null
+    $script:LastClipResult = $null
+    $script:SpotClipLog = @()
+    $clipFail = $false
     Start-SpotWatch
     try {
         # Pause boards at a detected boundary: mute the music instantly BEFORE opening files, so the new song's
@@ -3017,10 +3163,19 @@ function Invoke-Spot {
                 Write-DjLog ("  split: music fades to silence {0}-{1} (song end est {2}, lead-in end est {3}), then pauses" -f $fadeAt.ToString('HH:mm:ss.fff'), $pauseAt.ToString('HH:mm:ss.fff'), $songEnd.ToString('HH:mm:ss.fff'), $leadEnd.ToString('HH:mm:ss.fff'))
             }
             $tick = { param($pos) Invoke-SpotTick -Pos $pos }
+            $script:LastClipResult = $null
             Play-ClipPlayer -Clip $clip -Volume $voiceVol -OnTick $tick -NoTail:($i -lt ($count - 1))
             $script:RecentFiles = @($script:RecentFiles + $clip.Path | Select-Object -Last 4)
-            $played = $true
+            $cres = $script:LastClipResult
+            if ($null -ne $cres -and -not $cres.Ok) {
+                # The old code logged played=True here whatever happened; a silent or cut-short clip is not "played".
+                $clipFail = $true
+                Write-DjLog ("  WARNING: {0} is NOT counted as played ({1})." -f $clip.Name, $cres.Why)
+            } else {
+                $played = $true
+            }
         }
+        if ($clipFail) { $played = $false }
         $script:SpotTickOpener = $false
         if ($null -ne $script:Opener) {
             if (-not $script:Opener.Skipped) { Write-DjLog "  opener: the clip ended before the planned Next (check the clip length)." }
@@ -3065,7 +3220,7 @@ function Invoke-Spot {
         if ($script:VolumeHeld) { Restore-BrowserVolume }
         Stop-SpotWatch
     }
-    Write-Telemetry -Kind 'spot_end' -Slot ([string]$(if ($plan.LiveSlot) { $plan.LiveSlot } elseif ($plan.CannedId -and -not $isStinger) { $plan.CannedId } else { '' })) -Detail ("{0}: {1}; played={2}" -f $spotKind, $plan.Label, $played)
+    Write-Telemetry -Kind 'spot_end' -Slot ([string]$(if ($plan.LiveSlot) { $plan.LiveSlot } elseif ($plan.CannedId -and -not $isStinger) { $plan.CannedId } else { '' })) -Detail (Limit-Text ("{0}: {1}; played={2}{3}" -f $spotKind, $plan.Label, $played, $(if (@($script:SpotClipLog).Count -gt 0) { '; clips=[' + (Get-ClipLogSummary) + ']' } else { '' })) 990)
     if ($isStinger) {
         # Stingers ride between songs: no cadence reset, not counted as a spot.
         Set-Consumed $plan.CannedId

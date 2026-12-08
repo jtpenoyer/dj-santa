@@ -54,6 +54,8 @@ param(
     [double]$PauseLatencySec = 0.12,          # TryPauseAsync -> audio actually stops
     [switch]$UseTimeline,                     # config UseTimelineForTrackEnd=true (the dry run 2 setting; reproduces a stale player timeline)
     [switch]$NoVolume,                        # per-app volume unavailable (Core Audio hold fails)
+    [string]$SilentClip = '',                 # clip file name whose audio session stays silent (peak 0): the helper must log it and NOT report played=True
+    [string]$ShortClip = '',                  # clip file name that stops 3 s early (position short of its length): not played either
     [switch]$PS51Json,                        # emulate Windows PowerShell 5.1: a top-level JSON array is ONE object through ConvertFrom-Json
     [double]$MinGapOverride = -1,             # override MinGapMinutes from the config (e.g. 5 vs 4)
     [string]$ConfigName = 'config.dryrun.json',
@@ -267,8 +269,18 @@ function Invoke-HttpGet {
         default { throw "offline in sim: $Url" }
     }
 }
+# Audio diagnostics: the real helper functions run; only the Core Audio edges are faked.
+function Test-AudioDiagReady { return $true }
+function Invoke-OwnMeterOpen { return "own session powershell pid=1 Active volume=1 muted=no meter=ok device='Sim Speakers' (default multimedia)" }
+function Get-OwnMeterPeak { if ($script:CurClipName -and $SilentClip -and $script:CurClipName -eq $SilentClip) { return 0.0 } return 0.31 }
+function Close-OwnMeter { }
+function Invoke-OwnRepair { return 'nothing to change' }
+function Get-HeldNowText { return ("chrome pid=2 original=1 now={0:n2}" -f $script:VolFactor) }
+function Get-SessionsBriefText { return "chrome#2[HELD] Active peak=0.4 vol=0.4 dev='Sim Speakers' | powershell#1[HELPER] Active peak=0.3 vol=1 dev='Sim Speakers'" }
+function Get-DefaultOutputName { return 'Sim Speakers' }
 function Open-ClipPlayer {
     param([string]$Path, [double]$Volume = 1.0)
+    Write-DjLog ("  " + (Get-ClipFileInfoText $Path))
     $name = [IO.Path]::GetFileName($Path)
     $d = 0.0
     if ($script:ClipLen.ContainsKey($name)) { $d = $script:ClipLen[$name] } else { $d = Probe $Path }
@@ -281,10 +293,15 @@ function Play-ClipPlayer {
     Write-DjLog ("  playing {0} ({1:n2}s) at voice volume {2:n2}" -f $Clip.Name, $Clip.Duration.TotalSeconds, $Volume)
     Ev ("VOICE START {0} ({1:n2}s)  music={2} duck={3:n2} bedAudible={4}  [{5:n1}s left in '{6}']" -f $Clip.Name, $Clip.Duration.TotalSeconds, $script:MStatus, $script:VolFactor, (Bed-Audible), ($script:Playlist[$script:SongIx].L - $script:Pos), $script:Playlist[$script:SongIx].T)
     $len = $Clip.Duration.TotalSeconds; $clipStart = $script:Now; $pos = 0.0
+    $script:CurClipName = $Clip.Name
+    if ($ShortClip -and $Clip.Name -eq $ShortClip) { $len = [Math]::Max(1.0, $len - 3.0) }
+    $probe = New-ClipAudioProbe -Clip $Clip -Volume $Volume
     while ($pos -lt $len -and $script:Running) {
+        Update-ClipAudioProbe -Probe $probe -Pos $pos
         if ($null -ne $OnTick) { & $OnTick $pos }
         Sim-Advance 0.04; $pos = ($script:Now - $clipStart).TotalSeconds   # wall clock: a slow tick does not stretch the clip
     }
+    Complete-ClipAudioProbe -Probe $probe -Pos $pos
     Ev ("VOICE END   {0}  music={1} bedAudible={2}" -f $Clip.Name, $script:MStatus, (Bed-Audible))
     if (-not $NoTail) { Sim-Advance 0.15 }
 }
@@ -384,6 +401,7 @@ $rows | Where-Object { $_.kind -ne 'heartbeat' } | ForEach-Object { "  {0} {1,-1
 "--- http calls ---"
 ($script:HttpLog.GetEnumerator() | Sort-Object Name | ForEach-Object { "{0}={1}" -f $_.Name, $_.Value }) -join '  '
 "--- result ---"
+"clip results: " + ((@($script:SpotClipLog) | ForEach-Object { "{0} pos={1:n2}/{2:n2} peak={3:n2} ok={4}" -f $_.Name, $_.Pos, $_.Dur, $_.PeakMax, $_.Ok }) -join ' | ')
 "audible new-song audio before each pause (s): " + $(if ($script:Blips.Count) { ($script:Blips | ForEach-Object { $_.ToString('0.00') }) -join ', ' } else { 'n/a (no pause)' })
 "running=$($script:Running) consumed=$($script:State.consumed -join ',') played_live=$($script:State.played_live -join ',') spots=$($script:State.spots_played)"
 if ($script:Violations.Count -gt 0) { "BED/MUSIC VIOLATIONS:"; $script:Violations | Select-Object -First 10 } else { "bed/music overlap violations: 0" }
