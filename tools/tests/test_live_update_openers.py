@@ -1,0 +1,187 @@
+"""Unit tests: approved Act 1 live-middle templates (Jeff t207u-t209u), opener freshness rotation, and the
+prepare --text custom override (Jeff t210u). No network: the board read and the work dir are stubbed/temporary."""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import live_update as L  # noqa: E402
+
+APPROVED = {
+    "A1-1": "Bingo update! On the latest board, {leader_team} leads with {leader_marked}. {open_spots} still up for grabs. I smell competition... smells like cookies.",
+    "A1-2": "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down. Just {gap} back, last I peeked. Drama!",
+    "A1-3": "Checking the board... as of my last peek, {leader_team} and {runner_up} are {gap} apart. {open_spots} still up for grabs. I LOVE it here.",
+    "A1-4": "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}. {open_spots} still up for grabs. Pending North Pole review!",
+    "A1-5": "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}. They're hitched up like reindeer... Even Rudolph can't see who's winning.",
+    "A1-6": "Bingo update! {close_team} is {needed_to_win} from bingo on the latest board! {open_spots} still up for grabs. No celebrating YET!",
+    "A1-7": "Big mover: {big_mover} just jumped {big_mover_gain} squares. That's not a comeback... that's a sequel.",
+}
+JEFF_OPENERS = ["Bingo update!", "Checking the board...", "Let's check our leaderboard!",
+                "It's a sprint to the podium", "Lights must be bright out there!"]
+
+
+def card(team, needed, marked, cid=None):
+    return {"card_id": cid or team, "team": team, "needed": needed, "marked": marked, "locked": False}
+
+
+class TemplateTextTests(unittest.TestCase):
+    def test_a1_texts_exact(self):
+        for k, v in APPROVED.items():
+            self.assertEqual(L.T[k], v, k)
+
+    def test_a2_a3_unchanged(self):
+        self.assertTrue(L.T["A2-1"].startswith("Last I checked,"))
+        self.assertTrue(L.T["A3-2"].startswith("Last I checked,"))
+
+    def test_variant_pools_use_only_jeff_openers_and_keep_a_hedge(self):
+        for tid, variants in L.OPENER_VARIANTS.items():
+            self.assertTrue(L.T[tid].startswith(variants[0]), tid)
+            self.assertGreaterEqual(len(variants), 2, tid)
+            for v in variants:
+                self.assertIn(L.opener_of(v), JEFF_OPENERS, f"{tid}: {v}")
+        for tid in L.OPENER_VARIANTS:
+            low = L.T[tid].lower()
+            self.assertTrue(any(h in low for h in L.HEDGES), tid)
+
+
+class OpenerTests(unittest.TestCase):
+    def test_opener_detection(self):
+        self.assertEqual(L.opener_of("Bingo update! On the latest board, X"), "Bingo update!")
+        self.assertEqual(L.opener_of("It's a sprint to the podium, with X"), "It's a sprint to the podium")
+        self.assertEqual(L.opener_of("Last I checked, X"), "Last I checked,")
+        self.assertEqual(L.opener_of("Something else"), "")
+
+    def _render(self, tid):
+        v = {"leader_team": "Team Jingle Jammers", "leader_marked": "ten squares", "runner_up": "The Penoyers",
+             "gap": "one square", "tied_teams": "Team Jingle Jammers and The Penoyers", "tied_marked": "ten squares",
+             "close_team": "Team Jingle Jammers", "needed_to_win": "one square", "open_spots": "All three spots",
+             "big_mover": "The Penoyers", "big_mover_gain": "four"}
+        return L.T[tid].format(**v)
+
+    def test_same_template_twice_rotates(self):
+        for tid in L.OPENER_VARIANTS:
+            text = self._render(tid)
+            prev = text + " Jingle UP!"          # same template used last time, same opener
+            new, note = L.choose_opener_variant(tid, text, prev)
+            self.assertNotEqual(new, text, tid)
+            self.assertNotEqual(L.opener_of(new), L.opener_of(prev), tid)
+            self.assertIn("opener rotated", note)
+            self.assertTrue(any(h in new.lower() for h in L.HEDGES), f"{tid}: hedge lost: {new}")
+
+    def test_different_previous_opener_keeps_primary(self):
+        text = self._render("A1-6")   # primary "Bingo update!"
+        new, note = L.choose_opener_variant("A1-6", text, "Lights must be bright out there! X")
+        self.assertEqual(new, text)
+        self.assertEqual(note, "")
+
+    def test_legacy_previous_opener_keeps_primary(self):
+        text = self._render("A1-1")
+        new, _ = L.choose_opener_variant("A1-1", text, "Last I checked, Team Jingle Jammers is one square from bingo!")
+        self.assertEqual(new, text)
+
+    def test_no_previous_keeps_primary(self):
+        text = self._render("A1-4")
+        self.assertEqual(L.choose_opener_variant("A1-4", text, None)[0], text)
+
+    def test_addon_preserved(self):
+        text = self._render("A1-6")
+        addon = " Big mover: The Penoyers just jumped four squares. That's not a comeback... that's a sequel."
+        new, note = L.choose_opener_variant("A1-6+A1-7", text + addon, text)
+        self.assertTrue(new.endswith(addon), new)
+        self.assertIn("opener rotated", note)
+
+    def test_a2_not_rotated(self):
+        text = L.T["A2-1"].format(leader_team="A", leader_marked="ten squares", open_spots="All three spots")
+        self.assertEqual(L.choose_opener_variant("A2-1", text, text)[0], text)
+
+
+class PreviousClipTests(unittest.TestCase):
+    def test_previous_from_manifest_same_event_newest(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            (repo / "manifest.json").write_text(json.dumps({"live": [
+                {"event_key": "ev", "file": "a", "created_at": "2026-12-07T01:00:00Z", "text": "Bingo update! first"},
+                {"event_key": "other", "file": "b", "created_at": "2026-12-07T03:00:00Z", "text": "Checking the board... other"},
+                {"event_key": "ev", "file": "c", "created_at": "2026-12-07T02:00:00Z", "text": "Lights must be bright out there! second"},
+            ]}))
+            old = L.REPO
+            try:
+                L.REPO = repo
+                t, src = L.previous_live_text("ev")
+                self.assertEqual(t, "Lights must be bright out there! second")
+                self.assertIsNone(L.previous_live_text("none")[0])
+            finally:
+                L.REPO = old
+
+
+class PrepareTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.old = (L.WORK, L.REPO, L.read_board)
+        L.WORK = d / "work"
+        L.REPO = d / "repo"
+        L.REPO.mkdir()
+        (L.REPO / "manifest.json").write_text(json.dumps({"live": [
+            {"event_key": "ev", "file": "live/ev/03-x.mp3", "created_at": "2026-12-07T02:00:00Z",
+             "text": "Bingo update! Team Jingle Jammers is one square from bingo on the latest board! All three spots still up for grabs. No celebrating YET! Jingle UP!"}]}))
+        # close-to-bingo board -> A1-6 (primary opener "Bingo update!", same as the previous clip)
+        L.read_board = lambda name: [card("Team Jingle Jammers", 1, 10), card("The Penoyers", 6, 3)]
+
+    def tearDown(self):
+        L.WORK, L.REPO, L.read_board = self.old
+        self.tmp.cleanup()
+
+    def run_prepare(self, *extra):
+        argv = ["live_update.py", "prepare", "--run", "t", "--slot", "03", "--event-key", "ev", "--fresh", *extra]
+        old_argv = sys.argv
+        buf = io.StringIO()
+        try:
+            sys.argv = argv
+            with contextlib.redirect_stdout(buf):
+                rc = L.main()
+        finally:
+            sys.argv = old_argv
+        return rc, buf.getvalue(), L.load_state("t")
+
+    def test_prepare_rotates_opener(self):
+        rc, out, st = self.run_prepare()
+        self.assertEqual(rc, 0)
+        self.assertTrue(st["text"].startswith("Checking the board... Team Jingle Jammers is one square from bingo on the latest board!"), st["text"])
+        # slot 03 lead-in (85) + this middle (143) = 229 > 220, so the existing budget rule drops the outro
+        self.assertNotIn("Jingle UP!", st["text"])
+        self.assertIn("opener rotated", out)
+        self.assertIn("WARNING: 229 chars with the lead-in", out)
+
+    def test_prepare_custom_text(self):
+        rc, out, st = self.run_prepare("--text", "Checking the board... as of my last peek, the elves are neck and neck.")
+        self.assertEqual(rc, 0)
+        self.assertEqual(st["text"], "Checking the board... as of my last peek, the elves are neck and neck. Jingle UP!")
+        self.assertTrue(st["template"].startswith("custom"))
+        self.assertIn("OK: freshness hedge present", out)
+
+    def test_prepare_custom_text_warns(self):
+        rc, out, st = self.run_prepare("--text", "Bingo update! WOW the board is WILD and HOT and LOUD tonight.")
+        self.assertEqual(rc, 0)
+        self.assertIn("WARNING: no freshness hedge", out)
+        self.assertIn("WARNING: starts with the same opener", out)
+        self.assertIn("WARNING: 4 capped words (WOW, WILD, HOT, LOUD)", out)
+
+    def test_prepare_without_previous_clip_uses_primary(self):
+        (L.REPO / "manifest.json").write_text(json.dumps({"live": []}))
+        rc, out, st = self.run_prepare()
+        self.assertTrue(st["text"].startswith("Bingo update! Team Jingle Jammers"), st["text"])
+        self.assertNotIn("opener rotated", out)
+
+    def test_prepare_custom_text_already_has_outro(self):
+        rc, out, st = self.run_prepare("--text", "Checking the board... on the latest board, it is close. Jingle UP!")
+        self.assertEqual(st["text"].count("Jingle UP!"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

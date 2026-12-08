@@ -94,13 +94,14 @@ LEADIN_FILES = {"03": REPO / "clips/final/spot-03-leadin.mp3"}
 
 # Marked-up middles (docs/run-of-show.md, Live middle templates).
 T = {
-    "A1-1": "Last I checked, {leader_team} leads with {leader_marked}. {open_spots} still up for grabs. I smell competition... smells like cookies.",
-    "A1-2": "Last I checked, {leader_team} has {leader_marked}, and {runner_up} is {gap} back. {open_spots} still up for grabs. Drama!",
-    "A1-3": "Last I checked, {leader_team} and {runner_up} are {gap} apart. {open_spots} still up for grabs. I LOVE it here.",
-    "A1-4": "Last I checked, {leader_team} is way out front with {leader_marked}. {open_spots} still up for grabs. Pending North Pole review!",
-    "A1-5": "Last I checked, {tied_teams} are tied at {tied_marked}. {open_spots} still open. Elf Code, rule nine: a tie is double the awesome.",
-    "A1-6": "Last I checked, {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs. No celebrating YET!",
-    "A1-7": "Big mover: {big_mover} just jumped {big_mover_gain} squares. That's not a comeback — that's a sequel.",
+    # Act 1 (spots 3 and 5): approved Dec 7, 2026 (Jeff t207u-t209u), not recorded. No "Last I checked" opener.
+    "A1-1": "Bingo update! On the latest board, {leader_team} leads with {leader_marked}. {open_spots} still up for grabs. I smell competition... smells like cookies.",
+    "A1-2": "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down. Just {gap} back, last I peeked. Drama!",
+    "A1-3": "Checking the board... as of my last peek, {leader_team} and {runner_up} are {gap} apart. {open_spots} still up for grabs. I LOVE it here.",
+    "A1-4": "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}. {open_spots} still up for grabs. Pending North Pole review!",
+    "A1-5": "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}. They're hitched up like reindeer... Even Rudolph can't see who's winning.",
+    "A1-6": "Bingo update! {close_team} is {needed_to_win} from bingo on the latest board! {open_spots} still up for grabs. No celebrating YET!",
+    "A1-7": "Big mover: {big_mover} just jumped {big_mover_gain} squares. That's not a comeback... that's a sequel.",
     "A2-1": "Last I checked, {leader_team} has {leader_marked}. {open_spots} still up for grabs. The mix is rising... and so is this race!",
     "A2-2": "Last I checked, {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs. Heat's going UP!",
     "A2-3": "Last I checked, {leader_team} is way out front with {leader_marked}. {open_spots} still up for grabs. Pending North Pole review — and the heat is ON!",
@@ -321,6 +322,175 @@ def pick_middle(rows: list[dict], slot: str, prev: dict | None) -> tuple[str, st
     return tid, text, {"ranked": ranked, "open_spots": open_spots}
 
 
+# ---------------------------------------------------------------------------- opener freshness (Jeff, Dec 7 2026)
+# No two consecutive live updates in an event may start with the same opener. Selection is driven by the board
+# state, so the same template can repeat (runaway leader twice, close-to-bingo twice). Each Act 1 template has a
+# small pool of alternate first sentences built ONLY from openers Jeff already wrote; the rest of the line and its
+# freshness hedge ("on the latest board", "last I peeked", "as of my last peek", "last I checked",
+# "Pending North Pole review") stay as approved.
+OPENERS = ["Bingo update!", "Checking the board...", "Let's check our leaderboard!",
+           "It's a sprint to the podium", "Lights must be bright out there!"]
+# The legacy "Last I checked," start (A2/A3, older clips) counts as an opener for the comparison.
+LEGACY_OPENERS = ["Last I checked,"]
+OPENER_VARIANTS = {
+    # A1-1 first / early update
+    "A1-1": [
+        "Bingo update! On the latest board, {leader_team} leads with {leader_marked}.",
+        "Checking the board... On the latest board, {leader_team} leads with {leader_marked}.",
+        "Let's check our leaderboard! On the latest board, {leader_team} leads with {leader_marked}.",
+        "Lights must be bright out there! On the latest board, {leader_team} leads with {leader_marked}.",
+    ],
+    # A1-2 tight race: an alternate opener is put in front of Jeff's approved opening sentence
+    "A1-2": [
+        "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
+        "Bingo update! Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
+        "Checking the board... Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
+        "Let's check our leaderboard! Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
+    ],
+    # A1-3 tight race (b): not auto-selected yet; kept for manual use
+    "A1-3": [
+        "Checking the board... as of my last peek, {leader_team} and {runner_up} are {gap} apart.",
+        "Bingo update! As of my last peek, {leader_team} and {runner_up} are {gap} apart.",
+        "Let's check our leaderboard! As of my last peek, {leader_team} and {runner_up} are {gap} apart.",
+        "Lights must be bright out there! As of my last peek, {leader_team} and {runner_up} are {gap} apart.",
+    ],
+    # A1-4 runaway leader: an alternate opener is put in front of Jeff's approved opening sentence
+    "A1-4": [
+        "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
+        "Bingo update! It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
+        "Checking the board... It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
+        "Let's check our leaderboard! It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
+        "Lights must be bright out there! It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
+    ],
+    # A1-5 tie
+    "A1-5": [
+        "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}.",
+        "Bingo update! Last I checked, {tied_teams} are tied at {tied_marked}.",
+        "Checking the board... Last I checked, {tied_teams} are tied at {tied_marked}.",
+        "Lights must be bright out there! Last I checked, {tied_teams} are tied at {tied_marked}.",
+    ],
+    # A1-6 close to bingo
+    "A1-6": [
+        "Bingo update! {close_team} is {needed_to_win} from bingo on the latest board!",
+        "Checking the board... {close_team} is {needed_to_win} from bingo on the latest board!",
+        "Let's check our leaderboard! {close_team} is {needed_to_win} from bingo on the latest board!",
+        "It's a sprint to the podium... {close_team} is {needed_to_win} from bingo on the latest board!",
+        "Lights must be bright out there! {close_team} is {needed_to_win} from bingo on the latest board!",
+    ],
+}
+HEDGES = ["on the latest board", "last i peeked", "as of my last peek", "last i checked", "pending north pole review"]
+MAX_CAPPED_WORDS = 3
+
+
+def opener_of(text: str) -> str:
+    """The known opener a live text starts with ('' if none)."""
+    t = (text or "").strip()
+    for o in sorted(OPENERS + LEGACY_OPENERS, key=len, reverse=True):
+        if t.lower().startswith(o.lower()):
+            return o
+    return ""
+
+
+PH_RE = re.compile(r"\{(\w+)\}")
+
+
+def head_prefix_regex(head_tmpl: str) -> re.Pattern:
+    pat, pos = "^", 0
+    for m in PH_RE.finditer(head_tmpl):
+        pat += re.escape(head_tmpl[pos:m.start()]) + "(.+?)"
+        pos = m.end()
+    return re.compile(pat + re.escape(head_tmpl[pos:]), re.S)
+
+
+def choose_opener_variant(tid: str, text: str, prev_text: str | None) -> tuple[str, str]:
+    """Act 1 only. If the previous live clip of the same event started with the same opener as `text`, replace the
+    head of this line (its approved first sentence) with the first approved alternate head whose opener differs.
+    Returns (text, note)."""
+    base = tid.split("+")[0]
+    variants = OPENER_VARIANTS.get(base)
+    if not variants or not prev_text:
+        return text, ""
+    prev_op = opener_of(prev_text)
+    cur_op = opener_of(text)
+    if not prev_op or prev_op != cur_op:
+        return text, ""
+    full_tmpl = T[base]
+    core = _strip_addon(text, tid)
+    for head in variants:          # which head (primary or an earlier alternate) produced this text?
+        m = head_prefix_regex(head).match(core)
+        if m:
+            break
+    else:
+        return text, f"WARNING: could not match the opening of {base}; opener not rotated"
+    names = PH_RE.findall(head)
+    vals: dict[str, str] = {}
+    for n, v in zip(names, m.groups()):
+        vals.setdefault(n, v)
+    for alt in variants:
+        alt_op = opener_of(alt)
+        if alt_op == prev_op:
+            continue
+        try:
+            new_head = alt.format(**vals)
+        except KeyError:
+            continue
+        return new_head + text[m.end():], (
+            f"opener rotated: {cur_op!r} -> {alt_op!r} (previous clip of this event started with {prev_op!r})")
+    return text, f"WARNING: no alternate opener available for {base}; previous clip started with {prev_op!r}"
+
+
+def _strip_addon(text: str, tid: str) -> str:
+    """Drop a trailing big-mover add-on (A1-7 / A3-6) so the main template's values can be recovered."""
+    parts = tid.split("+")
+    if len(parts) < 2:
+        return text
+    i = text.find(" Big mover: ")
+    return text[:i] if i > 0 else text
+
+
+def previous_live_text(event_key: str) -> tuple[str | None, str]:
+    """Text of the newest published live clip for this event_key, from the local manifest.json (publish writes the
+    text there and commits it; dj_live_clips rows carry no text)."""
+    p = REPO / "manifest.json"
+    try:
+        m = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as e:
+        return None, f"manifest.json unreadable ({e})"
+    rows = [e for e in m.get("live", []) if e.get("event_key") == event_key and e.get("text")]
+    if not rows:
+        return None, f"no published live clip with text for {event_key} in manifest.json"
+    rows.sort(key=lambda e: str(e.get("created_at") or ""))
+    last = rows[-1]
+    return last["text"], f"previous clip {last.get('file')} ({last.get('created_at')})"
+
+
+def freshness_checks(text: str, prev_text: str | None, leadin: str) -> list[str]:
+    """Checks shared by template and custom live middles. Returns printable lines (WARNING/OK)."""
+    out = []
+    low = text.lower()
+    hedge = [h for h in HEDGES if h in low]
+    out.append(("OK: freshness hedge present (" + ", ".join(f"'{h}'" for h in hedge) + ")") if hedge
+               else "WARNING: no freshness hedge (use 'on the latest board', 'last I peeked', 'as of my last peek', 'last I checked' or 'Pending North Pole review')")
+    op, pop = opener_of(text), opener_of(prev_text or "")
+    if prev_text and pop and op == pop:
+        out.append(f"WARNING: starts with the same opener as the previous clip of this event ({op!r})")
+    elif prev_text:
+        out.append(f"OK: opener {op or '(none of the known openers)'!r} differs from the previous clip {pop or '(none of the known openers)'!r}")
+    else:
+        out.append("OK: no previous live clip of this event to compare the opener with")
+    total = len(leadin) + 1 + len(text) if leadin else len(text)
+    out.append((f"OK: {total} chars with the lead-in (<= {MAX_LIVE_CHARS})" if total <= MAX_LIVE_CHARS
+                else f"WARNING: {total} chars with the lead-in (> {MAX_LIVE_CHARS}; the outro is dropped when it does not fit)"))
+    body = text
+    for o in set(OUTROS.values()):
+        if o and body.endswith(o):
+            body = body[: -len(o)]
+    capped = [w for w in re.findall(r"[A-Za-z']+", body) if len(w) >= 2 and w.isupper()]
+    out.append((f"OK: {len(capped)} capped word(s)" + (f" ({', '.join(capped)})" if capped else "")
+                if len(capped) <= MAX_CAPPED_WORDS else f"WARNING: {len(capped)} capped words ({', '.join(capped)}); at most about {MAX_CAPPED_WORDS}"))
+    return out
+
+
 # ---------------------------------------------------------------------------- audio
 
 def ffmpeg(*args: str, capture: bool = True) -> subprocess.CompletedProcess:
@@ -422,7 +592,17 @@ def cmd_prepare(a) -> int:
     prev_path = WORK / f"board-{a.event_name.replace(' ', '_')}.json"
     prev = json.loads(prev_path.read_text()) if prev_path.exists() else None
     tid, middle, info = pick_middle(rows, a.slot, prev)
+    prev_text, prev_src = previous_live_text(a.event_key)
+    rot_note = ""
+    custom = (getattr(a, "text", None) or "").strip()
+    if custom:
+        # Jeff t210u: a riffed live middle instead of a template. Templates stay the default and the fallback.
+        middle, tid = custom, f"custom (template would be {tid})"
+    else:
+        middle, rot_note = choose_opener_variant(tid, middle, prev_text)
     outro = a.outro if a.outro is not None else OUTROS.get(a.slot, "Jingle UP!")
+    if custom and outro and middle.endswith(outro):
+        outro = ""   # the riff already ends with the outro
     text = f"{middle} {outro}".strip() if outro else middle
     lead = LEADINS.get(a.slot, "")
     dropped = ""
@@ -433,9 +613,15 @@ def cmd_prepare(a) -> int:
     st = load_state(a.run)
     st.update(slot=a.slot, event_key=a.event_key, template=tid, text=text, billed=len(text), leadin=lead)
     save_state(a.run, st)
-    mark(a.run, "text ready", f"{tid}, {len(text)} billed chars{' (outro dropped: ' + dropped + ')' if dropped else ''}", a.log)
+    mark(a.run, "text ready", f"{tid}, {len(text)} billed chars{' (outro dropped: ' + dropped + ')' if dropped else ''}"
+         + (f"; {rot_note}" if rot_note else ""), a.log)
     print()
     print(f"Template: {tid}   open spots: {info['open_spots']}")
+    print(f"Previous live clip of {a.event_key}: {prev_src}" + (f" | opener {opener_of(prev_text)!r}" if prev_text else ""))
+    if rot_note:
+        print(rot_note)
+    for line in freshness_checks(text, prev_text, lead):
+        print("  " + line)
     print(f"Lead-in (pre-recorded, slot {a.slot}): {lead!r} ({len(lead)} chars)")
     print(f"LIVE TEXT ({len(text)} billed characters; lead-in + live = {len(lead) + 1 + len(text) if lead else len(text)}):")
     print(text)
@@ -1012,6 +1198,8 @@ def main() -> int:
     sp.add_argument("--wake-at", default=None, help="ISO time the agent woke (default: now)")
     sp.add_argument("--wake-note", default="")
     sp.add_argument("--fresh", action="store_true", help="restart this run's benchmark clock")
+    sp.add_argument("--text", default=None, help="custom live middle (Jeff riffs one on the night) instead of the template; "
+                    "same checks (freshness hedge, opener differs from the previous clip, 220-char budget, capped words), outro appended")
     sp.set_defaults(fn=cmd_prepare)
     sp = sub.add_parser("mark"); common(sp)
     sp.add_argument("--step", required=True); sp.add_argument("--note", default="")
