@@ -333,6 +333,8 @@ OPENERS = ["Bingo update!", "Checking the board...", "Let's check our leaderboar
 # The legacy "Last I checked," start (A2/A3, older clips) counts as an opener for the comparison.
 LEGACY_OPENERS = ["Last I checked,"]
 OPENER_VARIANTS = {
+    # Jeff t213u: one opener per update. An alternate REPLACES the approved line's opener; the rest of the line and
+    # its freshness hedge stay as approved.
     # A1-1 first / early update
     "A1-1": [
         "Bingo update! On the latest board, {leader_team} leads with {leader_marked}.",
@@ -340,12 +342,12 @@ OPENER_VARIANTS = {
         "Let's check our leaderboard! On the latest board, {leader_team} leads with {leader_marked}.",
         "Lights must be bright out there! On the latest board, {leader_team} leads with {leader_marked}.",
     ],
-    # A1-2 tight race: an alternate opener is put in front of Jeff's approved opening sentence
+    # A1-2 tight race
     "A1-2": [
         "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
-        "Bingo update! Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
-        "Checking the board... Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
-        "Let's check our leaderboard! Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
+        "Bingo update! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
+        "Checking the board... {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
+        "Let's check our leaderboard! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down.",
     ],
     # A1-3 tight race (b): not auto-selected yet; kept for manual use
     "A1-3": [
@@ -354,15 +356,15 @@ OPENER_VARIANTS = {
         "Let's check our leaderboard! As of my last peek, {leader_team} and {runner_up} are {gap} apart.",
         "Lights must be bright out there! As of my last peek, {leader_team} and {runner_up} are {gap} apart.",
     ],
-    # A1-4 runaway leader: an alternate opener is put in front of Jeff's approved opening sentence
+    # A1-4 runaway leader
     "A1-4": [
         "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
-        "Bingo update! It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
-        "Checking the board... It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
-        "Let's check our leaderboard! It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
-        "Lights must be bright out there! It's a sprint to the podium, with {leader_team} way out front at {leader_marked}.",
+        "Bingo update! {leader_team} is way out front at {leader_marked}.",
+        "Checking the board... {leader_team} is way out front at {leader_marked}.",
+        "Let's check our leaderboard! {leader_team} is way out front at {leader_marked}.",
+        "Lights must be bright out there! {leader_team} is way out front at {leader_marked}.",
     ],
-    # A1-5 tie
+    # A1-5 tie: "Last I checked," inside the line is the approved freshness hedge, not the opener
     "A1-5": [
         "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}.",
         "Bingo update! Last I checked, {tied_teams} are tied at {tied_marked}.",
@@ -380,6 +382,25 @@ OPENER_VARIANTS = {
 }
 HEDGES = ["on the latest board", "last i peeked", "as of my last peek", "last i checked", "pending north pole review"]
 MAX_CAPPED_WORDS = 3
+
+
+SENT_SPLIT_RE = re.compile(r"(?:\.\.\.|[.!?])\s+")
+
+
+def pool_openers_in(text: str) -> list[str]:
+    """Pool openers (Jeff's openers) found at the start of the text or at the start of its second sentence.
+    More than one means two openers are stacked (Jeff t213u: one opener per update)."""
+    t = (text or "").strip()
+    found = []
+    first = opener_of(t)
+    if first in OPENERS:
+        found.append(first)
+    parts = SENT_SPLIT_RE.split(t, maxsplit=1)
+    if first and len(parts) > 1:
+        second = opener_of(parts[1])
+        if second in OPENERS:
+            found.append(second)
+    return found
 
 
 def opener_of(text: str) -> str:
@@ -478,9 +499,13 @@ def freshness_checks(text: str, prev_text: str | None, leadin: str) -> list[str]
         out.append(f"OK: opener {op or '(none of the known openers)'!r} differs from the previous clip {pop or '(none of the known openers)'!r}")
     else:
         out.append("OK: no previous live clip of this event to compare the opener with")
-    total = len(leadin) + 1 + len(text) if leadin else len(text)
-    out.append((f"OK: {total} chars with the lead-in (<= {MAX_LIVE_CHARS})" if total <= MAX_LIVE_CHARS
-                else f"WARNING: {total} chars with the lead-in (> {MAX_LIVE_CHARS}; the outro is dropped when it does not fit)"))
+    total = len(text)   # Jeff t213u: live piece only (middle + outro); the pre-recorded lead-in is not counted
+    lead_note = f"; lead-in {len(leadin)} chars not counted" if leadin else ""
+    out.append((f"OK: live piece {total} chars (<= {MAX_LIVE_CHARS}{lead_note})" if total <= MAX_LIVE_CHARS
+                else f"WARNING: live piece {total} chars (> {MAX_LIVE_CHARS}{lead_note}; the outro is dropped when it does not fit)"))
+    stacked = pool_openers_in(text)
+    out.append("OK: one opener at the start" if len(stacked) <= 1
+               else f"WARNING: {len(stacked)} openers stacked ({'; '.join(stacked)}); use one opener per update")
     body = text
     for o in set(OUTROS.values()):
         if o and body.endswith(o):
@@ -606,7 +631,9 @@ def cmd_prepare(a) -> int:
     text = f"{middle} {outro}".strip() if outro else middle
     lead = LEADINS.get(a.slot, "")
     dropped = ""
-    if outro and (len(text) > MAX_LIVE_CHARS or (lead and len(lead) + 1 + len(text) > MAX_LIVE_CHARS)):
+    # Jeff t213u: the 220-character budget counts only the live piece (middle + outro); the pre-recorded lead-in
+    # is not counted. If the live piece alone is over 220, drop the outro (existing fallback).
+    if outro and len(text) > MAX_LIVE_CHARS:
         text, dropped = middle, outro
     prev_path.parent.mkdir(parents=True, exist_ok=True)
     prev_path.write_text(json.dumps({"t": now().isoformat(), "rows": rows}, indent=2))

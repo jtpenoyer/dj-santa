@@ -100,6 +100,52 @@ class OpenerTests(unittest.TestCase):
         self.assertEqual(L.choose_opener_variant("A2-1", text, text)[0], text)
 
 
+TEAMS = ["Team Jingle Jammers", "The Penoyers", "Team Sleigh Bells"]
+
+
+def render_variant(tid, head, t1, t2):
+    V = {"leader_team": t1, "leader_marked": "twelve squares", "runner_up": t2, "gap": "two squares",
+         "tied_teams": f"{t1} and {t2}", "tied_marked": "twelve squares", "close_team": t1,
+         "needed_to_win": "two squares", "open_spots": "All three spots"}
+    base = L.T[tid].format(**V)
+    primary = L.OPENER_VARIANTS[tid][0]
+    m = L.head_prefix_regex(primary).match(base)
+    vals = {}
+    for n, v in zip(L.PH_RE.findall(primary), m.groups()):
+        vals.setdefault(n, v)
+    return head.format(**vals) + base[m.end():]
+
+
+class BudgetAndSingleOpenerTests(unittest.TestCase):
+    def test_outro_kept_for_every_a1_primary_and_alternate_with_spot_3_leadin(self):
+        self.assertTrue(L.LEADINS["03"])
+        for tid in L.OPENER_VARIANTS:
+            for head in L.OPENER_VARIANTS[tid]:
+                for t1 in TEAMS:
+                    for t2 in TEAMS:
+                        if t1 == t2:
+                            continue
+                        live = render_variant(tid, head, t1, t2) + " " + L.OUTROS["03"]
+                        self.assertLessEqual(len(live), L.MAX_LIVE_CHARS, live)
+                        checks = L.freshness_checks(live, None, L.LEADINS["03"])
+                        self.assertTrue(any(c.startswith("OK: live piece") for c in checks), checks)
+
+    def test_no_alternate_with_two_pool_openers(self):
+        for tid, heads in L.OPENER_VARIANTS.items():
+            for head in heads:
+                found = L.pool_openers_in(head)
+                self.assertEqual(len(found), 1, f"{tid}: {head} -> {found}")
+        for tid, text in L.T.items():
+            if tid.startswith("A1-"):
+                self.assertLessEqual(len(L.pool_openers_in(text)), 1, tid)
+
+    def test_stacked_opener_detection(self):
+        self.assertEqual(len(L.pool_openers_in("Bingo update! Lights must be bright out there! X is posting some big numbers.")), 2)
+        self.assertEqual(len(L.pool_openers_in("Checking the board... It's a sprint to the podium, with X way out front.")), 2)
+        # "Last I checked," inside A1-5 is the approved hedge, not a second opener
+        self.assertEqual(len(L.pool_openers_in("Let's check our leaderboard! Last I checked, A and B are tied at ten squares.")), 1)
+
+
 class PreviousClipTests(unittest.TestCase):
     def test_previous_from_manifest_same_event_newest(self):
         with tempfile.TemporaryDirectory() as d:
@@ -153,10 +199,10 @@ class PrepareTests(unittest.TestCase):
         rc, out, st = self.run_prepare()
         self.assertEqual(rc, 0)
         self.assertTrue(st["text"].startswith("Checking the board... Team Jingle Jammers is one square from bingo on the latest board!"), st["text"])
-        # slot 03 lead-in (85) + this middle (143) = 229 > 220, so the existing budget rule drops the outro
-        self.assertNotIn("Jingle UP!", st["text"])
+        # Jeff t213u: the budget counts only the live piece (middle + outro), so the outro is kept
+        self.assertTrue(st["text"].endswith("Jingle UP!"), st["text"])
         self.assertIn("opener rotated", out)
-        self.assertIn("WARNING: 229 chars with the lead-in", out)
+        self.assertIn("OK: live piece", out)
 
     def test_prepare_custom_text(self):
         rc, out, st = self.run_prepare("--text", "Checking the board... as of my last peek, the elves are neck and neck.")
@@ -177,6 +223,11 @@ class PrepareTests(unittest.TestCase):
         rc, out, st = self.run_prepare()
         self.assertTrue(st["text"].startswith("Bingo update! Team Jingle Jammers"), st["text"])
         self.assertNotIn("opener rotated", out)
+
+    def test_prepare_custom_text_stacked_openers_warns(self):
+        rc, out, st = self.run_prepare("--text", "Bingo update! Lights must be bright out there! On the latest board, X leads.")
+        self.assertEqual(rc, 0)
+        self.assertIn("WARNING: 2 openers stacked", out)
 
     def test_prepare_custom_text_already_has_outro(self):
         rc, out, st = self.run_prepare("--text", "Checking the board... on the latest board, it is close. Jingle UP!")
