@@ -347,9 +347,9 @@
           "artist": "Relient K"
         }
       },
-      "before_end_seconds": 10,
+      "before_end_seconds": 5,
       "mode": "duck",
-      "_note": "Pinned stinger (Jeff t182u): fires 10 s before the end of the song it leads out of, ducked into Faith Noel into Relient K: We Wish You a Merry Christmas, over Faith Noel's last ~10 s. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of Faith Noel (standard early start, Jeff t204u), ducked into Relient K: We Wish You a Merry Christmas; the ~10 s clip runs about 5 s into Relient K. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
     },
     {
       "id": "S-RR",
