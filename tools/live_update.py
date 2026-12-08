@@ -36,16 +36,16 @@ docs/benchmarks/<run>.log): wake, board read, text ready, TTS requested, TTS ret
 mixed, push done, visible on GitHub (raw), supabase row, visible to helper (supabase).
 
 Examples (dry run 3; spot 3 is pinned to Run Run Rudolph -> Holly Jolly Christmas):
-  python3 tools/live_update.py events     --event-key clb-dryrun-4
-  python3 tools/live_update.py wake-time  --event-key clb-dryrun-4 --pin-slot 03
-  python3 tools/live_update.py wait-until --event-key clb-dryrun-4 --pin-slot 03 \
+  python3 tools/live_update.py events     --event-key clb-dryrun-5
+  python3 tools/live_update.py wake-time  --event-key clb-dryrun-5 --pin-slot 03
+  python3 tools/live_update.py wait-until --event-key clb-dryrun-5 --pin-slot 03 \
           --fallback-go-live 23:19:00 --fallback-offset 11:00 \
-          --then-prepare --run dryrun-4 --slot 03 --fresh
-  python3 tools/live_update.py prepare --run dryrun-4 --slot 03 --event-key clb-dryrun-4
-  python3 tools/live_update.py mark    --run dryrun-4 --step "TTS requested"
-  python3 tools/live_update.py publish --run dryrun-4 --slot 03 --event-key clb-dryrun-4 \
+          --then-prepare --run dryrun-5 --slot 03 --fresh
+  python3 tools/live_update.py prepare --run dryrun-5 --slot 03 --event-key clb-dryrun-5
+  python3 tools/live_update.py mark    --run dryrun-5 --step "TTS requested"
+  python3 tools/live_update.py publish --run dryrun-5 --slot 03 --event-key clb-dryrun-5 \
           --url '<master_url from creative_get_flow_run_status>'
-  python3 tools/live_update.py totals  --run dryrun-4
+  python3 tools/live_update.py totals  --run dryrun-5
 
 Read-only on Supabase: the public anon key only (env SUPABASE_ANON_KEY, else the public
 value shipped in the bingo site's board-config.js). Never the service-role key.
@@ -972,11 +972,11 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     def common(sp):
-        sp.add_argument("--run", default="dryrun-4", help="benchmark run name (log docs/benchmarks/<run>.log)")
+        sp.add_argument("--run", default="dryrun-5", help="benchmark run name (log docs/benchmarks/<run>.log)")
         sp.add_argument("--log", default=None, help="explicit benchmark log path")
     sp = sub.add_parser("prepare"); common(sp)
     sp.add_argument("--slot", default="03")
-    sp.add_argument("--event-key", default="clb-dryrun-4")
+    sp.add_argument("--event-key", default="clb-dryrun-5")
     sp.add_argument("--event-name", default=DEFAULT_EVENT_NAME)
     sp.add_argument("--outro", default=None, help="override the slot outro ('' for none)")
     sp.add_argument("--wake-at", default=None, help="ISO time the agent woke (default: now)")
@@ -988,7 +988,7 @@ def main() -> int:
     sp.set_defaults(fn=cmd_mark)
     sp = sub.add_parser("publish"); common(sp)
     sp.add_argument("--slot", default="03")
-    sp.add_argument("--event-key", default="clb-dryrun-4")
+    sp.add_argument("--event-key", default="clb-dryrun-5")
     sp.add_argument("--url", default=None, help="TTS audio URL (master_url / full_res_url)")
     sp.add_argument("--mp3", default=None, help="TTS mp3 already on disk")
     sp.add_argument("--text", default=None)
@@ -997,7 +997,7 @@ def main() -> int:
     sp.add_argument("--verify-seconds", type=int, default=240)
     sp.set_defaults(fn=cmd_publish)
     def anchor_args(sp):
-        sp.add_argument("--event-key", default="clb-dryrun-4")
+        sp.add_argument("--event-key", default="clb-dryrun-5")
         sp.add_argument("--anchor", default=None, help="track to anchor on (title and/or artist words, loose match)")
         sp.add_argument("--anchor-artist", default=None, help="optional artist filter for --anchor")
         g = sp.add_mutually_exclusive_group()
@@ -1011,7 +1011,7 @@ def main() -> int:
         sp.add_argument("--pipeline", type=float, default=160.0, help="seconds from wake to the clip being visible to the helper (dry run 2 benchmark: about 154 s)")
         sp.add_argument("--margin", type=float, default=40.0, help="extra seconds so the row is visible well before the fire time (helper polls about every 20 s)")
     sp = sub.add_parser("events"); common(sp)
-    sp.add_argument("--event-key", default="clb-dryrun-4")
+    sp.add_argument("--event-key", default="clb-dryrun-5")
     sp.add_argument("--since", default=None, help="HH:MM[:SS] today or ISO")
     sp.add_argument("--all", action="store_true", help="include heartbeats")
     sp.set_defaults(fn=cmd_events)

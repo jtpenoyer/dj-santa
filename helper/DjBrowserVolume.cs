@@ -186,6 +186,7 @@ internal sealed class DjHeldSession
     public uint Pid;
     public string ProcessName;
     public string InstanceId;
+    public string DeviceId;
 }
 
 // One row for the diagnostic listing (and for Hold to describe what it saw).
@@ -309,6 +310,7 @@ public static class DjBrowserVolume
                 h.Pid = c.Pid;
                 h.ProcessName = c.ProcessName;
                 h.InstanceId = c.InstanceId;
+                h.DeviceId = c.DeviceId;
                 Held.Add(h);
                 if (desc.Length > 0) desc.Append(" | ");
                 desc.Append("picked " + Describe(c) + " because " + c.MatchReason);
@@ -552,6 +554,91 @@ public static class DjBrowserVolume
                 + " now=" + (now < 0f ? "?" : now.ToString("0.##")) + (mute != 0 ? " MUTED" : ""));
         }
         return sb.Length == 0 ? "(none held)" : sb.ToString();
+    }
+
+    private static bool SameSession(DjHeldSession h, Candidate c)
+    {
+        if (!string.IsNullOrEmpty(h.InstanceId) && !string.IsNullOrEmpty(c.InstanceId))
+            return string.Equals(h.InstanceId, c.InstanceId, StringComparison.OrdinalIgnoreCase);
+        return h.Pid == c.Pid && string.Equals(h.DeviceId ?? "", c.DeviceId ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The duck level the held music is at right now (held session volume / its original), 1 if unknown.
+    public static float CurrentFactor()
+    {
+        for (int i = 0; i < Held.Count; i++)
+        {
+            if (Held[i].Original <= 0.001f || Held[i].Volume == null) continue;
+            float now = -1f;
+            try { if (Held[i].Volume.GetMasterVolume(out now) < 0) continue; } catch { continue; }
+            float f = now / Held[i].Original;
+            if (f < 0f) f = 0f;
+            if (f > 1f) f = 1f;
+            return f;
+        }
+        return 1f;
+    }
+
+    // Mid-spot: a song change can open a NEW browser audio session (another renderer pid, another device) that the
+    // hold at spot start did not see. Adopt every newly Active browser/music session that is not held yet: record its
+    // own original volume, set it to original * factor (the current duck level, or 0 when paused), and add it to Held so
+    // Restore() puts it back at spot end. Never the helper's own pid. Sessions on a device where no held session lives
+    // are adopted only if the session itself belongs to a browser/music app (MatchCandidates), i.e. the browser is on that device.
+    public static string AdoptNewSessions(string processRegex, string appIdHint, string extraRegex, float factor)
+    {
+        if (Held.Count == 0) return "";
+        if (factor < 0f) factor = 0f;
+        if (factor > 1f) factor = 1f;
+        int helperPid = 0;
+        try { helperPid = Process.GetCurrentProcess().Id; } catch { }
+        List<Candidate> all = EnumerateAll();
+        StringBuilder adopted = new StringBuilder();
+        try
+        {
+            List<Candidate> matched = MatchCandidates(all, processRegex, appIdHint, extraRegex, false);
+            for (int i = 0; i < matched.Count; i++)
+            {
+                Candidate c = matched[i];
+                if (c.Volume == null) continue;
+                if (helperPid > 0 && c.Pid == (uint)helperPid) continue;
+                if (IsHelperProcess(c.ProcessName)) continue;
+                if (!(c.Active || c.Peak > 0.001f)) continue;
+                bool already = false;
+                for (int j = 0; j < Held.Count; j++) { if (SameSession(Held[j], c)) { already = true; break; } }
+                if (already) continue;
+                // Device rule: only devices a held session lives on, unless this browser/music session is on that other
+                // device (matched already means it is a browser/music app, so Chrome on another device is adopted).
+                float original;
+                if (c.Volume.GetMasterVolume(out original) < 0) continue;
+                if (original < 0f) original = 0f;
+                if (original > 1f) original = 1f;
+                float target = original * factor;
+                if (c.Volume.SetMasterVolume(target, IntPtr.Zero) < 0) continue;
+                DjHeldSession h = new DjHeldSession();
+                h.Volume = c.Volume;
+                h.Original = original;
+                h.Pid = c.Pid;
+                h.ProcessName = c.ProcessName;
+                h.InstanceId = c.InstanceId;
+                h.DeviceId = c.DeviceId;
+                Held.Add(h);
+                if (adopted.Length > 0) adopted.Append(" | ");
+                adopted.Append(Describe(c) + " original=" + original.ToString("0.##") + " -> " + target.ToString("0.##"));
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < all.Count; i++)
+            {
+                bool keep = false;
+                for (int j = 0; j < Held.Count; j++)
+                {
+                    if (object.ReferenceEquals(all[i].Volume, Held[j].Volume)) { keep = true; break; }
+                }
+                if (!keep) SafeRelease(all[i].Volume);
+            }
+        }
+        return adopted.ToString();
     }
 
     // One line per render session (system sounds skipped): process, state, peak, volume, mute, device; HELPER / HELD tags.

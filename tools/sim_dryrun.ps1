@@ -34,8 +34,8 @@ param(
     [string]$Scenario = 'live',
     # Table slots removed from the simulated playlist (comma list), e.g. '5' = Relient K never plays: a missed pin.
     [string]$DropSlots = '',
-    [ValidateSet('later', 'songend')]
-    [string]$SplitPauseAt = 'later',
+    [ValidateSet('before', 'later', 'songend')]
+    [string]$SplitPauseAt = 'before',
     [ValidateSet('faithhill', 'jw', 'cole')]
     [string]$StartAt = 'jw',
     [double]$PublishAtMin = 11.0,
@@ -56,6 +56,9 @@ param(
     [switch]$NoVolume,                        # per-app volume unavailable (Core Audio hold fails)
     [string]$SilentClip = '',                 # clip file name whose audio session stays silent (peak 0): the helper must log it and NOT report played=True
     [string]$ShortClip = '',                  # clip file name that stops 3 s early (position short of its length): not played either
+    [switch]$NewSession,                      # scenario B: a NEW Chrome audio session (other renderer pid) opens 0.5 s after the song
+                                              # change inside spot 2, at full volume; the helper must adopt it (duck it) mid-spot
+    [switch]$NewSessionOtherDevice,           # like -NewSession, but the new session is a non-browser app on another device: not adopted
     [switch]$PS51Json,                        # emulate Windows PowerShell 5.1: a top-level JSON array is ONE object through ConvertFrom-Json
     [double]$MinGapOverride = -1,             # override MinGapMinutes from the config (e.g. 5 vs 4)
     [string]$ConfigName = 'config.dryrun.json',
@@ -158,6 +161,8 @@ $script:SongStartAt = @{}
 $script:NoLag = @{}
 $script:SongAudible = @{}; $script:Blips = @()
 $script:PendingSkipAt = $null
+$script:ExtraAudible = 0.0
+$script:BedUnderMusic = 0.0
 $script:Events = New-Object System.Collections.Generic.List[string]
 $script:Violations = New-Object System.Collections.Generic.List[string]
 $script:BedPlayers = New-Object System.Collections.Generic.List[object]
@@ -170,6 +175,8 @@ function Ev([string]$m) { $script:Events.Add(("{0,-9} {1}" -f (Rel $script:Now),
 function Get-Date { param([string]$Format) if ($Format) { return $script:Now.ToString($Format) } return $script:Now }
 function Bed-Audible { foreach ($p in $script:BedPlayers) { if ($p._playing -and [double]$p.Volume -gt 0.0005) { return $true } }; return $false }
 function Bed-Playing { foreach ($p in $script:BedPlayers) { if ($p._playing) { return $true } }; return $false }
+function Bed-Level { $m = 0.0; foreach ($p in $script:BedPlayers) { if ($p._playing -and [double]$p.Volume -gt $m) { $m = [double]$p.Volume } }; return $m }
+function Bed-Target { return [double]$script:Config.Volume * [Math]::Pow(10.0, [double]$script:Config.UpdateBedGainDb / 20.0) }
 function Song-Started { $script:SongStartAt[$script:SongIx] = $script:Now }
 function Sim-Advance([double]$sec) {
     $steps = [Math]::Max(1, [int][Math]::Ceiling($sec / 0.05))
@@ -187,7 +194,23 @@ function Sim-Advance([double]$sec) {
                 Ev ("[music] song starts: {0} -- {1}" -f $script:Playlist[$script:SongIx].T, $script:Playlist[$script:SongIx].A)
             }
             $script:SongAudible[$script:SongIx] = $dt * $script:VolFactor + $(if ($script:SongAudible.ContainsKey($script:SongIx)) { $script:SongAudible[$script:SongIx] } else { 0.0 })
-            if (Bed-Playing) { $script:Violations.Add(("{0} bed player running while Apple Music is Playing" -f (Rel $script:Now))) }
+            if ($null -ne $script:SpotWatch -and ($NewSession -or $NewSessionOtherDevice) -and -not $script:NewSessionAdded -and $script:SongStartAt.ContainsKey($script:SongIx) -and
+                ($script:Now - $script:SongStartAt[$script:SongIx]).TotalSeconds -ge 0.5 -and $script:Playlist[$script:SongIx].T -like 'Jingle Bell Rock*') {
+                $script:NewSessionAdded = $true
+                if ($NewSession) { $script:FakeSessions += @{ Id = 'chrome#77'; App = 'chrome'; Dev = 'Sim Speakers'; Vol = 1.0; Orig = 1.0; Held = $false; Active = $true } }
+                else { $script:FakeSessions += @{ Id = 'discord#9'; App = 'discord'; Dev = 'Other Speakers'; Vol = 1.0; Orig = 1.0; Held = $false; Active = $true } }
+                Ev ("[sessions] NEW session appeared: {0}" -f $script:FakeSessions[-1].Id)
+            }
+            foreach ($x in $script:FakeSessions) {
+                if ($x.Id -ne 'chrome#2' -and $x.App -eq 'chrome') { $script:ExtraAudible += $dt * $x.Vol }
+            }
+            if (Bed-Playing) {
+                # Dry run 5 (Jeff t193u): the bed may run under the DUCKED outgoing song (split board early start) and during the
+                # end crossfade (bed out while music fades in). A violation is the bed audible while the music is near full level.
+                if ($script:VolFactor -gt 0.9 -and (Bed-Level) -gt 0.5 * (Bed-Target)) {
+                    $script:Violations.Add(("{0} bed audible while Apple Music plays at {1:n2}" -f (Rel $script:Now), $script:VolFactor))
+                } else { $script:BedUnderMusic = $script:BedUnderMusic + $dt }
+            }
         }
     }
 }
@@ -217,7 +240,6 @@ function Pause-BrowserMusic {
 }
 function Resume-BrowserMusic {
     param($How)
-    if (Bed-Playing) { $script:Violations.Add(("{0} resume called while the bed is still running" -f (Rel $script:Now))) }
     $script:MStatus = 'Playing'; Ev ("[music] RESUMED (bed running: {0})" -f (Bed-Playing))
 }
 function Skip-BrowserTrack { $script:PendingSkipAt = $script:Now.AddSeconds($SkipLatencySec); Ev '[music] Next pressed'; return 'session' }
@@ -235,7 +257,7 @@ function Invoke-VolumeFade {
     }
     $script:VolFactor = $TargetFactor
 }
-function Restore-BrowserVolume { param([switch]$Silent) $script:VolFactor = 1.0; $script:VolumeHeld = $false; $script:VolHeld = $false }
+function Restore-BrowserVolume { param([switch]$Silent) $script:VolFactor = 1.0; $script:VolumeHeld = $false; $script:VolHeld = $false; Restore-FakeSessions }
 function Initialize-BrowserVolume { $script:VolumeApiOk = $true }
 function Restore-SavedDuckState { }
 function Write-Host { param($Object) }
@@ -278,6 +300,31 @@ function Invoke-OwnRepair { return 'nothing to change' }
 function Get-HeldNowText { return ("chrome pid=2 original=1 now={0:n2}" -f $script:VolFactor) }
 function Get-SessionsBriefText { return "chrome#2[HELD] Active peak=0.4 vol=0.4 dev='Sim Speakers' | powershell#1[HELPER] Active peak=0.3 vol=1 dev='Sim Speakers'" }
 function Get-DefaultOutputName { return 'Sim Speakers' }
+# Mid-spot session adoption (scenario B): fake render sessions. chrome#2 is held from the spot start.
+$script:FakeSessions = @(@{ Id = 'chrome#2'; App = 'chrome'; Dev = 'Sim Speakers'; Vol = 1.0; Orig = 1.0; Held = $false; Active = $true; Base = $true })
+$script:NewSessionAdded = $false; $script:AdoptLog = @()
+function Sync-FakeHeld { foreach ($x in $script:FakeSessions) { if ($x.Held) { $x.Vol = $x.Orig * $script:VolFactor } } }
+function Get-HeldFactor { Sync-FakeHeld; foreach ($x in $script:FakeSessions) { if ($x.Held -and $x.Id -eq 'chrome#2') { return $x.Vol / $x.Orig } }; return [double]$script:VolFactor }
+function Invoke-AdoptMusicSessions {
+    param([double]$Factor)
+    Sync-FakeHeld
+    foreach ($x in $script:FakeSessions) { if ($x.ContainsKey("Base") -and $script:VolumeHeld) { $x.Held = $true } }
+    $heldDevs = @($script:FakeSessions | Where-Object { $_.Held } | ForEach-Object { $_.Dev })
+    $out = @()
+    foreach ($x in $script:FakeSessions) {
+        if ($x.Held -or -not $x.Active) { continue }
+        $browser = ($x.App -eq 'chrome')
+        if (-not $browser) { continue }                                   # only browser/music sessions
+        if ($heldDevs -notcontains $x.Dev -and -not $browser) { continue }
+        $x.Orig = $x.Vol
+        $x.Vol = $x.Orig * $Factor
+        $x.Held = $true
+        $out += ("{0} on '{1}' original={2:n2} -> {3:n2}" -f $x.Id, $x.Dev, $x.Orig, $x.Vol)
+    }
+    if ($out.Count) { $script:AdoptLog += ($out -join ' | '); Ev ("[sessions] adopted: {0} (level {1:n2})" -f ($out -join ' | '), $Factor) }
+    return ($out -join ' | ')
+}
+function Restore-FakeSessions { foreach ($x in $script:FakeSessions) { if ($x.Held) { $x.Vol = $x.Orig; $x.Held = $false } } }
 function Open-ClipPlayer {
     param([string]$Path, [double]$Volume = 1.0)
     Write-DjLog ("  " + (Get-ClipFileInfoText $Path))

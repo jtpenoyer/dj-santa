@@ -2,6 +2,43 @@
 
 All times are America/Denver (MST). Built December 6–7, 2026 after dry run 1. Zero ElevenLabs credits were spent building or testing this.
 
+## Dry run 5 (split-board pause fix + mid-spot session adoption; EventKey `clb-dryrun-5`)
+
+Built Dec 7, 2026 (America/Denver) from Jeff's dry-run-4 notes (t192u: "Holly Jolly Christmas started beneath spot 3 before the pause. The audio didn't duck to zero as anticipated"). Zero ElevenLabs credits.
+
+**A) Split-board pause.** In dry run 4 spot 3 (`SplitPauseAt` `later`) the music faded to silence ending at max(song end, lead-in end) = the lead-in end, about 3 s after Run Run Rudolph ended, so Holly Jolly Christmas played at the held 40% under the lead-in until then. New default **`before`**: the music fades to 0 (about 500 ms, `PauseFadeLeadMs`) so it is silent `SplitSilenceLeadSeconds` (0.3 s) **before** the predicted song end from the duration table; the player is paused at the predicted song end; the lead-in keeps playing; the next song is never audible before the live middle/stand-in ends and the music resumes (fade-in as before). If the song ends earlier than predicted and the track change is detected, the music is muted and paused at once. `songend` and `later` stay available with their old behavior.
+
+Sim (`tools/sim_dryrun.ps1 -Scenario missing -PS51Json`, audible new-song audio before the pause, volume-weighted seconds):
+
+| SplitPauseAt | detect lag 0.6 s (default) | detect lag 0 | songs 1.5 s shorter than table |
+|---|---|---|---|
+| `later` (dry run 4) | 1.46 | | 2.06 |
+| `songend` | 0.22 | | 0.34 |
+| **`before` (new default)** | **0.10** | **0.00** | 0.34 |
+
+The remaining 0.10 s with the default 0.6 s detection lag comes from the helper's track clock starting late (the media session shows the new title late), so the predicted end is late too. The knob `SplitSilenceLeadSeconds` can be raised (0.8 gave 0.00 in the sim) at the cost of cutting the outro earlier.
+
+**B) Mid-spot audio session adoption.** During every spot/stinger the helper re-lists the render sessions right after a detected track change and about every 1 s while it runs. A newly Active browser/music session that is not held yet is adopted: its own original volume is recorded, it is set to original x current duck level (0 if the split board is already in its faded/paused phase) and it joins the held set, so it is restored at spot end. The helper's own pid is skipped; only browser/music sessions are candidates, so another app on another device is not adopted, while a browser session on another device is. Logged as `new music session held mid-spot (...)` (console + telemetry heartbeat). A session inventory is logged at startup: `Audio sessions at startup (default output '...')`. Sim: `-NewSession` (a new Chrome session opens mid spot 2 and is adopted at 0.40), `-NewSessionOtherDevice` (a Discord session on another device is not adopted).
+
+**C) Update bed on split live-update boards (Jeff t193u, t194u).** Only split live-update boards (spot + live update: 3, 5, 7, 9, 11, 13, 14, OT2, OT4) use the update bed. Regular spots and stingers play over the playlist with no bed; beds baked into their own files (such as the spot 2 jiggle) are unchanged. On an early-start split board the bed now starts **under the lead-in at the spot's early start**, while the outgoing song plays ducked (before: it started only after the music paused; dry run 3 log: bed on at 19:47:25.886). There is no bed-lead wait before the lead-in, so the pinned early start is not pushed late; the bed fades in over 450 ms under the lead-in. It runs continuously through the lead-in, the pause gap and the live middle / stand-in. At the end the music resumes at 0 and fades in over `PauseFadeInMs` (900 ms) while the bed fades out over the same 900 ms (**crossfade**), instead of stopping the bed and then fading the music in. Bed level unchanged (-22 dB), dry, volume and fades only. Sim (`-Scenario missing`): bed player starts at the spot 3 early start (+14:28.6, same moment as the lead-in voice, music at 0.40), stays on through the pause and the stand-in, music resumes with the bed still running, bed stops 1.0 s later at volume 0; no violations.
+
+**Jeff's steps (PC) for dry run 5:** `git pull`, press Q on any running helper, double-click `helper/Start-DryRun.bat` (EventKey `clb-dryrun-5`), check the startup lines `Audio sessions at startup ...` and the spot 3 line `split early: ... music fades to silence 0.3s before the predicted song end, then pauses at the song end`, start Apple Music on John Williams, send Go Live, and after the run send the helper log and say whether any music was heard under the spot 3 lead-in after Run Run Rudolph ended. The box agent uses `--event-key clb-dryrun-5 --run dryrun-5` and makes no TTS call without a credit OK.
+
+## Dry run 4 results (Go Live 21:05:23 MST, Dec 7, 2026; EventKey `clb-dryrun-4`)
+
+**All three spots were audible**, confirmed by Jeff and by the new per-clip measurements (helper's own audio-session peak):
+
+| Spot | Fired (MST) | Target | Offset | Clip detail (`spot_end`) |
+|---|---|---|---|---|
+| Spot 1 (opener marker, 90 s into Cole) | 21:07:50.997 | 21:07:50.92 | +0.08 s | `pos=55.72/55.72s peak=0.809 audible=True` |
+| Spot 2 (early start, Relient K -> Jingle Bell Rock) | 21:15:07.282 | song end 21:15:13.013 - 5.9 s | +0.17 s = **5.73 s before the end** | `spot-02-santa-back.mp3 pos=17.37/17.37s peak=0.793 audible=True` |
+| Spot 3 (split board, Run Run Rudolph -> Holly Jolly Christmas) | 21:19:47.964 | song end 21:19:53.709 - 5.9 s | +0.16 s = **5.75 s before the end** | lead-in `pos=7.71/7.71s peak=0.801`, stand-in `pos=11.15/11.15s peak=0.818`, both `audible=True` |
+
+- **Spot 2 peak 0.793**, Jeff heard it. The helper's own session and Chrome were both on `Headphones (Realtek(R) Audio)`, the helper session at volume 1, not muted; Chrome was held at 0.4, also 1 s after the song change.
+- **Wake:** 21:16:26.883, **1.08 s early** versus 200 s before spot 3's fire. Anchor history: John Williams -> Cole (cut estimate, 6.5 s earlier) -> Faith Noel -> We Wish You a Merry Christmas -> Jingle Bell Rock. No `sync_error`.
+- **Start order** (Jeff t191u: helper first in dry run 3, music first in dry run 4): ruled out by the code. Nothing holds or caches an audio session at startup; `Hold` re-lists all render sessions at each spot, and the held flag is cleared when the spot restores the volume.
+- **Split-pause bug (t192u):** Holly Jolly Christmas started under the spot 3 lead-in at 40% before the pause, because `SplitPauseAt` `later` waited for the lead-in end. Fixed in dry run 5 (`before`, see above).
+
 ## Dry run 4 (spot 2 was silent in dry run 3; EventKey `clb-dryrun-4`)
 
 Dec 7, 2026 (America/Denver). Jeff heard spot 1 and spot 3 but **nothing at spot 2**. Zero ElevenLabs credits; same clips, same pins, only diagnostics and a guard change. Dry-run-3 rows and files are left alone.
@@ -247,8 +284,9 @@ Remaining = length − played. The spot fires when remaining ≤ 5 s + fade-down
 - `EarlyStartSeconds` (5)
 - `SplitLeadInEarly` (true): lead-in 5 s early, ducked. **On by default** unless it causes problems.
 - `SplitPauseAt`:
-  - `later` (default): pause after the lead-in or at song end, whichever is later.
+  - `before` (default since dry run 5): music reaches silence `SplitSilenceLeadSeconds` (0.3 s) before the predicted song end, player paused at the song end; detected earlier song change = mute + pause now.
   - `songend`: pause at song end, under the rest of the lead-in.
+  - `later` (old default, dry run 4 bug): pause after the lead-in or at song end, whichever is later.
 
 **Unconfirmed lengths** (Jeff's screenshot only; no catalog match):
 - AFROPIANO, Santa Claus Is Comin to Town (3:36)

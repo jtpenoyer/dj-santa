@@ -249,7 +249,8 @@ function Get-DefaultConfig {
         EarlyStartEnabled         = $true
         EarlyStartSeconds         = 5.0
         SplitLeadInEarly          = $true
-        SplitPauseAt              = 'later'
+        SplitPauseAt              = 'before'   # dry run 5 (Jeff t192u): split boards reach silence BEFORE the song end; 'songend' and 'later' kept as options
+        SplitSilenceLeadSeconds   = 0.3    # 'before': the music reaches 0 this many seconds before the predicted song end
         # Quiet pauses: fade the per-app volume to 0 so it ends at the predicted song end, then pause.
         PauseFadeLeadMs           = 500
         PauseNoVolumeLeadSeconds  = 0.3
@@ -349,7 +350,10 @@ function Read-Config {
     $config.TrackOverrunSeconds = [double]$config.TrackOverrunSeconds
     $config.OddPauseSeconds = [double]$config.OddPauseSeconds
     $config.SplitPauseAt = ([string]$config.SplitPauseAt).ToLowerInvariant()
-    if ($config.SplitPauseAt -ne 'songend') { $config.SplitPauseAt = 'later' }
+    if (@('before', 'songend', 'later') -notcontains $config.SplitPauseAt) { $config.SplitPauseAt = 'before' }
+    $config.SplitSilenceLeadSeconds = [double]$config.SplitSilenceLeadSeconds
+    if ($config.SplitSilenceLeadSeconds -lt 0) { $config.SplitSilenceLeadSeconds = 0 }
+    if ($config.SplitSilenceLeadSeconds -gt 2) { $config.SplitSilenceLeadSeconds = 2 }
     $config.SupabaseUrl = ([string]$config.SupabaseUrl).TrimEnd('/')
     $config.SupabaseAnonKey = ([string]$config.SupabaseAnonKey).Trim()
     if (-not [IO.Path]::IsPathRooted([string]$config.TrackDurationsPath)) { $config.TrackDurationsPath = Join-Path $script:HelperDir ([string]$config.TrackDurationsPath) }
@@ -2477,6 +2481,17 @@ function Close-OwnMeter { try { [DjBrowserVolume]::OwnMeterClose() } catch { } }
 function Invoke-OwnRepair { try { return [string][DjBrowserVolume]::OwnRepair() } catch { return ('repair failed: ' + $_.Exception.Message) } }
 function Get-HeldNowText { try { return [string][DjBrowserVolume]::DescribeHeldNow() } catch { return '(unavailable)' } }
 function Get-SessionsBriefText { try { return [string][DjBrowserVolume]::SessionsBrief(10) } catch { return ('(unavailable: ' + $_.Exception.Message + ')') } }
+function Invoke-AdoptMusicSessions {
+    # Core Audio edge for mid-spot adoption (stubbed in the sim). Returns a description of newly held sessions or ''.
+    param([double]$Factor)
+    try {
+        return [string][DjBrowserVolume]::AdoptNewSessions(
+            [string]$script:Config.BrowserAppIdMatch, (Get-BrowserAppIdHint), [string]$script:Config.AudioSessionMatch, [float]$Factor)
+    } catch { return '' }
+}
+function Get-HeldFactor {
+    try { return [double][DjBrowserVolume]::CurrentFactor() } catch { return 1.0 }
+}
 function Get-DefaultOutputName { try { return [string][DjBrowserVolume]::DefaultRenderName() } catch { return '(unavailable)' } }
 
 function Get-ClipFileInfoText {
@@ -2683,11 +2698,14 @@ function Test-MusicConfirmedStopped {
 }
 
 function Start-UpdateBed {
+    # -UnderMusic (dry run 5, Jeff t193u): split/live boards start the bed under the lead-in at the spot's early start,
+    # while the outgoing song plays ducked; the bed then runs on through the pause and the live middle / stand-in.
+    param([switch]$UnderMusic)
     if (-not [bool]$script:Config.UpdateBedEnabled) { return $false }
     if ($null -ne $script:Bed) { return $true }
     $path = Get-CannedPath ([string]$script:Config.UpdateBedFile) ''
     if (-not $path) { Write-DjLog ("  update bed file missing ({0}); this board plays without a bed." -f $script:Config.UpdateBedFile); return $false }
-    if (-not (Test-MusicConfirmedStopped)) {
+    if (-not $UnderMusic -and -not (Test-MusicConfirmedStopped)) {
         Write-DjLog "  Apple Music still reports Playing; NOT starting the update bed (the bed never overlaps music)."
         return $false
     }
@@ -2703,7 +2721,7 @@ function Start-UpdateBed {
     $target = [double]$script:Config.Volume * [Math]::Pow(10.0, [double]$script:Config.UpdateBedGainDb / 20.0)
     $script:Bed = New-Object psobject -Property @{
         Active = $a; Spare = $b; Next = $null; XStartMs = 0.0; Target = $target
-        Loops = 0; StartedAt = (Get-Date)
+        Loops = 0; StartedAt = (Get-Date); OutGain = 1.0
     }
     $a.Volume = 0
     $a.Play()
@@ -2719,7 +2737,9 @@ function Update-UpdateBed {
     $g = 1.0
     $fin = [int]$script:Config.UpdateBedFadeInMs
     if ($fin -gt 0 -and $ms -lt $fin) { $g = $ms / $fin }
-    $level = [double]$bed.Target * $g
+    $og = 1.0
+    if ($bed.PSObject.Properties.Name -contains 'OutGain') { $og = [double]$bed.OutGain }
+    $level = [double]$bed.Target * $g * $og
     $xf = [double][Math]::Max(50, [int]$script:Config.UpdateBedCrossfadeMs)
     # Loop: the source does not loop cleanly, so crossfade back to LoopStart before LoopEnd.
     if ($null -eq $bed.Next -and $null -ne $bed.Spare) {
@@ -2770,6 +2790,29 @@ function Wait-UpdateBedLead {
     if ($null -eq $script:Bed) { return }
     $left = [int]$script:Config.UpdateBedLeadMs - [int]((Get-Date) - $script:Bed.StartedAt).TotalMilliseconds
     if ($left -gt 0) { Wait-WithBed -Ms $left }
+}
+
+function Invoke-BedMusicCrossfade {
+    # End of a split/live board (dry run 5, Jeff t193u): resume the music at 0 and fade it in over PauseFadeInMs while the
+    # bed fades out over the same time (was: bed stopped, then music faded in). Bed level/gain unchanged.
+    param($How)
+    $bed = $script:Bed
+    $ms = [int]$script:Config.PauseFadeInMs
+    if ($script:VolumeHeld) {
+        try { [DjBrowserVolume]::SetRelative([float]0.0) } catch { }
+    }
+    try { Resume-BrowserMusic -How $How } catch { Write-DjLog ("Resume failed: {0}" -f $_.Exception.Message); Send-MediaPlayPause }
+    Write-DjLog ("  crossfade: music fades in and the update bed fades out together over {0} ms" -f $ms)
+    $steps = [int][Math]::Max(1, [Math]::Ceiling($ms / 40.0))
+    for ($i = 1; $i -le $steps; $i++) {
+        $u = $i / $steps
+        $e = $u * $u * (3.0 - 2.0 * $u)
+        if ($script:VolumeHeld) { try { [DjBrowserVolume]::SetRelative([float]$e) } catch { } }
+        if ($null -ne $bed) { $bed.OutGain = 1.0 - $e; Update-UpdateBed }
+        if ($i -lt $steps) { Start-Sleep -Milliseconds 40 }
+    }
+    if ($script:VolumeHeld) { try { [DjBrowserVolume]::SetRelative([float]1.0) } catch { } }
+    Stop-UpdateBed -Why 'crossfaded out as the music faded in'
 }
 
 function Stop-UpdateBed {
@@ -2899,14 +2942,19 @@ function Invoke-OpenerTick {
 }
 
 function Step-SplitPause {
-    # Split board, lead-in ducked under the outro: fade the music to silence so it reaches 0 exactly when the song
-    # end (or the end of the lead-in, if that is later) arrives, then pause it silently. Called from the clip ticks
-    # and from the wait after the lead-in. Returns $true once the pause is done.
+    # Split board, lead-in ducked under the outro. Called from the clip ticks and from the wait after the lead-in.
+    # 'before' (default, dry run 5): the music fades to 0 so it is silent SplitSilenceLeadSeconds (0.3 s) BEFORE the
+    #   predicted song end (duration table), and the player is paused at the predicted song end. The lead-in keeps playing.
+    # 'songend': fade ends at the predicted song end and the pause follows there.
+    # 'later' (old default, dry run 4 bug: the next song played ducked under the lead-in): fade/pause at the later of the
+    #   song end and the lead-in end.
+    # 'before': a detected song change (the song ended earlier than predicted) mutes and pauses at once.
+    # 'songend' / 'later': unchanged from before dry run 5 (a detected change only moves the schedule up when the
+    # planned pause is at the song end).
+    # Returns $true once the pause is done.
     $sp = $script:SplitPending
     if ($null -eq $sp -or $sp.Done) { return $true }
     $now = Get-Date
-    # A detected song change only moves the schedule up when the pause is tied to the song end; when the
-    # lead-in outlasts the song ('later') the next song just plays ducked until the planned fade.
     $changed = ($sp.UseChange -and $null -ne $script:SpotWatch -and $null -ne $script:SpotWatch.ChangedAt)
     if ($script:IsDryRun) {
         if ($now -ge $sp.PauseAt -or $changed) { $sp.Done = $true; Write-DjLog "  DRY RUN: would fade the outro to silence and pause here." }
@@ -2915,15 +2963,16 @@ function Step-SplitPause {
     if (-not $sp.Faded -and ($now -ge $sp.FadeAt -or $changed)) {
         $sp.Faded = $true
         if ($script:VolumeHeld) {
-            $ms = [int][Math]::Max(0.0, [Math]::Min([double]$script:Config.PauseFadeLeadMs, ($sp.PauseAt - $now).TotalMilliseconds))
+            $ms = [int][Math]::Max(0.0, [Math]::Min([double]$script:Config.PauseFadeLeadMs, ($sp.SilenceAt - $now).TotalMilliseconds))
             if ($changed -or $ms -lt 60) { $ms = 0 }
-            Write-DjLog ("  split: fading the music to silence {0}" -f $(if ($ms -gt 0) { "over $ms ms, ending at " + $sp.PauseAt.ToString('HH:mm:ss.fff') } else { 'now (the end is here)' }))
-            Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 0.0 -Ms $ms -Label 'music to silence under the lead-in end'
+            $endTxt = $(if ($sp.Mode -eq 'before') { " (silence {0:n1}s before the predicted song end {1})" -f [double]$script:Config.SplitSilenceLeadSeconds, $sp.SongEnd.ToString('HH:mm:ss.fff') } else { '' })
+            Write-DjLog ("  split: fading the music to silence {0}{1}" -f $(if ($ms -gt 0) { "over $ms ms, ending at " + $sp.SilenceAt.ToString('HH:mm:ss.fff') } elseif ($changed) { 'now (song change detected)' } else { 'now (the end is here)' }), $endTxt)
+            Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 0.0 -Ms $ms -Label 'music to silence before the split pause'
         }
     }
     if ($sp.Faded -and ((Get-Date) -ge $sp.PauseAt -or $changed)) {
         $sp.Done = $true
-        Write-DjLog "  split: pausing the music now (already silent)."
+        Write-DjLog ("  split: pausing the music now (already silent{0})." -f $(if ($changed) { '; song change detected' } else { '' }))
         $sp.How = Pause-BrowserMusic
     }
     return $sp.Done
@@ -2944,9 +2993,35 @@ function Log-AudioAfterTrackChange {
     Write-Telemetry -Kind 'heartbeat' -Detail (Limit-Text ("audio 1s after track change {0}; held=[{1}]; sessions={2}" -f $w.Title, $held, $brief) 990)
 }
 
+function Update-MidSpotSessions {
+    # Mid-spot audio session adoption (dry run 5): re-list the render sessions right after a detected track change and
+    # about every 1 s while the spot runs; adopt newly active browser/music sessions (see DjBrowserVolume.AdoptNewSessions).
+    $w = $script:SpotWatch
+    if ($null -eq $w) { return }
+    if (-not $script:VolumeHeld -or $script:VolumeBackend -eq 'svcl') { return }
+    if (-not (Test-AudioDiagReady)) { return }
+    $now = Get-Date
+    $afterChange = ($null -ne $w.ChangedAt -and -not $w.ContainsKey('AdoptedAtChange'))
+    $due = (-not $w.ContainsKey('LastAdopt') -or ($now - $w.LastAdopt).TotalSeconds -ge 1.0)
+    if (-not $afterChange -and -not $due) { return }
+    if ($afterChange) { $w['AdoptedAtChange'] = $true }
+    $w['LastAdopt'] = $now
+    $factor = Get-HeldFactor
+    $sp = $script:SplitPending
+    if ($null -ne $sp -and $sp.Faded) { $factor = 0.0 }   # paused / faded-to-silence phase: a new session must be silent too
+    $got = Invoke-AdoptMusicSessions -Factor $factor
+    if ($got) {
+        $why = $(if ($afterChange) { 'after the track change' } else { 'periodic check' })
+        Write-DjLog ("  new music session held mid-spot ({0}, level {1:n2}): {2}" -f $why, $factor, $got)
+        Write-Telemetry -Kind 'heartbeat' -Detail (Limit-Text ("new music session held mid-spot ({0}, level {1:n2}): {2}; held=[{3}]" -f $why, $factor, $got, (Get-HeldNowText)) 990)
+        try { Save-DuckStateFile } catch { }
+    }
+}
+
 function Invoke-SpotTick {
     param([double]$Pos)
     Watch-TrackDuringSpot
+    Update-MidSpotSessions
     Log-AudioAfterTrackChange
     if ($script:SpotTickBed) { Update-UpdateBed }
     if ($script:SpotTickOpener) { Invoke-OpenerTick -ClipPos $Pos }
@@ -2978,6 +3053,7 @@ function Invoke-QuietPause {
             $fadeStart = $endAt.AddMilliseconds(-$fadeMs)
             while ($script:Running -and (Get-Date) -lt $fadeStart) {
                 Watch-TrackDuringSpot
+                Update-MidSpotSessions
                 if ($null -ne $script:SpotWatch -and $null -ne $script:SpotWatch.ChangedAt) { break }
                 Start-Sleep -Milliseconds 20
             }
@@ -2988,6 +3064,7 @@ function Invoke-QuietPause {
             Invoke-VolumeFade -FromFactor 1.0 -TargetFactor 0.0 -Ms $ms -Label 'music to silence before the pause'
             while ($script:Running -and (Get-Date) -lt $endAt) {
                 Watch-TrackDuringSpot
+                Update-MidSpotSessions
                 if ($null -ne $script:SpotWatch -and $null -ne $script:SpotWatch.ChangedAt) { break }
                 Start-Sleep -Milliseconds 20
             }
@@ -2996,6 +3073,7 @@ function Invoke-QuietPause {
             Write-DjLog ("  quiet pause: no per-app volume; pausing {0:n1}s before the predicted end ({1})" -f [double]$script:Config.PauseNoVolumeLeadSeconds, $endAt.ToString('HH:mm:ss.fff'))
             while ($script:Running -and (Get-Date) -lt $pauseAt) {
                 Watch-TrackDuringSpot
+                Update-MidSpotSessions
                 if ($null -ne $script:SpotWatch -and $null -ne $script:SpotWatch.ChangedAt) { break }
                 Start-Sleep -Milliseconds 20
             }
@@ -3039,7 +3117,14 @@ function Invoke-Spot {
     $earlySplit = ($early -and [bool]$plan.Split -and [bool]$script:Config.SplitLeadInEarly -and $mode -eq 'pause' -and @($plan.Files).Count -ge 1)
     Write-DjLog ("SPOT ({0}): {1}  [mode={2}]" -f $Reason, $plan.Label, $mode)
     if ($early) { Write-DjLog ("  early start: song ends about {0}" -f ([DateTime]$SongEndAt).ToString('HH:mm:ss.fff')) }
-    if ($earlySplit) { Write-DjLog ("  split early: lead-in ducked under the outro; music fades to silence, then pauses at {0}" -f $(if ($script:Config.SplitPauseAt -eq 'songend') { 'the song end' } else { 'the song end or the lead-in end, whichever is later' })) }
+    if ($earlySplit) {
+        $spTxt = switch ([string]$script:Config.SplitPauseAt) {
+            'songend' { 'at the song end' }
+            'later'   { 'at the song end or the lead-in end, whichever is later' }
+            default   { ("to silence {0:n1}s before the predicted song end, then pauses at the song end" -f [double]$script:Config.SplitSilenceLeadSeconds) }
+        }
+        Write-DjLog ("  split early: lead-in ducked under the outro; music fades {0}" -f $spTxt)
+    }
     $spotKind = 'spot'
     if ($isStinger) { $spotKind = 'stinger' }
     Write-Telemetry -Kind 'spot_start' -Slot ([string]$(if ($plan.LiveSlot) { $plan.LiveSlot } elseif ($plan.CannedId -and -not $isStinger) { $plan.CannedId } else { '' })) -Detail ("{0}: {1}; mode={2}; reason={3}{4}" -f $spotKind, $plan.Label, $mode, $Reason, $(if ($early) { "; song_end_est=" + ([DateTime]$SongEndAt).ToString('HH:mm:ss.fff') } else { '' }))
@@ -3110,6 +3195,14 @@ function Invoke-Spot {
             $how = Invoke-QuietPause -SongEndAt $SongEndAt -PreMuted $preMuted
         }
 
+        if ($earlySplit -and [bool]$plan.Bed -and $script:Running) {
+            # Dry run 5 (Jeff t193u): the bed starts under the lead-in at the early start, while the outgoing song is ducked.
+            if ($script:IsDryRun) { Write-DjLog "  DRY RUN: would start the update bed under the lead-in at the early start." }
+            else {
+                $bedOn = Start-UpdateBed -UnderMusic
+                if ($bedOn) { $script:SpotTickBed = $true; Write-DjLog "  update bed starts under the lead-in at the spot's early start (music ducked)." }
+            }
+        }
         if (-not $earlySplit -and [bool]$plan.Bed -and $mode -eq 'pause' -and $script:Running) {
             if ($script:IsDryRun) { Write-DjLog "  DRY RUN: would start the update bed under this board (music is not paused in dry-run mode)." }
             else { $bedOn = Start-UpdateBed }
@@ -3131,6 +3224,7 @@ function Invoke-Spot {
                 $t0 = Get-Date
                 while ($script:Running -and -not (Step-SplitPause)) {
                     Watch-TrackDuringSpot
+                    Update-MidSpotSessions
                     Start-Sleep -Milliseconds 20
                 }
                 Write-DjLog ("  split: music pause done (waited {0:n2}s after the lead-in; song end est {1})" -f ((Get-Date) - $t0).TotalSeconds, ([DateTime]$SongEndAt).ToString('HH:mm:ss.fff'))
@@ -3146,21 +3240,28 @@ function Invoke-Spot {
                 Initialize-OpenerSkip -Clip $clip -Spec $plan.SkipNext
                 $script:SpotTickOpener = $true
             }
-            if ($i -eq 0 -and $bedOn) { Wait-UpdateBedLead }
+            # Early-start split board: no bed lead wait before the lead-in, so the pinned early start is not pushed late;
+            # the bed fades in (450 ms) under the start of the lead-in.
+            if ($i -eq 0 -and $bedOn -and -not $earlySplit) { Wait-UpdateBedLead }
             if ($i -gt 0 -and -not ($earlySplit -and $i -eq 1) -and [int]$script:Config.LiveJoinGapMs -gt 0) { Wait-WithBed -Ms ([int]$script:Config.LiveJoinGapMs) }
             if ($i -gt 0) { Write-DjLog ("  join -> part {0} of {1}" -f ($i + 1), $count) }
             $opened[$i] = $null
             if ($earlySplit -and $i -eq 0) {
-                # Schedule the quiet pause: music reaches 0 at the song end ('songend') or at the later of the song
-                # end and the lead-in end ('later'); the clip tick fades and pauses under the lead-in when due.
+                # Schedule the quiet pause (the clip tick fades and pauses under the lead-in when due):
+                # 'before' (default): music reaches 0 SplitSilenceLeadSeconds before the predicted song end, pause at the song end;
+                # 'songend': fade ends at the song end, pause there; 'later': at the later of the song end and the lead-in end.
                 $songEnd = ([DateTime]$SongEndAt).AddSeconds(-[double]$script:Config.PauseEndBiasSeconds)
                 $leadEnd = (Get-Date).AddSeconds($clip.Duration.TotalSeconds + 0.05)
+                $spMode = [string]$script:Config.SplitPauseAt
                 $pauseAt = $songEnd
-                if ($script:Config.SplitPauseAt -ne 'songend' -and $leadEnd -gt $songEnd) { $pauseAt = $leadEnd }
-                $fadeAt = $pauseAt.AddMilliseconds(-[double]$script:Config.PauseFadeLeadMs)
-                if (-not $script:VolumeHeld) { $pauseAt = $pauseAt.AddSeconds(-[double]$script:Config.PauseNoVolumeLeadSeconds); $fadeAt = $pauseAt }
-                $script:SplitPending = @{ FadeAt = $fadeAt; PauseAt = $pauseAt; Faded = $false; Done = $false; How = ''; UseChange = ($pauseAt -le $songEnd.AddSeconds(0.01)) }
-                Write-DjLog ("  split: music fades to silence {0}-{1} (song end est {2}, lead-in end est {3}), then pauses" -f $fadeAt.ToString('HH:mm:ss.fff'), $pauseAt.ToString('HH:mm:ss.fff'), $songEnd.ToString('HH:mm:ss.fff'), $leadEnd.ToString('HH:mm:ss.fff'))
+                if ($spMode -eq 'later' -and $leadEnd -gt $songEnd) { $pauseAt = $leadEnd }
+                $silenceAt = $pauseAt
+                if ($spMode -eq 'before') { $silenceAt = $songEnd.AddSeconds(-[double]$script:Config.SplitSilenceLeadSeconds) }
+                $fadeAt = $silenceAt.AddMilliseconds(-[double]$script:Config.PauseFadeLeadMs)
+                if (-not $script:VolumeHeld) { $pauseAt = $pauseAt.AddSeconds(-[double]$script:Config.PauseNoVolumeLeadSeconds); $silenceAt = $pauseAt; $fadeAt = $pauseAt }
+                $useChange = ($spMode -eq 'before') -or ($pauseAt -le $songEnd.AddSeconds(0.01))
+                $script:SplitPending = @{ Mode = $spMode; SongEnd = $songEnd; FadeAt = $fadeAt; SilenceAt = $silenceAt; PauseAt = $pauseAt; Faded = $false; Done = $false; How = ''; UseChange = $useChange }
+                Write-DjLog ("  split ({4}): music fades to silence {0}-{1}, pauses at {5} (song end est {2}, lead-in end est {3})" -f $fadeAt.ToString('HH:mm:ss.fff'), $silenceAt.ToString('HH:mm:ss.fff'), $songEnd.ToString('HH:mm:ss.fff'), $leadEnd.ToString('HH:mm:ss.fff'), $spMode, $pauseAt.ToString('HH:mm:ss.fff'))
             }
             $tick = { param($pos) Invoke-SpotTick -Pos $pos }
             $script:LastClipResult = $null
@@ -3182,7 +3283,7 @@ function Invoke-Spot {
             if (-not $script:Opener.Restored) { Restore-OpenerVolume -Why 'clip ended first' }
             $openerRestored = [bool]$script:Opener.Restored
         }
-        if ($bedOn) { Stop-UpdateBed -Why 'board finished'; $bedOn = $false }
+        if ($bedOn -and -not $how) { Stop-UpdateBed -Why 'board finished'; $bedOn = $false }
         $script:SpotTickBed = $false
 
         if (-not $script:IsDryRun -and $script:Running -and $script:VolumeHeld -and -not $how -and -not $openerRestored) {
@@ -3199,12 +3300,17 @@ function Invoke-Spot {
         $script:SpotTickOpener = $false
         if ($null -ne $script:SplitPending -and $script:SplitPending.Done -and -not $how) { $how = [string]$script:SplitPending.How }
         $script:SplitPending = $null
-        # The bed is always gone BEFORE Apple Music resumes (Jeff's rule: the bed never overlaps music).
-        try { Stop-UpdateBed -Why 'before resume' } catch { }
+        # Split/live boards (dry run 5, Jeff t193u): crossfade the bed out while the music fades back in.
+        # Otherwise the bed is gone BEFORE Apple Music resumes (the bed never overlaps music at full level).
+        $isSplitBoard = ($null -ne $plan -and [bool]$plan.Split)
+        $bedCrossfade = ($null -ne $script:Bed -and [bool]$how -and $script:Running -and -not $script:IsDryRun -and $isSplitBoard)
+        if (-not $bedCrossfade) { try { Stop-UpdateBed -Why 'before resume' } catch { } }
         foreach ($c in $opened) { Close-ClipPlayer $c }
         $script:Opener = $null
         # Always restore music and the original per-app volume, even on error or quit.
-        if ($how) {
+        if ($bedCrossfade) {
+            try { Invoke-BedMusicCrossfade -How $how } catch { Write-DjLog ("  bed/music crossfade failed: {0}" -f $_.Exception.Message); try { Stop-UpdateBed -Why 'crossfade error' } catch { } }
+        } elseif ($how) {
             if ($script:VolumeHeld) {
                 try { [DjBrowserVolume]::SetRelative([float]0.0) } catch { }
             }
@@ -3644,6 +3750,11 @@ Initialize-MediaSessionApi
 Initialize-BrowserVolume
 Initialize-SvclBackend
 Restore-SavedDuckState
+try {
+    if (Test-AudioDiagReady) {
+        Write-DjLog ("Audio sessions at startup (default output '{0}'): {1}" -f (Get-DefaultOutputName), (Get-SessionsBriefText))
+    }
+} catch { }
 Sync-LiveClips
 $pendingOpener = Get-PendingOpener
 if ($null -ne $pendingOpener) {
