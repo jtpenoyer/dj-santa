@@ -250,7 +250,7 @@ function Get-DefaultConfig {
         EarlyStartSeconds         = 5.0
         SplitLeadInEarly          = $true
         SplitPauseAt              = 'before'   # dry run 5 (Jeff t192u): split boards reach silence BEFORE the song end; 'songend' and 'later' kept as options
-        SplitSilenceLeadSeconds   = 0.3    # 'before': the music reaches 0 this many seconds before the predicted song end
+        SplitSilenceLeadSeconds   = 0.8    # 'before': the music reaches 0 this many seconds before the predicted song end
         # Quiet pauses: fade the per-app volume to 0 so it ends at the predicted song end, then pause.
         PauseFadeLeadMs           = 500
         PauseNoVolumeLeadSeconds  = 0.3
@@ -2943,7 +2943,7 @@ function Invoke-OpenerTick {
 
 function Step-SplitPause {
     # Split board, lead-in ducked under the outro. Called from the clip ticks and from the wait after the lead-in.
-    # 'before' (default, dry run 5): the music fades to 0 so it is silent SplitSilenceLeadSeconds (0.3 s) BEFORE the
+    # 'before' (default, dry run 5): the music fades to 0 so it is silent SplitSilenceLeadSeconds (0.8 s) BEFORE the
     #   predicted song end (duration table), and the player is paused at the predicted song end. The lead-in keeps playing.
     # 'songend': fade ends at the predicted song end and the pause follows there.
     # 'later' (old default, dry run 4 bug: the next song played ducked under the lead-in): fade/pause at the later of the

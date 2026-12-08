@@ -1,0 +1,23 @@
+2026-12-07T21:51:35.876-07:00 | dryrun-5 | wake                       | +    0.0 s since wake | +   0.0 s step | wait-until: pinned break Run Run Rudolph -> Holly Jolly Christmas: Jingle Bell Rock started 21:50:23.617 + slot 6 129.9s table, slot 7 148.0s table = predicted end 21:55:01; spot fires 21:54:55 (end - 5.9 s); wake = fire - 160 s pipeline - 40 s margin (telemetry); drift +0.284 s
+2026-12-07T21:51:36.027-07:00 | dryrun-5 | board read                 | +    0.2 s since wake | +   0.2 s step | 3 card(s) test=false: Team Jingle Jammers RX64W needed 1 marked 10; The Penoyers DVC96 needed 6 marked 3; Team Sleigh Bells 6X8MD needed 8 marked 6
+2026-12-07T21:51:36.028-07:00 | dryrun-5 | text ready                 | +    0.2 s since wake | +   0.0 s step | A1-6, 128 billed chars
+2026-12-07T21:51:42.903-07:00 | dryrun-5 | existing clip selected     | +    7.0 s since wake | +   6.9 s step | live/clb-dryrun-2/03-20261207T072553Z.mp3 (no TTS, published byte-for-byte)
+2026-12-07T21:51:43.144-07:00 | dryrun-5 | existing clip ready        | +    7.3 s since wake | +   0.2 s step | 8.62s, -16.2 LUFS, TP -2.0 dBTP, mono 44.1k 192k (input -16.2); lead-in -16.4 LUFS / TP -1.9 (delta +0.2 LU)
+2026-12-07T21:51:45.136-07:00 | dryrun-5 | push done                  | +    9.3 s since wake | +   2.0 s step | live/clb-dryrun-5/03-20261208T045143Z.mp3 commit cccb585
+2026-12-07T21:51:45.262-07:00 | dryrun-5 | visible on GitHub (raw)    | +    9.4 s since wake | +   0.1 s step | raw.githubusercontent.com serves live/clb-dryrun-5/03-20261208T045143Z.mp3 (sha256 ok)
+2026-12-07T21:51:45.469-07:00 | dryrun-5 | supabase row               | +    9.6 s since wake | +   0.2 s step | dj_live_clips id 11 (clb-dryrun-5 slot 03)
+2026-12-07T21:51:45.840-07:00 | dryrun-5 | visible to helper (supabase) | +   10.0 s since wake | +   0.4 s step | anon select returns id 11, newest for slot 03: True
+--- benchmark totals: dryrun-5 (wake 2026-12-07 21:51:35 UTC-07:00) ---
+  wake                       21:51:35.876  +    0.0 s   (step    0.0 s)
+  board read                 21:51:36.027  +    0.2 s   (step    0.2 s)
+  text ready                 21:51:36.028  +    0.2 s   (step    0.0 s)
+  existing clip selected     21:51:42.903  +    7.0 s   (step    6.9 s)
+  existing clip ready        21:51:43.144  +    7.3 s   (step    0.2 s)
+  push done                  21:51:45.136  +    9.3 s   (step    2.0 s)
+  visible on GitHub (raw)    21:51:45.262  +    9.4 s   (step    0.1 s)
+  supabase row               21:51:45.469  +    9.6 s   (step    0.2 s)
+  visible to helper (supabase) 21:51:45.840  +   10.0 s   (step    0.4 s)
+  WAKE -> RAW SERVES THE CLIP: 9.4 s (0.16 min)
+  WAKE -> VISIBLE TO HELPER (supabase): 10.0 s (0.17 min)
+2026-12-07T21:52:16.512-07:00 | dryrun-5 | seen by PC                 | +   40.6 s since wake | +  30.7 s step | CLIP_SEEN at 21:52:02.578 MST via supabase, publish->seen 17 s
+2026-12-07T22:04:44.672-07:00 | dryrun-5 | played by PC               | +  788.8 s since wake | + 748.2 s step | CLIP_PLAYED at 21:54:57.080 MST (spot 3 split board start; the live clip itself started at ~21:55:07.7 after the 7.71 s lead-in); spot 3 end 21:55:17.762, live clip pos 8.65/8.65 peak 0.789 audible=True

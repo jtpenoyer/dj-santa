@@ -65,7 +65,7 @@
   "EarlyStartSeconds": 5.0,
   "SplitLeadInEarly": true,
   "SplitPauseAt": "before",
-  "SplitSilenceLeadSeconds": 0.3,
+  "SplitSilenceLeadSeconds": 0.8,
   "PauseFadeLeadMs": 500,
   "PauseNoVolumeLeadSeconds": 0.3,
   "FineWindowSeconds": 25.0,
