@@ -22,7 +22,7 @@
       "id": "02",
       "kind": "canned",
       "type": "intro",
-      "file": "clips/show/02-intro-locked-door.mp3",
+      "file": "clips/final/spot-02-santa-back.mp3",
       "fallback": "clips/intro-classic.mp3",
       "mode": "duck",
       "breaks": [
