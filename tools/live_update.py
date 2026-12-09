@@ -338,7 +338,7 @@ OPENER_VARIANTS = {
     # A1-1 first / early update
     "A1-1": [
         "Bingo update! On the latest board, {leader_team} leads with {leader_marked}.",
-        "Checking the board... On the latest board, {leader_team} leads with {leader_marked}.",
+        "Checking the board... As of my last peek, {leader_team} leads with {leader_marked}.",
         "Let's check our leaderboard! On the latest board, {leader_team} leads with {leader_marked}.",
         "Lights must be bright out there! On the latest board, {leader_team} leads with {leader_marked}.",
     ],
