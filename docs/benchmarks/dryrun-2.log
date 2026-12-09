@@ -1,0 +1,25 @@
+2026-12-07T00:23:23.000-07:00 | dryrun-2 | wake                       | +    0.0 s since wake | +   0.0 s step | wait-until: FALLBACK: Go Live 00:13:23 + 10:00 (no telemetry anchor yet); drift +0.001 s
+2026-12-07T00:23:23.431-07:00 | dryrun-2 | board read                 | +    0.4 s since wake | +   0.4 s step | 3 card(s) test=false: Team Jingle Jammers RX64W needed 1 marked 10; The Penoyers DVC96 needed 6 marked 3; Team Sleigh Bells 6X8MD needed 8 marked 6
+2026-12-07T00:23:23.432-07:00 | dryrun-2 | text ready                 | +    0.4 s since wake | +   0.0 s step | A1-6, 128 billed chars
+2026-12-07T00:24:28.980-07:00 | dryrun-2 | TTS requested              | +   66.0 s since wake | +  65.5 s step | one take, A1-6, 128 billed chars
+2026-12-07T00:25:33.489-07:00 | dryrun-2 | TTS returned               | +  130.5 s since wake | +  64.5 s step | 128 credits, 8.59s, generation DcC6UzzvNkyodqPd8pl6, voice Tyler Cruz, one take
+2026-12-07T00:25:52.864-07:00 | dryrun-2 | TTS downloaded             | +  149.9 s since wake | +  19.4 s step | 155513 bytes
+2026-12-07T00:25:53.503-07:00 | dryrun-2 | mixed                      | +  150.5 s since wake | +   0.6 s step | 8.62s, -16.2 LUFS, TP -2.0 dBTP, mono 44.1k 192k (input -18.9); lead-in -16.4 LUFS / TP -1.9 (delta +0.2 LU)
+2026-12-07T00:25:55.864-07:00 | dryrun-2 | push done                  | +  152.9 s since wake | +   2.4 s step | live/clb-dryrun-2/03-20261207T072553Z.mp3 commit 80739d7
+2026-12-07T00:25:56.032-07:00 | dryrun-2 | visible on GitHub (raw)    | +  153.0 s since wake | +   0.2 s step | raw.githubusercontent.com serves live/clb-dryrun-2/03-20261207T072553Z.mp3 (sha256 ok)
+2026-12-07T00:25:56.460-07:00 | dryrun-2 | supabase row               | +  153.5 s since wake | +   0.4 s step | dj_live_clips id 10 (clb-dryrun-2 slot 03)
+2026-12-07T00:25:56.769-07:00 | dryrun-2 | visible to helper (supabase) | +  153.8 s since wake | +   0.3 s step | anon select returns id 10, newest for slot 03: True
+--- benchmark totals: dryrun-2 (wake 2026-12-07 00:23:23 UTC-07:00) ---
+  wake                       00:23:23.000  +    0.0 s   (step    0.0 s)
+  board read                 00:23:23.431  +    0.4 s   (step    0.4 s)
+  text ready                 00:23:23.432  +    0.4 s   (step    0.0 s)
+  TTS requested              00:24:28.980  +   66.0 s   (step   65.5 s)
+  TTS returned               00:25:33.489  +  130.5 s   (step   64.5 s)
+  TTS downloaded             00:25:52.864  +  149.9 s   (step   19.4 s)
+  mixed                      00:25:53.503  +  150.5 s   (step    0.6 s)
+  push done                  00:25:55.864  +  152.9 s   (step    2.4 s)
+  visible on GitHub (raw)    00:25:56.032  +  153.0 s   (step    0.2 s)
+  supabase row               00:25:56.460  +  153.5 s   (step    0.4 s)
+  visible to helper (supabase) 00:25:56.769  +  153.8 s   (step    0.3 s)
+  WAKE -> RAW SERVES THE CLIP: 153.0 s (2.55 min)
+  WAKE -> VISIBLE TO HELPER (supabase): 153.8 s (2.56 min)
