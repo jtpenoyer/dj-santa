@@ -101,9 +101,9 @@
       "type": "live-leadin",
       "output": "clips/final/spot-05-leadin.mp3",
       "example": false,
-      "text": "Naughty list update: Santa made it official. I'm on it... in pencil. Pencil ERASES!",
-      "marked_text": "Naughty list update: Santa made it official. I'm on it... in pencil. Pencil ERASES!",
-      "status": "recorded Dec 9 (Jeff: 'Record spot 5', pt223u), pending Jeff's listen. Lead-in only; the live middle is generated on the night."
+      "text": "Naughty list update: Santa made it official. I'm on it. In pencil… Pencil ERASES!",
+      "marked_text": "Naughty list update: Santa made it official. <break time=\"0.4s\" /> I'm on it. <break time=\"0.4s\" /> In pencil… Pencil ERASES!",
+      "status": "take 2 recorded Dec 9 (Jeff pt225u), pending Jeff's listen. Take 1 (pt223u) backed up as clips/raw/spot-05-leadin-take1*.mp3. Lead-in only; the live middle is generated on the night."
     }
   ]
 }

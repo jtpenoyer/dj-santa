@@ -405,7 +405,7 @@ The dropped Feliz Navidad stinger is still parked (marked only if it is restored
 | Spot | Marked lead-in | Outro |
 |---|---|---|
 | Spot 3 | Santa's still knocking, and he says locking him out is a naughty-list offense. Fake NEWS! | Jingle UP! |
-| Spot 5 | Naughty list update: Santa made it official. I'm on it... in pencil. Pencil ERASES! | Back to it! |
+| Spot 5 | Naughty list update: Santa made it official. <break time="0.4s" /> I'm on it. <break time="0.4s" /> In pencil… Pencil ERASES! | Back to it! |
 | Spot 9 | Naughty list: pencil to PEN. Rude. Accurate. Santa's eyeing my playlist. | Jingle UP! |
 | Spot 11 | Mrs. Claus is on her way. Santa stopped knocking. That is SO much worse. | Music, FAST! |
 | Spot 13 | Naughty list: laminated. Heavy boots in the hallway. Getting closer. I'm fine. Totally fine. This booth is my FORTRESS. | Stay sharp! |
