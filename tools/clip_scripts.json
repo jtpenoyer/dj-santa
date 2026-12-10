@@ -11,7 +11,11 @@
       "type": "intro",
       "output": "clips/welcome.mp3",
       "example": false,
-      "text": "Hey hey, North Pole! DJ Elf King on the mic! Santa's stuck in a meeting about the naughty list, so the short guy in pointy shoes is running the show. Welcome to Christmas Lights Bingo, let's roll!"
+      "text": "[SFX: booth-door] Phew!... okay... Am I on? [SFX: mic-tap] Check-one-two. Check-check. I think I'm live! [SFX: throat-clear] Hello, North Pole! Ladies, gentlemen, and reindeer... Santa stepped out for a bathroom break... and he might be there a while. So I slipped into the booth and locked the door! Santa has been more HO-HUM than HO HO lately... and ain't nobody got time for that! DJ ELF KING IS ON THE AIR! Hmm... now let's see what's on the board here... I see we have some bingo players out there! Santa couldn't find his reading glasses anyway, so I'll take better care of you. We're gonna add some spice to your cider tonight with some real music! So BUCKLE UP! Elf Code, rule number one... The party starts when I say so. And I say... NOW!",
+      "earlier_placeholder_text": "Hey hey, North Pole! DJ Elf King on the mic! Santa's stuck in a meeting about the naughty list, so the short guy in pointy shoes is running the show. Welcome to Christmas Lights Bingo, let's roll!",
+      "marked_text": "[SFX: booth-door] Phew!... <break time=\"1s\" />okay...<break time=\"1s\" /> Am I on? <break time=\"0.5s\" /> [SFX: mic-tap] Check-one-two. Check-check. <break time=\"0.3s\" /> I think I'm live! [SFX: throat-clear] <break time=\"1.5s\" />Hello, North Pole! <break time=\"0.3s\" />  Ladies, gentlemen, and reindeer... Santa stepped out for a bathroom break... and he might be there a while. <break time=\"0.5s\" /> So I slipped into the booth and locked the door! Santa has been more HO-HUM than HO HO lately... and ain't nobody got time for that! DJ ELF KING IS ON THE AIR! <break time=\"1s\" /> Hmm... now let's see what's on the board here... <break time=\"1s\" /> I see we have some bingo players out there! Santa couldn't find his reading glasses anyway, so I'll take better care of you. We're gonna add some spice to your cider tonight with some real music! So BUCKLE UP! Elf Code, rule number one... The party starts when I say so. <break time=\"0.5s\" /> And I say... NOW!",
+      "show_clip": "clips/final/spot-01-opener.mp3",
+      "status": "catalog entry. The show opener (night id 01, clips/final/spot-01-opener.mp3) is FINAL (Jeff t218u). The earlier placeholder text is kept in earlier_placeholder_text; clips/welcome.mp3 itself is the old demo file."
     },
     {
       "id": "intro-classic-001",
@@ -54,6 +58,52 @@
       "output": "clips/signoff.mp3",
       "example": false,
       "text": "That's a wrap from DJ Elf King! Santa wants his mic back, and my pointy shoes are killing me. Final standings are pending North Pole review. Drive safe, and happy holidays!"
+    },
+    {
+      "id": "spot-04-door-code",
+      "type": "intro",
+      "output": "clips/final/spot-04-door-code.mp3",
+      "show_clip": "clips/show/04-intro-door-code.mp3",
+      "example": false,
+      "text": "Operation Elf Takeover, phase two: I changed the booth door code. Santa's out there typing one, two, three, four. Rookie move. Next song, coming in hot!",
+      "marked_text": "Operation Elf Takeover, phase two: <break time=\"0.3s\" /> I changed the booth door code. Santa's out there typing one... two... three... four. <break time=\"0.4s\" /> Rookie move. Next song, coming in HOT!",
+      "status": "FINAL (Jeff approved Dec 9)"
+    },
+    {
+      "id": "stinger-faith-noel",
+      "type": "stinger",
+      "output": "clips/final/stinger-faith-noel.mp3",
+      "example": false,
+      "text": "Trans-Siberian Orchestra, everybody. This booth is under new management. Next up: sleigh bells, power chords, and maybe an elf mosh pit... we wish YOU a merry Christmas!",
+      "marked_text": "Trans-Siberian Orchestra, everybody. <break time=\"0.5s\" /> This booth is under new management. <break time=\"0.3s\" /> Next up: sleigh bells, power chords, and maybe an elf mosh pit... we wish YOU a merry Christmas!",
+      "status": "FINAL (Jeff approved Dec 9)"
+    },
+    {
+      "id": "stinger-run-run-rudolph",
+      "type": "stinger",
+      "output": "clips/final/stinger-run-run-rudolph.mp3",
+      "example": false,
+      "text": "Run Run Rudolph! Kelly's got that reindeer moving faster than Santa on a bathroom break. Eyes up, cards out!",
+      "marked_text": "Run Run Rudolph! <break time=\"0.5s\" /> Kelly's got that reindeer moving faster than Santa on a bathroom break. <break time=\"0.7s\" /> Eyes up, cards out!",
+      "status": "FINAL (Jeff approved Dec 9)"
+    },
+    {
+      "id": "stinger-afropiano",
+      "type": "stinger",
+      "output": "clips/final/stinger-afropiano.mp3",
+      "example": false,
+      "text": "Yohhh, North Pole! This next one has my little elf booty moving in ways that are NOT in the workshop handbook. And if your booty doesn't bounce like Mrs. Claus on a trampoline... then your Christmas spirit needs an emergency intervention. DROP it!",
+      "marked_text": "Yohhh, North Pole! <break time=\"0.5s\" /> This next one has my little elf booty moving in ways that are NOT in the workshop handbook. <break time=\"0.5s\" /> And if your booty doesn't bounce like Mrs. Claus on a trampoline... <break time=\"0.3s\" /> then your Christmas spirit needs an emergency intervention. <break time=\"0.7s\" /> DROP it!",
+      "status": "take 2 FINAL (Jeff, Dec 9: 'Nailed it')"
+    },
+    {
+      "id": "spot-05-leadin",
+      "type": "live-leadin",
+      "output": "clips/final/spot-05-leadin.mp3",
+      "example": false,
+      "text": "Naughty list update: Santa made it official. I'm on it... in pencil. Pencil ERASES!",
+      "marked_text": "Naughty list update: Santa made it official. I'm on it... in pencil. Pencil ERASES!",
+      "status": "recorded Dec 9 (Jeff: 'Record spot 5', pt223u), pending Jeff's listen. Lead-in only; the live middle is generated on the night."
     }
   ]
 }

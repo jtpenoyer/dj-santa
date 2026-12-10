@@ -81,6 +81,10 @@
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/spot-05-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -383,7 +387,7 @@
       },
       "before_end_seconds": 5,
       "mode": "duck",
-      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into AFROPIANO: Santa Claus Is Comin to Town. RE-TAKE 2 recorded Dec 9 (one take, 291 credits billed; listed 335; script spells 'Yohhh'): raw clips/raw/stinger-afropiano-take2.mp3 17.63 s; dry-voice master 17.95 s (-16.3 LUFS, TP -1.7). Pending Jeff's listen. Take 1 (Dec 8, Jeff t218u: listed 312, 279 billed) kept as clips/raw/stinger-afropiano-take1.mp3 and clips/raw/stinger-afropiano-take1-final.mp3."
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into AFROPIANO: Santa Claus Is Comin to Town. RE-TAKE 2 recorded Dec 9 (one take, 291 credits billed; listed 335; script spells 'Yohhh'): raw clips/raw/stinger-afropiano-take2.mp3 17.63 s; dry-voice master 17.95 s (-16.3 LUFS, TP -1.7). FINAL (Jeff, Dec 9: 'Nailed it'). Take 1 (Dec 8, Jeff t218u: listed 312, 279 billed) kept as clips/raw/stinger-afropiano-take1.mp3 and clips/raw/stinger-afropiano-take1-final.mp3."
     },
     {
       "id": "S-AI",
