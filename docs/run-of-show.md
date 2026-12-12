@@ -1051,3 +1051,5 @@ Dated history of older script versions.
 - `tools/clip_scripts.json` keeps the take 1 text under `earlier_take1`. **SN-B take 2, pending Jeff's listen, not FINAL.** The SN sequence is still not built.
 
 - 2026-12-11: **SN-B take 2 FINAL** (Jeff t265u: "take 2 is a winner"). `clips/final/sn-b.mp3`, 14.05 s, -18.1 LUFS. Take 1 is in `clips/raw/sn-b-take1*.mp3`. The SN sequence in the helper is still not built.
+
+- 2026-12-11: **Spot 9 lead-in approved (Jeff t268u, not recorded).** Replaces "Santa's eyeing my playlist" (continuity: spot 9 now follows the SN bit). "Naughty list update... My name went from pencil to PEN. <break time="0.4s" /> Rude. <break time="0.3s" /> Accurate. <break time="0.5s" /> And Santa's gone REAL quiet..."
