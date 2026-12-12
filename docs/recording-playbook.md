@@ -42,3 +42,17 @@ Captured Dec 11, 2026 at Jeff's request (t238u), from spot 1 through spot 5, the
     - Song-title detection can run late, and the track tables can be off by about 1 s.
     - Spots fire 5.9 s and stingers 5 s before the end, except where a clip pins its own value (S-SH uses 10.5 s).
 22. After any change to the helper or the night list: run `tools/check_pins.ps1` with `/workspace/pwsh/pwsh` on the box, plus the relevant sims and the unit tests. Then have Jeff pull the change and dry-run it.
+
+## Lessons from Dec 11 batch (S-AI, spot 6, spot 7 lead-in, spot 5 take 3)
+23. **All three Dec 11 batch clips (S-AI, spot 6, spot 7 lead-in) were first-take keepers** (Jeff t247u, FINAL), as was spot 5 lead-in take 3.
+24. **Billing has been about 0.5 credit per billed character since Dec 11:** S-AI 64 (139 chars), spot 6 148.5 (330), spot 7 lead-in 117 (283), spot 5 take 3 52.5. Through Dec 9 it was about 1 credit per character. Estimate at 0.5 per character, but still always run the price preview before generating.
+25. **Jeff's edit patterns that work:**
+    - Open with a trailing "..." hook: "So...", "Reindeer drama update...", "Naughty list update...".
+    - Put a 1 s break before a shouted payoff and after it ("DARN RIGHT I WON'T!").
+    - Use 0.5 s between setup and reaction beats.
+    - Use 1 s before the final turn ("Not worried. <break time="1s" /> OK... MILDLY worried.").
+    - Use 0.5 s before a sign-off ("Elf King, back soon!").
+26. **CAPS can go past the ~3-word guideline when the whole line is a deliberate shout.** "DARN RIGHT I WON'T" counts as one shout. Individual punch words are still capped one at a time.
+27. **When Jeff writes ".5s", normalize it to "0.5s" silently.**
+28. **Batch approved scripts and record them together after review.** Preview every script in the batch before generating any of them, and check the combined total against the cap.
+29. **Dry-run list:** after recording, re-run `python3 tools/build_dryrun_list.py` so the dry run picks up the new clips (see the dry-run docs).

@@ -125,7 +125,7 @@
       "example": false,
       "text": "Uh-oh. Mariah's here. That means it's officially Christmas, and nobody can stop it now. Not even Santa. Sing it LOUD!",
       "marked_text": "Uh-oh. Mariah's here. <break time=\"0.5s\" /> That means it's officially Christmas, and nobody can stop it now. Not even Santa. Sing it LOUD!",
-      "status": "recorded Dec 11 (Jeff t245u, one take, 64 billed), pending Jeff's listen. Ducked, fires 5 s before the end of Mannheim Steamroller Deck the Halls, into All I Want For Christmas Is You."
+      "status": "FINAL (Jeff t247u, Dec 11). Recorded Dec 11 (Jeff t245u, one take, 64 billed). Ducked, fires 5 s before the end of Mannheim Steamroller Deck the Halls, into All I Want For Christmas Is You."
     },
     {
       "id": "spot-06-reindeer-drama",
@@ -137,7 +137,7 @@
       "example": false,
       "text": "Reindeer drama update... It's movie night in the stable, and everyone's MAD because Rudolph won't turn off his nose. Claims he CAN'T. Comet says it's because he's scared of the dark. I say keep your bingo cards handy and your eyes on the road. Elf King, back soon!",
       "marked_text": "Reindeer drama update... It's movie night in the stable, and everyone's MAD because Rudolph won't turn off his nose. <break time=\"0.3s\" /> Claims he CAN'T. <break time=\"0.5s\" /> Comet says it's because he's scared of the dark. I say keep your bingo cards handy and your eyes on the road. <break time=\"0.5s\" /> Elf King, back soon!",
-      "status": "recorded Dec 11 (Jeff t245u, one take, 148.5 billed), pending Jeff's listen. Ducked, fires 5.9 s before the end of All I Want For Christmas Is You, into Basshunter Jingle Bells. Optional projector bed was cut earlier."
+      "status": "FINAL (Jeff t247u, Dec 11). Recorded Dec 11 (Jeff t245u, one take, 148.5 billed). Ducked, fires 5.9 s before the end of All I Want For Christmas Is You, into Basshunter Jingle Bells. Optional projector bed was cut earlier."
     },
     {
       "id": "spot-07-leadin",
@@ -148,7 +148,7 @@
       "example": false,
       "text": "So... Santa called Mrs. Claus. I guess he told her I wouldn't play Silent Night. DARN RIGHT I WON'T! But... apparently she said she'd HANDLE it. Not worried. OK... MILDLY worried.",
       "marked_text": "So... Santa called Mrs. Claus. <break time=\"0.5s\" /> I guess he told her I wouldn't play Silent Night. <break time=\"1s\" /> DARN RIGHT I WON'T! <break time=\"1s\" /> But... apparently she said she'd HANDLE it. <break time=\"0.5s\" /> Not worried. <break time=\"1s\" /> OK... MILDLY worried.",
-      "status": "recorded Dec 11 (Jeff t245u, one take, 117 billed), pending Jeff's listen. Lead-in only; the live middle is generated on the night. Split board: Cascada Santa Claus Is Coming to Town into Relient K 12 Days of Christmas."
+      "status": "FINAL (Jeff t247u, Dec 11). Recorded Dec 11 (Jeff t245u, one take, 117 billed). Lead-in only; the live middle is generated on the night. Split board: Cascada Santa Claus Is Coming to Town into Relient K 12 Days of Christmas."
     }
   ]
 }
