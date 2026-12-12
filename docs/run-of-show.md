@@ -1000,3 +1000,5 @@ Dated history of older script versions.
 **December 11, 2026 (6:57 PM, America/Denver).** Jeff (t239u): spot 5 lead-in take 3 is FINAL. The assembled sample's live middle is only a stand-in; the real live update is generated on the night (Dec 18).
 
 **December 11, 2026 (7:00 PM, America/Denver).** Jeff (t240u) approved S-AI option B (stinger into Mariah Carey & Justin Bieber, All I Want for Christmas Is You): "Uh-oh. Mariah's here. <break time=\"0.5s\" /> That means it's officially Christmas, and nobody can stop it now. Not even Santa. Sing it LOUD!" Script approved; not recorded, no credits (record only on Jeff's go).
+
+**December 11, 2026 (7:02 PM, America/Denver).** Jeff (t241u) edited and approved the spot 6 script: "Reindeer drama update... It's movie night in the stable, and everyone's MAD because Rudolph won't turn off his nose. <break time="0.3s" /> Claims he CAN'T. <break time="0.5s" /> Comet says it's because he's scared of the dark. I say keep your bingo cards handy and your eyes on the road. <break time="0.5s" /> Elf King, back soon!" Not recorded, no credits (record only on Jeff's go).
