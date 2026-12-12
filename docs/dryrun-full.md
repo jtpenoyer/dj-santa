@@ -21,7 +21,7 @@ In playlist order (starting on Somewhere in My Memory, slot 2):
 | 12 | Spot 07 split live board | lead-in `clips/final/spot-07-leadin.mp3` | Cascada Santa Clause Is Coming → Relient K 12 Days |
 | 13 | Spot 08 | `clips/show/08-intro-memo.mp3` | NUTCRACKER MARCH → Sleigh Ride |
 | 14 | S-GR stinger | `clips/final/stinger-grinch.mp3` | Sleigh Ride → You're A Mean One Mr. Grinch! |
-| 15 | SN sequence (SN-A, SN-B, skip) | `clips/final/sn-a.mp3`, `clips/final/sn-b.mp3` | On Nat King Cole's Silent Night: SN-A at ~0 s, SN-B at `SnBStartSeconds` 16.5, Next pressed 1.5 s before SN-B ends → Relient K Nuttin' |
+| 15 | SN sequence (SN-A, hold, SN-B, skip) | `clips/final/sn-a.mp3`, `clips/final/sn-b.mp3` | Jeff t284u: SN-A starts 5.0 s before the Grinch ends, over the update bed; Silent Night is held at its start so SN-A's speech ends at SN + 2.0 s; the SN-B scratch onset cuts Silent Night at SN + 15.0 s (bed under SN-B); Next lands right after SN-B's last word; Nuttin' detected → SN-B and bed hard-cut |
 | 16 | Spot 09 split live board | lead-in `clips/final/spot-09-leadin.mp3` | Nuttin' → It's The Most Wonderful Time |
 | 17 | Spot 10 (Top Gun) | `clips/show/10-evergreen-maverick.mp3` | Santa Claus Is Coming To Town (Bieber) → Feliz Navidad; or earlier, right before the 1st-bingo clip (spot 10 guarantee) |
 | 18 | Spot 11 split live board | lead-in `clips/final/spot-11-leadin.mp3` | Here Comes Santa Claus → Rudolph (Ben Rector) |

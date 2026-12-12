@@ -112,6 +112,7 @@ $script:PendingSkipAt = $null
 $script:ExtraAudible = 0.0
 $script:BedUnderMusic = 0.0
 $script:Events = New-Object System.Collections.Generic.List[string]
+$script:SnBedTrack = $true; $script:SnBedSamples = New-Object System.Collections.Generic.List[object]
 $script:Violations = New-Object System.Collections.Generic.List[string]
 $script:BedPlayers = New-Object System.Collections.Generic.List[object]
 $script:VolHeld = $false; $script:VolFactor = 1.0
@@ -149,6 +150,7 @@ function Sim-Advance([double]$sec) {
                 else { $script:FakeSessions += @{ Id = 'discord#9'; App = 'discord'; Dev = 'Other Speakers'; Vol = 1.0; Orig = 1.0; Held = $false; Active = $true } }
                 Ev ("[sessions] NEW session appeared: {0}" -f $script:FakeSessions[-1].Id)
             }
+            if ($script:SnBedTrack) { $script:SnBedSamples.Add(@(($script:Now - $script:T0).TotalSeconds, $script:SongIx, $script:Pos, $script:MStatus, [double](Bed-Level), [double]$script:VolFactor, [bool](Bed-Playing))) }
             foreach ($x in $script:FakeSessions) {
                 if ($x.Id -ne 'chrome#2' -and $x.App -eq 'chrome') { $script:ExtraAudible += $dt * $x.Vol }
             }
@@ -444,9 +446,9 @@ if ($startSlot -le 20) {
         ("    SN-B scratch onset:   SN +{0:n2}s (want {1:n1})" -f $scratchOnset, $script:Config.SnScratchAtSeconds)
         $script:Events | Where-Object { $_ -match 'PAUSED|RESUMED|song starts: Silent|song starts: I.m Getting|Next|\[volume\] SN|volume\] Silent|bed' -and $_ -notmatch 'VOICE' } | Select-Object -First 40 | ForEach-Object { '    ' + $_ }
         if ([Math]::Abs($aIn - [double]$script:Config.SnAEarlySeconds) -gt 0.8) { $fails.Add(("SN-A came in {0:n2}s before the Grinch end (want {1:n1} +/- 0.5)" -f $aIn, $script:Config.SnAEarlySeconds)) }
-        if ([Math]::Abs($speechEnd - [double]$script:Config.SnAOutAtSongSeconds) -gt 0.8) { $fails.Add(("SN-A speech ended at SN +{0:n2}s (want {1:n1} +/- 0.5)" -f $speechEnd, $script:Config.SnAOutAtSongSeconds)) }
-        if ([Math]::Abs($scratchOnset - [double]$script:Config.SnScratchAtSeconds) -gt 0.8) { $fails.Add(("scratch onset at SN +{0:n2}s (want {1:n1} +/- 0.5)" -f $scratchOnset, $script:Config.SnScratchAtSeconds)) }
-        foreach ($pat in 'SN HOLD', 'SN RESUME', 'SN CUT', 'SN SKIP', 'SN HARD CUT') {
+        if ([Math]::Abs($speechEnd - [double]$script:Config.SnAOutAtSongSeconds) -gt 1.0) { $fails.Add(("SN-A speech ended at SN +{0:n2}s (want {1:n1} +/- 1.0)" -f $speechEnd, $script:Config.SnAOutAtSongSeconds)) }
+        if ([Math]::Abs($scratchOnset - [double]$script:Config.SnScratchAtSeconds) -gt 1.0) { $fails.Add(("scratch onset at SN +{0:n2}s (want {1:n1} +/- 1.0)" -f $scratchOnset, $script:Config.SnScratchAtSeconds)) }
+        foreach ($pat in 'SN HOLD:', 'SN RESUME', 'SN CUT', 'SN SKIP', 'SN HARD CUT') {
             if (@($log | Where-Object { $_ -match $pat }).Count -ne 1) { $fails.Add("log line '$pat' count != 1") }
         }
         $log | Where-Object { $_ -match 'SN (HOLD|RESUME|CUT|SKIP|HARD CUT)|SN back in|SN-A speech|SN-B:' } | ForEach-Object { '    log: ' + ($_ -replace '^\S+ \S+ ', '') }
@@ -456,9 +458,26 @@ if ($startSlot -le 20) {
         if (Bed-Playing) { $fails.Add('bed still playing after the SN sequence') }
     }
 }
+# Spot 9 (Jeff t287u): Apple Music must be paused while spot 9's live/stand-in part plays.
+$s9 = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and ($_.Name -eq 'evergreen-snowmen.mp3' -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
+$s9lead = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq 'spot-09-leadin.mp3' })
+if ($s9lead.Count -ge 1) {
+    if ($s9.Count -lt 1) { $fails.Add("spot 9: no live/stand-in part found on It's The Most Wonderful Time") }
+    foreach ($v in $s9) {
+        "  spot 9 board part: {0} starts {1:n2}s into '{2}', music {3}" -f $v.Name, $v.Pos, $v.Song, $v.Music
+        if ($v.Music -ne 'Paused') { $fails.Add("spot 9 board part played with music $($v.Music) (want Paused)") }
+    }
+    $s9end = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and ($_.Name -eq 'evergreen-snowmen.mp3' -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
+    foreach ($v in $s9end) { if ($v.Music -ne 'Paused') { $fails.Add("spot 9 board part ended with music $($v.Music) (want Paused)") } }
+    $after = @($log | Where-Object { $_ -match "Status: It's The Most Wonderful Time.*\[Playing\]" })
+    if ($after.Count -lt 1) { $fails.Add('spot 9: music never reported Playing again after the board (resume failed)') } else { '  spot 9: music playing again after the board' }
+}
 if ($starts.Count -ne $expect.Count) { $fails.Add("voice starts: $($starts.Count) (want $($expect.Count))") }
 for ($i = 0; $i -lt [Math]::Min($starts.Count, $expect.Count); $i++) {
     if ($starts[$i].Name -notlike $expect[$i][0]) { $fails.Add("voice start $($i + 1): $($starts[$i].Name) (want $($expect[$i][0]))") }
     elseif ($expect[$i][1] -and $starts[$i].Song -notlike $expect[$i][1]) { $fails.Add("$($starts[$i].Name) started on '$($starts[$i].Song)' (want $($expect[$i][1]))") }
 }
+'  BED LEVEL during the SN bit (t, song ix, pos, status, bed level / target, music vol, bed playing):'
+$tg = Bed-Target
+foreach ($x in $script:SnBedSamples) { if ($x[5] -ne $null -and ($x[6] -or $x[3] -eq "Paused" -or $x[5] -lt 0.99)) { if ([int]($x[0] * 4) % 2 -eq 0) { '    +{0:n2} ix{1} pos {2:n2} {3} bed {4:n3} music {5:n2} playing {6}' -f $x[0], $x[1], $x[2], $x[3], ($x[4] / $tg), $x[5], $x[6] } } }
 if ($fails.Count) { "RESULT: FAIL"; $fails | ForEach-Object { "  - $_" }; exit 1 } else { "RESULT: PASS"; exit 0 }

@@ -3038,6 +3038,17 @@ function Step-SplitPause {
         $sp.Done = $true
         Write-DjLog ("  split: pausing the music now (already silent{0})." -f $(if ($changed) { '; song change detected' } else { '' }))
         $sp.How = Pause-BrowserMusic
+        if (-not (Test-MusicConfirmedStopped)) {
+            Write-DjLog ("  split: PAUSE CHECK: Apple Music still reports Playing after the pause (returned '{0}'); pausing again now." -f $sp.How)
+            $again = Pause-BrowserMusic
+            if ($again) { $sp.How = $again }
+            if (-not (Test-MusicConfirmedStopped)) {
+                Write-DjLog "  split: PAUSE CHECK: still Playing after the retry; trying the Play/Pause media key."
+                Send-MediaPlayPause; Start-Sleep -Milliseconds 250
+                if (-not $sp.How) { $sp.How = 'mediakey' }
+            }
+        }
+        Write-DjLog ("  split: PAUSE decision done: how='{0}', music stopped={1}{2}" -f $sp.How, (Test-MusicConfirmedStopped), $(if ($changed) { ' (song change detected)' } else { '' }))
     }
     return $sp.Done
 }
@@ -3290,6 +3301,22 @@ function Invoke-Spot {
                 if ([bool]$plan.Bed -and $script:Running -and -not $script:IsDryRun) { $bedOn = Start-UpdateBed }
                 if ($bedOn) { Wait-UpdateBedLead }
             }
+            if ([bool]$plan.Split -and $mode -eq 'pause' -and $i -ge 1 -and -not $script:IsDryRun) {
+                $bs = $null; try { $bs = Get-BrowserMediaSession } catch { }
+                $bsTxt = $(if ($null -ne $bs) { [string]$bs.Status } else { 'no session' })
+                if ($null -ne $bs -and $bsTxt -eq 'Playing') {
+                    Write-DjLog ("  board part {0}: Apple Music is still Playing before the live/stand-in part (pause missed or failed); pausing NOW." -f ($i + 1))
+                    if (-not $script:VolumeHeld) { [void](Enter-BrowserVolume) }
+                    if ($script:VolumeHeld) { try { Invoke-VolumeFade -FromFactor 1.0 -TargetFactor 0.0 -Ms 0 -Label 'instant mute before the late board pause' } catch { } }
+                    $h2 = Pause-BrowserMusic
+                    if (-not (Test-MusicConfirmedStopped)) { Write-DjLog "  board part: still Playing; Play/Pause media key."; Send-MediaPlayPause; Start-Sleep -Milliseconds 250; if (-not $h2) { $h2 = 'mediakey' } }
+                    if (-not $how) { $how = $(if ($h2) { $h2 } else { 'session' }) }
+                    $splitPaused = $true
+                    Write-DjLog ("  board part {0}: paused now (how '{1}', music stopped={2}); the board resumes the music when it ends." -f ($i + 1), $how, (Test-MusicConfirmedStopped))
+                } else {
+                    Write-DjLog ("  board part {0}: music state '{1}', paused-by-board={2}, resume handle '{3}'." -f ($i + 1), $bsTxt, $splitPaused, $how)
+                }
+            }
             if ($earlySplit -and $i -eq 1 -and -not $splitPaused) {
                 # Lead-in done, music still playing (ducked): fade it out and pause at the song end (or the lead-in end, if later).
                 $t0 = Get-Date
@@ -3375,6 +3402,15 @@ function Invoke-Spot {
         # Otherwise the bed is gone BEFORE Apple Music resumes (the bed never overlaps music at full level).
         $isSplitBoard = ($null -ne $plan -and [bool]$plan.Split)
         $bedCrossfade = ($null -ne $script:Bed -and [bool]$how -and $script:Running -and -not $script:IsDryRun -and $isSplitBoard)
+        if ($isSplitBoard -and -not $script:IsDryRun) {
+            $rs = $null; try { $rs = Get-BrowserMediaSession } catch { }
+            Write-DjLog ("  board end: RESUME decision: resume handle '{0}', music state '{1}', bed crossfade={2}" -f $how, $(if ($null -ne $rs) { [string]$rs.Status } else { 'no session' }), $bedCrossfade)
+            if (-not $how -and $null -ne $rs -and [string]$rs.Status -eq 'Paused') {
+                Write-DjLog "  board end: music is Paused but no resume handle was recorded; resuming it now."
+                $how = 'session'
+                $bedCrossfade = ($null -ne $script:Bed -and $script:Running)
+            }
+        }
         if (-not $bedCrossfade) { try { Stop-UpdateBed -Why 'before resume' } catch { } }
         foreach ($c in $opened) { Close-ClipPlayer $c }
         $script:Opener = $null
@@ -3577,6 +3613,19 @@ function Test-SnSong {
     return $true
 }
 
+function Write-SnBedLevel {
+    # Jeff pt286u: log the bed's level so a desk run shows whether the bed is audible (throttled to ~0.5 s).
+    param([string]$Where)
+    $bed = $script:Bed
+    if ($null -eq $bed) { if ($Where -notlike 'SN hold') { Write-DjLog ("  SN BED [{0}]: no bed running" -f $Where) }; return }
+    $now = Get-Date
+    if ($Where -eq 'SN hold' -and $null -ne $script:SnBedLogAt -and ($now - $script:SnBedLogAt).TotalMilliseconds -lt 500) { return }
+    $script:SnBedLogAt = $now
+    $tgt = [double]$bed.Target
+    $lv = 0.0; try { $lv = [double]$bed.Active.Volume } catch { }
+    Write-DjLog ("  SN BED [{0}]: level {1:n3} = {2:n0}% of the paused-board bed level {3:n3}" -f $Where, $lv, $(if ($tgt -gt 0) { 100.0 * $lv / $tgt } else { 0 }), $tgt)
+}
+
 function Wait-SnUntil {
     param([datetime]$At)
     while ($script:Running -and (Get-Date) -lt $At) { Update-UpdateBed; Start-Sleep -Milliseconds 20 }
@@ -3624,8 +3673,10 @@ function Invoke-SnTick {
             $tail = [Math]::Max(0.0, ($p.GrinchEnd - $p.PausedAt).TotalSeconds)
             $p.ResumeAt = $p.AStart.AddSeconds([double]$script:Config.SnASpeechEndSeconds - [double]$script:Config.SnAOutAtSongSeconds - $tail - [double]$script:Config.SnResumeLatencyMs / 1000.0)
             $p.HoldTail = $tail
+            Write-SnBedLevel 'SN hold (music paused)'
             Write-DjLog ("  SN HOLD: paused at {0:n2}s before the Grinch end (SN-A at {1:n2}s); resume planned {2:n2}s after the Grinch end" -f $tail, $ClipPos, ($p.ResumeAt - $p.GrinchEnd).TotalSeconds)
         }
+        if ($p.Phase -eq 1) { Write-SnBedLevel 'SN hold' }
         if ($p.Phase -eq 1 -and $now -ge $p.ResumeAt) {
             $p.Phase = 2
             if (-not $dry) { try { Resume-BrowserMusic -How $p.How } catch { Write-DjLog ("Resume failed: {0}" -f $_.Exception.Message); Send-MediaPlayPause } }
@@ -3650,8 +3701,9 @@ function Invoke-SnTick {
         $p.CutAt = $now
         if (-not $dry) {
             if ($script:VolumeHeld) { Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 0.0 -Ms 0 -Label 'SN CUT at the scratch (no fade)' }
-            $null = Start-UpdateBed -UnderMusic
+            $null = Start-UpdateBed -UnderMusic; $script:SpotTickBed = $true
         }
+        Write-SnBedLevel 'SN-B bed start'
         Write-DjLog ("  SN CUT: Silent Night cut at the scratch onset, SN +{0:n2}s (target {1:n1}s); bed under SN-B" -f ($now - $p.SnStart).TotalSeconds, [double]$script:Config.SnScratchAtSeconds)
     }
     if ($p.Phase -eq 1 -and $ClipPos -ge $p.SkipAtClip) {
@@ -3712,7 +3764,7 @@ function Invoke-SnSequence {
             if ([int]$cfg.PreRollMs -gt 0) { Start-Sleep -Milliseconds ([int]$cfg.PreRollMs) }
         } elseif ($script:IsDryRun) { Write-DjLog "  DRY RUN: would duck the Grinch for SN-A." }
         if ($script:IsDryRun) { Write-DjLog "  DRY RUN: would start the update bed under SN-A." }
-        else { $null = Start-UpdateBed -UnderMusic; Write-DjLog ("  update bed ({0}) under SN-A at the Grinch's -{1:n1}s" -f $cfg.UpdateBedFile, ($GrinchEndAt - (Get-Date)).TotalSeconds) }
+        else { $null = Start-UpdateBed -UnderMusic; $script:SpotTickBed = $true; Write-DjLog ("  update bed ({0}) under SN-A at the Grinch's -{1:n1}s (fades in over {2} ms; level kept moving by the clip ticks)" -f $cfg.UpdateBedFile, ($GrinchEndAt - (Get-Date)).TotalSeconds, [int]$cfg.UpdateBedFadeInMs) }
         Wait-SnUntil $aVoiceAt
         $snap0 = $null; try { $snap0 = Get-SessionSnapshot } catch { }
         $plan = New-Object psobject -Property @{
@@ -3764,6 +3816,7 @@ function Invoke-SnSequence {
         Write-DjLog ("SN sequence failed: {0}" -f $_.Exception.Message)
     } finally {
         $script:SpotTickSn = $false; $script:ClipAbort = $false
+        $script:SpotTickBed = $false
         if ($null -ne $a) { Close-ClipPlayer $a }
         if ($null -ne $b) { Close-ClipPlayer $b }
         if ($null -ne $script:Bed) { $fo = $script:Config.UpdateBedFadeOutMs; $script:Config.UpdateBedFadeOutMs = 0; try { Stop-UpdateBed -Why 'SN sequence over' } catch { } finally { $script:Config.UpdateBedFadeOutMs = $fo } }
