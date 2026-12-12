@@ -169,9 +169,15 @@
       "output": "clips/final/stinger-grinch.mp3",
       "raw": "clips/raw/stinger-grinch.mp3",
       "example": false,
-      "text": "Lock up the presents. Hide the roast beast. The Grinch's heart grew three sizes. His BASS grew SIX! This one SLAPS!",
-      "marked_text": "Lock up the presents. <break time=\"0.5s\" /> Hide the roast beast. <break time=\"0.5s\" /> The Grinch's heart grew three sizes. His BASS grew SIX! <break time=\"0.5s\" /> This one SLAPS!",
-      "status": "recorded Dec 11 (Jeff pt256u, one take, 74 billed), pending Jeff's listen, not FINAL. Ducked, fires 5 s before the end of Pentatonix Sleigh Ride, into the trap Grinch."
+      "text": "Lock up the presents. Hide the roast beast. The Grinch's heart grew three sizes, but his BASE grew SIX! THIS ONE SLAPS!",
+      "marked_text": "Lock up the presents. <break time=\"0.5s\" /> Hide the roast beast. <break time=\"0.3s\" /> The Grinch's heart grew three sizes, but his BASE grew SIX! <break time=\"0.5s\" /> THIS ONE SLAPS!",
+      "status": "take 2 recorded Dec 11 (Jeff pt257u, one take, 76 billed), pending Jeff's listen, not FINAL. 'BASE' is Jeff's respelling for the music-word pronunciation (/beɪs/); whisper writes it 'base'. Take 1 backed up as clips/raw/stinger-grinch-take1.mp3 and clips/raw/stinger-grinch-take1-master.mp3. Ducked, fires 5 s before the end of Pentatonix Sleigh Ride, into the trap Grinch.",
+      "earlier_take1": {
+        "text": "Lock up the presents. Hide the roast beast. The Grinch's heart grew three sizes. His BASS grew SIX! This one SLAPS!",
+        "marked_text": "Lock up the presents. <break time=\"0.5s\" /> Hide the roast beast. <break time=\"0.5s\" /> The Grinch's heart grew three sizes. His BASS grew SIX! <break time=\"0.5s\" /> This one SLAPS!",
+        "raw": "clips/raw/stinger-grinch-take1.mp3",
+        "master": "clips/raw/stinger-grinch-take1-master.mp3"
+      }
     },
     {
       "id": "sn-a",
