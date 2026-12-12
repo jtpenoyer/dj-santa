@@ -104,6 +104,16 @@
       "text": "Naughty list update: Santa made it official. I'm on it. In pencil… Pencil ERASES!",
       "marked_text": "Naughty list update: Santa made it official. <break time=\"0.4s\" /> I'm on it. <break time=\"0.4s\" /> In pencil… Pencil ERASES!",
       "status": "take 2 recorded Dec 9 (Jeff pt225u), pending Jeff's listen. Take 1 (pt223u) backed up as clips/raw/spot-05-leadin-take1*.mp3. Lead-in only; the live middle is generated on the night."
+    },
+    {
+      "id": "santa-handoff",
+      "type": "stinger",
+      "output": "clips/final/santa-handoff.mp3",
+      "source": "clips/raw/santa-handoff-jeff.mp3",
+      "example": false,
+      "text": "Ho, ho, ho. You're listening to N.P.O.L.E. Radio. We're your home for the season's smoothest sounds. Santa needs a quick break, but don't you touch that dial! This next one should really get your chestnuts roasting.",
+      "transcript_note": "local faster-whisper transcript (small.en / medium.en), not a script",
+      "status": "Jeff-provided (Dec 11, pt226u), no TTS, 0 credits. Plays between Somewhere in My Memory and The Christmas Song; must end by 10 s into Cole. Master is gain only. Not wired into the night list yet (helper skips stingers while the opener is pending). Pending Jeff's listen."
     }
   ]
 }
