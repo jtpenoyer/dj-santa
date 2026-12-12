@@ -160,7 +160,7 @@
       "example": false,
       "text": "Santa slid a Silent Night request under the door. Elf Code, rule forty-seven... When life gives you bad song requests, fold it into a paper airplane! Bonus points if it lands in his COCOA. ALL SLEIGH! Spinning the next one now!",
       "marked_text": "Santa slid a Silent Night request under the door. <break time=\"0.8s\" /> Elf Code, rule forty-seven... When life gives you bad song requests, fold it into a paper airplane! <break time=\"0.5s\" /> Bonus points if it lands in his COCOA. <break time=\"0.5s\" /> ALL SLEIGH! <break time=\"0.3s\" /> Spinning the next one now!",
-      "status": "recorded Dec 11 (Jeff pt256u, one take, 135.5 billed), pending Jeff's listen, not FINAL. Ducked, fires 5.9 s before the end of NUTCRACKER MARCH, into Pentatonix Sleigh Ride."
+      "status": "FINAL (Jeff pt259u, Dec 11: "good to go"). Recorded Dec 11 (Jeff pt256u, one take, 135.5 billed). Ducked, fires 5.9 s before the end of NUTCRACKER MARCH, into Pentatonix Sleigh Ride."
     },
     {
       "id": "stinger-grinch",
@@ -171,7 +171,7 @@
       "example": false,
       "text": "Lock up the presents. Hide the roast beast. The Grinch's heart grew three sizes, but his BASE grew SIX! THIS ONE SLAPS!",
       "marked_text": "Lock up the presents. <break time=\"0.5s\" /> Hide the roast beast. <break time=\"0.3s\" /> The Grinch's heart grew three sizes, but his BASE grew SIX! <break time=\"0.5s\" /> THIS ONE SLAPS!",
-      "status": "take 2 recorded Dec 11 (Jeff pt257u, one take, 76 billed), pending Jeff's listen, not FINAL. 'BASE' is Jeff's respelling for the music-word pronunciation (/beɪs/); whisper writes it 'base'. Take 1 backed up as clips/raw/stinger-grinch-take1.mp3 and clips/raw/stinger-grinch-take1-master.mp3. Ducked, fires 5 s before the end of Pentatonix Sleigh Ride, into the trap Grinch.",
+      "status": "Take 2 FINAL (Jeff, Dec 11: "is perfect"). Take 2 recorded Dec 11 (Jeff pt257u, one take, 76 billed). 'BASE' is Jeff's respelling for the music-word pronunciation (/beɪs/); whisper writes it 'base'. Take 1 backed up as clips/raw/stinger-grinch-take1.mp3 and clips/raw/stinger-grinch-take1-master.mp3. Ducked, fires 5 s before the end of Pentatonix Sleigh Ride, into the trap Grinch.",
       "earlier_take1": {
         "text": "Lock up the presents. Hide the roast beast. The Grinch's heart grew three sizes. His BASS grew SIX! This one SLAPS!",
         "marked_text": "Lock up the presents. <break time=\"0.5s\" /> Hide the roast beast. <break time=\"0.5s\" /> The Grinch's heart grew three sizes. His BASS grew SIX! <break time=\"0.5s\" /> This one SLAPS!",
@@ -188,7 +188,7 @@
       "example": false,
       "text": "OK, big guy... If you're gonna CRY about it... Spinning your Silent Night... mostly because I don't want to F-A-F-O with Mrs. Claus.",
       "marked_text": "OK, big guy... <break time=\"0.5s\" /> If you're gonna CRY about it... <break time=\"0.4s\" /> Spinning your Silent Night... mostly because I don't want to F-A-F-O with Mrs. Claus.",
-      "status": "recorded Dec 11 (Jeff pt256u, one take, 77 billed), pending Jeff's listen, not FINAL. Plays ducked over the start of Nat King Cole's Silent Night; must end before the first sung vocal (~15 s). Not wired: neither run-of-show list has an SN-A entry and the SN sequence is not built."
+      "status": "FINAL (Jeff pt259u, Dec 11: "good to go"). Recorded Dec 11 (Jeff pt256u, one take, 77 billed). Plays ducked over the start of Nat King Cole's Silent Night; must end before the first sung vocal (~15 s). Not wired: neither run-of-show list has an SN-A entry and the SN sequence is not built."
     }
   ]
 }
