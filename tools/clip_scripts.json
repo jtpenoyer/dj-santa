@@ -197,11 +197,19 @@
       "output": "clips/final/sn-b.mp3",
       "raw": "clips/raw/sn-b.mp3",
       "example": false,
-      "text": "[record scratch] Nope! Can't do it. NOT ON MY WATCH! Elf rules prevail and it's ALL SLEIGH, OLD MAN! And since I'm already on the naughty list... this next number seems appropriate.",
-      "marked_text": "[record scratch] Nope! <break time=\"0.3s\" /> Can't do it. <break time=\"0.3s\" /> NOT ON MY WATCH! <break time=\"0.5s\" /> Elf rules prevail and it's ALL SLEIGH, OLD MAN! <break time=\"0.8s\" /> And since I'm already on the naughty list... this next number seems appropriate.",
-      "tts_text": "Nope! <break time=\"0.3s\" /> Can't do it. <break time=\"0.3s\" /> NOT ON MY WATCH! <break time=\"0.5s\" /> Elf rules prevail and it's ALL SLEIGH, OLD MAN! <break time=\"0.8s\" /> And since I'm already on the naughty list... this next number seems appropriate.",
+      "text": "[record scratch] Nope! Can't do it. NOT ON MY WATCH! Elf rules prevail and it's ALL SLEIGH OLD MAN! And since I'm already on the naughty list... this next number... seems appropriate.",
+      "marked_text": "[record scratch] Nope! <break time=\"0.3s\" /> Can't do it. <break time=\"0.3s\" /> NOT ON MY WATCH! <break time=\"0.5s\" /> Elf rules prevail and it's ALL SLEIGH OLD MAN! <break time=\"0.8s\" /> And since I'm already on the naughty list... this next number... seems appropriate.",
+      "tts_text": "Nope! <break time=\"0.3s\" /> Can't do it. <break time=\"0.3s\" /> NOT ON MY WATCH! <break time=\"0.5s\" /> Elf rules prevail and it's ALL SLEIGH OLD MAN! <break time=\"0.8s\" /> And since I'm already on the naughty list... this next number... seems appropriate.",
       "sfx": "clips/sfx/record-scratch.mp3 at -6 dB, highpass 70, no sidechain, starting at 0 on 'Nope!'",
-      "status": "SN-B take 1 recorded Dec 11 (Jeff pt262u, one take, 104 billed), pending Jeff's listen, not FINAL. Starts at 16.5 s (SnBStartSeconds) of Nat King Cole's Silent Night. Listening sample clips/final/sn-ab-assembled-SAMPLE.mp3. Not wired: the SN sequence is not built."
+      "status": "SN-B take 2 recorded Dec 11 (Jeff pt264u, one take, 105 billed), pending Jeff's listen, not FINAL. Scratch mixed as in take 1 (clips/sfx/record-scratch.mp3, -6 dB, highpass 70, no limiter, from 0, leading silence not trimmed); mix turned down 1.4 dB (static gain) to keep TP within -1.5. Take 1 backed up as clips/raw/sn-b-take1.mp3 and clips/raw/sn-b-take1-master.mp3. Listening sample clips/final/sn-ab-assembled-SAMPLE.mp3 rebuilt (take 1 sample kept as clips/raw/sn-ab-assembled-SAMPLE-take1.mp3).",
+      "earlier_take1": {
+        "text": "[record scratch] Nope! Can't do it. NOT ON MY WATCH! Elf rules prevail and it's ALL SLEIGH, OLD MAN! And since I'm already on the naughty list... this next number seems appropriate.",
+        "marked_text": "[record scratch] Nope! <break time=\"0.3s\" /> Can't do it. <break time=\"0.3s\" /> NOT ON MY WATCH! <break time=\"0.5s\" /> Elf rules prevail and it's ALL SLEIGH, OLD MAN! <break time=\"0.8s\" /> And since I'm already on the naughty list... this next number seems appropriate.",
+        "tts_text": "Nope! <break time=\"0.3s\" /> Can't do it. <break time=\"0.3s\" /> NOT ON MY WATCH! <break time=\"0.5s\" /> Elf rules prevail and it's ALL SLEIGH, OLD MAN! <break time=\"0.8s\" /> And since I'm already on the naughty list... this next number seems appropriate.",
+        "raw": "clips/raw/sn-b-take1.mp3",
+        "master": "clips/raw/sn-b-take1-master.mp3",
+        "sample": "clips/raw/sn-ab-assembled-SAMPLE-take1.mp3"
+      }
     }
   ]
 }
