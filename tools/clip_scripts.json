@@ -260,6 +260,91 @@
       "text": "Wait... the booth has a CHIMNEY? Of course it does. It's the North Pole. EVERYTHING has a chimney. Honestly... not sure how I didn't see that coming.",
       "marked_text": "Wait... the booth has a CHIMNEY? <break time=\"0.5s\" /> Of course it does. It's the North Pole. EVERYTHING has a chimney. <break time=\"0.5s\" /> Honestly... not sure how I didn't see that coming.",
       "status": "FINAL (Jeff t280u/t281u, Dec 11). Recorded Dec 11 (Jeff pt277u, one take, 86 billed). Dry master 9.53 s, -16.3 LUFS, TP -1.7. Plays after Jeff's Santa chimney clip (not made yet), before the sincere sign-off: run-of-show finale 'reaction' key."
+    },
+    {
+      "id": "spot-12-pattern-full",
+      "type": "canned-spot",
+      "night_id": "12",
+      "output": "clips/final/spot-12-pattern-full.mp3",
+      "night_path": "clips/show/12-evergreen-pattern-full.mp3",
+      "raw": "clips/raw/spot-12-pattern-full.mp3",
+      "example": false,
+      "marked_text": "Blitzen just radioed the tower for a flyby... <break time=\"0.3s\" /> NEGATIVE BLITZEN. The pattern is full! <break time=\"1.2s\" /> AND... There you go. He buzzed us anyway... <break time=\"0.3s\" /> Now Dasher wants a call sign. <break time=\"0.3s\" /> Fine... You're Tinsel! <break time=\"0.3s\" /> Cards up, people!",
+      "sfx": "clips/sfx/jet-flyby.mp3 (2.04 s, stereo, L to R) mixed in stereo at 6.11 s, into the 1.2 s break right after 'The pattern is full!' (the break measured 1.24 s, 6.08 to 7.33 s); highpass 70 and -8 dB static gain on the SFX only; no limiter, no ducking; voice dual-mono. Master 16.74 s stereo",
+      "status": "Take 2 recorded, pending Jeff FINAL (Jeff t305u; one take, 127 billed). Mastered 16.74 s stereo, -13.7 LUFS integrated (the flyby at -8 dB lifts it), TP -2.0, = night path clips/show/12-evergreen-pattern-full.mp3 (same file as clips/final/spot-12-pattern-full.mp3). Raw voice 16.39 s (clips/raw/spot-12-pattern-full.mp3 = take 2, also clips/raw/spot-12-pattern-full-take2.mp3 and -take2-master.mp3). Whisper check clean. Take 1 (Jeff t297u/pt297u; 110 billed; 18.26 s) backed up as clips/raw/spot-12-pattern-full-take1.mp3 and clips/raw/spot-12-pattern-full-take1-master.mp3 (the mix). Total 237 billed for spot 12.",
+      "text": "Blitzen just radioed the tower for a flyby... NEGATIVE BLITZEN. The pattern is full! AND... There you go. He buzzed us anyway... Now Dasher wants a call sign. Fine... You're Tinsel! Cards up, people!",
+      "earlier_take1": {
+        "text": "Blitzen just radioed the tower for a flyby. NEGATIVE BLITZEN. The pattern is full. AND... He buzzed us anyway... And now Dasher wants a call sign. Fine... you're Tinsel. Cards up, people!",
+        "marked_text": "Blitzen just radioed the tower for a flyby. <break time=\"0.3s\" /> NEGATIVE BLITZEN. The pattern is full. <break time=\"1.2s\" /> AND... He buzzed us anyway... And now Dasher wants a call sign. <break time=\"0.3s\" /> Fine... you're Tinsel. Cards up, people!",
+        "raw": "clips/raw/spot-12-pattern-full-take1.mp3",
+        "master": "clips/raw/spot-12-pattern-full-take1-master.mp3"
+      }
+    },
+    {
+      "id": "stinger-bieber-santa",
+      "type": "stinger",
+      "night_id": "S-BS",
+      "output": "clips/final/stinger-bieber-santa.mp3",
+      "raw": "clips/raw/stinger-bieber-santa.mp3",
+      "example": false,
+      "marked_text": "Up next... Santa Claus is coming to town? <break time=\"0.4s\" /> Who approved this song?! <break time=\"0.5s\" /> Oh. <break time=\"0.5s\" /> That was me. <break time=\"0.5s\" /> I did. <break time=\"0.3s\" /> I'd skip it out of spite but... IT'S BIEBER!",
+      "status": "recorded, pending Jeff FINAL (Jeff t297u/pt297u, Dec 11; one take, 95 billed). Dry master 12.15 s, -16.3 LUFS, TP -1.7. Ducked, fires 5 s before the end of Thomas Rhett: It's The Most Wonderful Time Of The Year, into Bieber: Santa Claus Is Coming To Town. Whisper check clean.",
+      "text": "Up next... Santa Claus is coming to town? Who approved this song?! Oh. That was me. I did. I'd skip it out of spite but... IT'S BIEBER!"
+    },
+    {
+      "id": "spot-13-leadin",
+      "type": "live-leadin",
+      "night_id": "13",
+      "output": "clips/final/spot-13-leadin.mp3",
+      "raw": "clips/raw/spot-13-leadin.mp3",
+      "example": false,
+      "marked_text": "Naughty list update... IT'S LAMINATED. <break time=\"0.6s\" /> Heavy boots in the hallway... getting closer. <break time=\"0.5s\" /> THIS BOOTH IS MY FORTRESS! <break time=\"0.5s\" /> WAIT... is something on the roof? <break time=\"0.3s\" /> Probably just snow. <break time=\"0.3s\" /> Definitely snow... Or wind. <break time=\"0.5s\" /> I'm fine. Totally fine.",
+      "status": "recorded, pending Jeff FINAL (Jeff t297u/pt297u, Dec 11; one take, 141 billed). Dry master 18.36 s, -16.4 LUFS, TP -1.7. Lead-in only; the live middle is generated on the night. Split board: Heatmiser into TSO: A Mad Russian's Christmas (late-bingo night only).",
+      "text": "Naughty list update... IT'S LAMINATED. Heavy boots in the hallway... getting closer. THIS BOOTH IS MY FORTRESS! WAIT... is something on the roof? Probably just snow. Definitely snow... Or wind. I'm fine. Totally fine."
+    },
+    {
+      "id": "spot-14-leadin",
+      "type": "live-leadin",
+      "night_id": "14",
+      "output": "clips/final/spot-14-leadin.mp3",
+      "raw": "clips/raw/spot-14-leadin.mp3",
+      "example": false,
+      "marked_text": "Oh NO! She's here. <break time=\"0.4s\" /> Oh! She's staring at me with her angry eyes, and she has a... <break time=\"0.4s\" /> CROWBAR! <break time=\"0.8s\" /> If you need me, I'll be under the console. Tell my pointy shoes I loved them!",
+      "status": "recorded, pending Jeff FINAL (Jeff t297u/pt297u, Dec 11; one take, 100 billed). Dry master 13.84 s, -16.3 LUFS, TP -1.8. Lead-in only. Split board: Music Now Carol Of The Bells into Sugar Plum Fairy; always followed by S-JB at the next break (Part 2 pair guarantee).",
+      "text": "Oh NO! She's here. Oh! She's staring at me with her angry eyes, and she has a... CROWBAR! If you need me, I'll be under the console. Tell my pointy shoes I loved them!"
+    },
+    {
+      "id": "stinger-jingle-bell-rock",
+      "type": "stinger",
+      "night_id": "S-JB",
+      "output": "clips/final/stinger-jingle-bell-rock.mp3",
+      "raw": "clips/raw/stinger-jingle-bell-rock.mp3",
+      "example": false,
+      "marked_text": "Elf King, coming at you from UNDER the console. <break time=\"0.4s\" /> Jingle Bell Rock but DEEP HOUSE. <break time=\"0.3s\" /> If I'm going down, I'm going down DANCING! <break time=\"0.6s\" /> Mrs. Claus HATES this one...",
+      "status": "Take 5 FINAL (Jeff t302u, Dec 11: \"The most recent take ... is good to go\"). Take 5 recorded (Jeff t301u dropped 'LIVE'; text opens 'Elf King, coming at you from UNDER the console...'; one take, 92.5 billed). Take 5 dry master 12.15 s, -16.4 LUFS, TP -1.7, wired in as clips/final/stinger-jingle-bell-rock.mp3 (raw clips/raw/stinger-jingle-bell-rock.mp3 = take 5; also clips/raw/stinger-jingle-bell-rock-take5.mp3 and -take5-master.mp3). Backups (raw and -master): take 1 (t297u, 90 billed), take 2 (t298u, same text, 90), take 3 (t299u, 'LIVE' caps, 90), take 4 (t300u, 'Elf King, ... LIVE', 95; 12.15 s, -16.4 LUFS). Total 457.5 billed for S-JB across five takes. Ducked, fires 5 s before the end of Sugar Plum Fairy, into Jingle Bell Rock (Deep House). Plays only right after spot 14 (pair guarantee). Takes 1-4 are backups only, not FINAL.",
+      "text": "Elf King, coming at you from UNDER the console. Jingle Bell Rock but DEEP HOUSE. If I'm going down, I'm going down DANCING! Mrs. Claus HATES this one...",
+      "earlier_take1": {
+        "raw": "clips/raw/stinger-jingle-bell-rock-take1.mp3",
+        "master": "clips/raw/stinger-jingle-bell-rock-take1-master.mp3"
+      },
+      "earlier_take2": {
+        "raw": "clips/raw/stinger-jingle-bell-rock-take2.mp3",
+        "master": "clips/raw/stinger-jingle-bell-rock-take2-master.mp3",
+        "text": "Coming at you live from UNDER the console. Jingle Bell Rock but DEEP HOUSE. If I'm going down, I'm going down DANCING! Mrs. Claus HATES this one...",
+        "marked_text": "Coming at you live from UNDER the console. <break time=\"0.4s\" /> Jingle Bell Rock but DEEP HOUSE. <break time=\"0.3s\" /> If I'm going down, I'm going down DANCING! <break time=\"0.6s\" /> Mrs. Claus HATES this one..."
+      },
+      "earlier_take3": {
+        "text": "Coming at you LIVE from UNDER the console. Jingle Bell Rock but DEEP HOUSE. If I'm going down, I'm going down DANCING! Mrs. Claus HATES this one...",
+        "marked_text": "Coming at you LIVE from UNDER the console. <break time=\"0.4s\" /> Jingle Bell Rock but DEEP HOUSE. <break time=\"0.3s\" /> If I'm going down, I'm going down DANCING! <break time=\"0.6s\" /> Mrs. Claus HATES this one...",
+        "raw": "clips/raw/stinger-jingle-bell-rock-take3.mp3",
+        "master": "clips/raw/stinger-jingle-bell-rock-take3-master.mp3"
+      },
+      "earlier_take4": {
+        "text": "Elf King, coming at you LIVE from UNDER the console. Jingle Bell Rock but DEEP HOUSE. If I'm going down, I'm going down DANCING! Mrs. Claus HATES this one...",
+        "marked_text": "Elf King, coming at you LIVE from UNDER the console. <break time=\"0.4s\" /> Jingle Bell Rock but DEEP HOUSE. <break time=\"0.3s\" /> If I'm going down, I'm going down DANCING! <break time=\"0.6s\" /> Mrs. Claus HATES this one...",
+        "raw": "clips/raw/stinger-jingle-bell-rock-take4.mp3",
+        "master": "clips/raw/stinger-jingle-bell-rock-take4-master.mp3"
+      }
     }
   ]
 }
