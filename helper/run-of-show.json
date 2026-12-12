@@ -127,6 +127,10 @@
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/spot-07-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -426,7 +430,7 @@
       },
       "before_end_seconds": 5,
       "mode": "duck",
-      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into All I Want For Christmas Is You (Bieber and Mariah). Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into All I Want For Christmas Is You (Bieber and Mariah). RECORDED Dec 11 (Jeff t245u, one take, 64 credits billed); dry-voice master 9.35 s (-16.3 LUFS, TP -1.7). Pending Jeff's listen."
     },
     {
       "id": "S-GR",

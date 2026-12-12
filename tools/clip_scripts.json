@@ -115,6 +115,40 @@
       "status": "Jeff-provided (Dec 11, pt226u), made by Jeff with the ElevenLabs v4 model; 0 credits spent here. Plays between Somewhere in My Memory and The Christmas Song; must end by 10 s into Cole. Light-limited master -19.1 LUFS (Jeff pt229u); unlimited alternate clips/raw/santa-handoff-unlimited.mp3. Wired as stinger S-SH in helper/run-of-show.json (before_end_seconds 10.5, duck_level 0.28). Pending Jeff's listen.",
       "marked_text": "[sleepy drowsy voice] HO HO HO. <break time=\"1s\" /> [bored] You're listening to N-P-O-L-E radio. <break time=\"1.5s\" /> [tired] We're your home for the season's smoothest sounds. <break time=\"1s\" /> Santa needs a quick break. <break time=\"1s\" /> [bored] But don't you touch that dial. [sighing] This next one should really get your chestnuts roasting.",
       "voice": "Santa (Jeff-provided), ElevenLabs v4 model (supports audio tags)"
+    },
+    {
+      "id": "stinger-all-i-want",
+      "type": "stinger",
+      "night_id": "S-AI",
+      "output": "clips/final/stinger-all-i-want.mp3",
+      "raw": "clips/raw/stinger-all-i-want.mp3",
+      "example": false,
+      "text": "Uh-oh. Mariah's here. That means it's officially Christmas, and nobody can stop it now. Not even Santa. Sing it LOUD!",
+      "marked_text": "Uh-oh. Mariah's here. <break time=\"0.5s\" /> That means it's officially Christmas, and nobody can stop it now. Not even Santa. Sing it LOUD!",
+      "status": "recorded Dec 11 (Jeff t245u, one take, 64 billed), pending Jeff's listen. Ducked, fires 5 s before the end of Mannheim Steamroller Deck the Halls, into All I Want For Christmas Is You."
+    },
+    {
+      "id": "spot-06-reindeer-drama",
+      "type": "canned-spot",
+      "night_id": "06",
+      "output": "clips/final/spot-06-reindeer-drama.mp3",
+      "night_path": "clips/show/06-evergreen-rudolph.mp3",
+      "raw": "clips/raw/spot-06-reindeer-drama.mp3",
+      "example": false,
+      "text": "Reindeer drama update... It's movie night in the stable, and everyone's MAD because Rudolph won't turn off his nose. Claims he CAN'T. Comet says it's because he's scared of the dark. I say keep your bingo cards handy and your eyes on the road. Elf King, back soon!",
+      "marked_text": "Reindeer drama update... It's movie night in the stable, and everyone's MAD because Rudolph won't turn off his nose. <break time=\"0.3s\" /> Claims he CAN'T. <break time=\"0.5s\" /> Comet says it's because he's scared of the dark. I say keep your bingo cards handy and your eyes on the road. <break time=\"0.5s\" /> Elf King, back soon!",
+      "status": "recorded Dec 11 (Jeff t245u, one take, 148.5 billed), pending Jeff's listen. Ducked, fires 5.9 s before the end of All I Want For Christmas Is You, into Basshunter Jingle Bells. Optional projector bed was cut earlier."
+    },
+    {
+      "id": "spot-07-leadin",
+      "type": "live-leadin",
+      "night_id": "07",
+      "output": "clips/final/spot-07-leadin.mp3",
+      "raw": "clips/raw/spot-07-leadin.mp3",
+      "example": false,
+      "text": "So... Santa called Mrs. Claus. I guess he told her I wouldn't play Silent Night. DARN RIGHT I WON'T! But... apparently she said she'd HANDLE it. Not worried. OK... MILDLY worried.",
+      "marked_text": "So... Santa called Mrs. Claus. <break time=\"0.5s\" /> I guess he told her I wouldn't play Silent Night. <break time=\"1s\" /> DARN RIGHT I WON'T! <break time=\"1s\" /> But... apparently she said she'd HANDLE it. <break time=\"0.5s\" /> Not worried. <break time=\"1s\" /> OK... MILDLY worried.",
+      "status": "recorded Dec 11 (Jeff t245u, one take, 117 billed), pending Jeff's listen. Lead-in only; the live middle is generated on the night. Split board: Cascada Santa Claus Is Coming to Town into Relient K 12 Days of Christmas."
     }
   ]
 }
