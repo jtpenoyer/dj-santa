@@ -298,9 +298,15 @@
       "output": "clips/final/spot-13-leadin.mp3",
       "raw": "clips/raw/spot-13-leadin.mp3",
       "example": false,
-      "marked_text": "Naughty list update... IT'S LAMINATED. <break time=\"0.6s\" /> Heavy boots in the hallway... getting closer. <break time=\"0.5s\" /> THIS BOOTH IS MY FORTRESS! <break time=\"0.5s\" /> WAIT... is something on the roof? <break time=\"0.3s\" /> Probably just snow. <break time=\"0.3s\" /> Definitely snow... Or wind. <break time=\"0.5s\" /> I'm fine. Totally fine.",
-      "status": "recorded, pending Jeff FINAL (Jeff t297u/pt297u, Dec 11; one take, 141 billed). Dry master 18.36 s, -16.4 LUFS, TP -1.7. Lead-in only; the live middle is generated on the night. Split board: Heatmiser into TSO: A Mad Russian's Christmas (late-bingo night only).",
-      "text": "Naughty list update... IT'S LAMINATED. Heavy boots in the hallway... getting closer. THIS BOOTH IS MY FORTRESS! WAIT... is something on the roof? Probably just snow. Definitely snow... Or wind. I'm fine. Totally fine."
+      "marked_text": "Naughty list update... IT'S LAMINATED. <break time=\"0.6s\" /> I hear heavy boots in the hallway... <break time=\"0.5s\" /> THIS BOOTH, IS MY FORTRESS! <break time=\"0.5s\" /> WAIT... is something on the roof? <break time=\"0.3s\" /> Probably just snow. <break time=\"0.3s\" /> Definitely snow... Or wind. <break time=\"0.5s\" /> I'm fine. Totally fine.",
+      "status": "Take 2 recorded, pending Jeff FINAL (Jeff t306u; one take, 137.5 billed). Dry master 18.26 s, -16.4 LUFS, TP -1.7, wired as clips/final/spot-13-leadin.mp3 (raw clips/raw/spot-13-leadin.mp3 = take 2; also clips/raw/spot-13-leadin-take2.mp3 and -take2-master.mp3). Lead-in only; the live middle is generated on the night. Split board: Heatmiser into TSO: A Mad Russian's Christmas (late-bingo night only). Take 1 (t297u, 141 billed, 18.36 s) backed up as clips/raw/spot-13-leadin-take1.mp3 and -take1-master.mp3. Total 278.5 billed for spot 13.",
+      "text": "Naughty list update... IT'S LAMINATED. I hear heavy boots in the hallway... THIS BOOTH, IS MY FORTRESS! WAIT... is something on the roof? Probably just snow. Definitely snow... Or wind. I'm fine. Totally fine.",
+      "earlier_take1": {
+        "text": "Naughty list update... IT'S LAMINATED. Heavy boots in the hallway... getting closer. THIS BOOTH IS MY FORTRESS! WAIT... is something on the roof? Probably just snow. Definitely snow... Or wind. I'm fine. Totally fine.",
+        "marked_text": "Naughty list update... IT'S LAMINATED. <break time=\"0.6s\" /> Heavy boots in the hallway... getting closer. <break time=\"0.5s\" /> THIS BOOTH IS MY FORTRESS! <break time=\"0.5s\" /> WAIT... is something on the roof? <break time=\"0.3s\" /> Probably just snow. <break time=\"0.3s\" /> Definitely snow... Or wind. <break time=\"0.5s\" /> I'm fine. Totally fine.",
+        "raw": "clips/raw/spot-13-leadin-take1.mp3",
+        "master": "clips/raw/spot-13-leadin-take1-master.mp3"
+      }
     },
     {
       "id": "spot-14-leadin",
