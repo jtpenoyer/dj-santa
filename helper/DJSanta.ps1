@@ -158,7 +158,8 @@ $script:SpotTickBed = $false
 $script:SpotTickOpener = $false
 $script:SpotTickSn = $false
 $script:StartJump = $null         # dry run start song (DryRunStartTitle/Artist): @{ Slot; Label; Done }
-$script:Sn = $null                # SN-B skip state while SN-B plays
+$script:SnPlan = $null            # SN sequence phase state
+$script:ClipAbort = $false        # set to cut the clip now playing
 $script:SpotClipLog = @()   # Play-Clip appends here; the SN sequence can run before the first Invoke-Spot sets it
 
 # Per-app (Core Audio) volume
@@ -227,8 +228,19 @@ function Get-DefaultConfig {
         DefaultLiveMode           = 'pause'
         OpenerMaxWaitMinutes      = 12
         OpenerSkipLatencySeconds  = 0.0
-        SnBStartSeconds           = 16.5     # SN sequence (run-of-show.md): SN-B voice starts this many s after Cole's Silent Night starts (wall clock)
-        SkipLeadSeconds           = 1.5      # SN sequence: press Next this many s before SN-B ends (SnBStart + real clip length - SkipLead)
+        SnAEarlySeconds           = 5.0      # SN sequence (Jeff t284u): SN-A voice starts this many s before the Grinch ends (over the update bed)
+        SnASpeechEndSeconds       = 9.43     # SN-A: speech ends this far into clips/final/sn-a.mp3 (measured; file is 10.06 s)
+        SnAOutAtSongSeconds       = 2.0      # SN-A speech ends this far into Silent Night (the hold is derived from it)
+        SnDetectLagSeconds        = 1.0      # song-change detection lag; the Grinch end is the clock end minus this
+        SnHoldPauseLeadSeconds    = 0.5      # fade the Grinch to silence and pause this long before its (lag-corrected) end
+        SnMuteFadeMs              = 250      # that fade
+        SnResumeFadeMs            = 300      # Silent Night fades 0 -> duck over this when it comes back
+        SnBedFadeOutMs            = 1200     # the bed fades out over this when Silent Night comes back
+        SnResumeLatencyMs         = 0        # desk-calibrate: resume call to audible Silent Night start
+        SnScratchAtSeconds        = 15.0     # SN-B's record-scratch onset lands this far into Silent Night
+        SnBScratchOffsetSeconds   = 0.60     # scratch onset inside clips/final/sn-b.mp3 (measured)
+        SnBLastWordSeconds        = 13.39    # SN-B's last word ends this far into the file (measured; file is 14.05 s)
+        SkipLeadSeconds           = 0.6      # SN sequence: press Next this many s before SN-B's last word ends (about the skip latency, so the next song starts right after it)
         SnRestoreMs               = 50       # SN sequence: near-instant volume restore at the skip (0-100 ms, not FadeUpMs)
         SnLateMaxSeconds          = 6.0      # SN sequence: Silent Night first seen later than this into the song -> the bit is skipped (logged)
         DryRunStartTitle          = ''       # dry run start song (Jeff t282u): case-insensitive substring of the title; blank = from the top
@@ -331,7 +343,18 @@ function Read-Config {
     $config.DuckVoiceVolume = [double]$config.DuckVoiceVolume
     $config.OpenerMaxWaitMinutes = [double]$config.OpenerMaxWaitMinutes
     $config.OpenerSkipLatencySeconds = [double]$config.OpenerSkipLatencySeconds
-    $config.SnBStartSeconds = [double]$config.SnBStartSeconds
+    $config.SnAEarlySeconds = [double]$config.SnAEarlySeconds
+    $config.SnASpeechEndSeconds = [double]$config.SnASpeechEndSeconds
+    $config.SnAOutAtSongSeconds = [double]$config.SnAOutAtSongSeconds
+    $config.SnDetectLagSeconds = [double]$config.SnDetectLagSeconds
+    $config.SnHoldPauseLeadSeconds = [double]$config.SnHoldPauseLeadSeconds
+    $config.SnResumeLatencyMs = [double]$config.SnResumeLatencyMs
+    $config.SnScratchAtSeconds = [double]$config.SnScratchAtSeconds
+    $config.SnBScratchOffsetSeconds = [double]$config.SnBScratchOffsetSeconds
+    $config.SnBLastWordSeconds = [double]$config.SnBLastWordSeconds
+    $config.SnMuteFadeMs = [int]$config.SnMuteFadeMs
+    $config.SnResumeFadeMs = [int]$config.SnResumeFadeMs
+    $config.SnBedFadeOutMs = [int]$config.SnBedFadeOutMs
     $config.SkipLeadSeconds = [double]$config.SkipLeadSeconds
     $config.SnRestoreMs = [int]$config.SnRestoreMs
     $config.SnLateMaxSeconds = [double]$config.SnLateMaxSeconds
@@ -1160,7 +1183,7 @@ function Read-RunOfShow {
             Song     = (Get-Prop $it 'song' $null)         # kind 'sn': @{ title; artist } (Nat King Cole: Silent Night)
             SnA      = [string](Get-Prop $it 'sn_a' '')
             SnB      = [string](Get-Prop $it 'sn_b' '')
-            SnBStart = (Get-Prop $it 'snb_start_seconds' $null)   # optional per-item override of SnBStartSeconds
+            From     = (Get-Prop $it 'from' $null)         # kind 'sn': the song before it (Grinch); the bit starts SnAEarlySeconds before its end
             SkipLead = (Get-Prop $it 'skip_lead_seconds' $null)   # optional per-item override of SkipLeadSeconds
             BeforeFirstBingo = [bool](Get-Prop $it 'before_first_bingo' $false)   # spot 10 guarantee (Jeff t279u)
         }
@@ -1204,7 +1227,7 @@ function Read-RunOfShow {
         if ($null -ne $it.Trigger) { Write-DjLog ("  spot {0} waits for the opener marker: '{1}' by '{2}', {3:n0} s into the song" -f $it.Id, (Get-Prop $it.Trigger 'title' ''), (Get-Prop $it.Trigger 'artist' ''), [double](Get-Prop $it.Trigger 'after_seconds' 0)) }
         foreach ($alt in @($it.Breaks)) { Write-DjLog ("  spot {0} pinned: fires {1:n0} s before the end of {2}, ducking into {3}{4}" -f $it.Id, [double]$script:Config.EarlyStartSeconds, (Get-SongLabel $alt.From), (Get-SongLabel $alt.To), $(if ($it.FirstPassOnly) { ' (first pass only)' } else { '' })) }
         if ($it.AnyBreak) { Write-DjLog ("  spot {0} fires at the next song break once {1} songs have played since the last spot" -f $it.Id, $it.MinSongs) }
-        if ($it.Kind -eq 'sn') { Write-DjLog ("  {0}: SN sequence on {1}: SN-A {2} at ~0 s, SN-B {3} at {4:n1} s, Next {5:n1} s before SN-B ends" -f $it.Id, (Get-SongLabel $it.Song), $it.SnA, $it.SnB, (Get-SnBStart $it), (Get-SnSkipLead $it)) }
+        if ($it.Kind -eq 'sn') { Write-DjLog ("  {0}: SN sequence into {1}: {2} then {3}; SN-A {4:n1} s before the end of the song before it" -f $it.Id, (Get-SongLabel $it.Song), $it.SnA, $it.SnB, [double]$script:Config.SnAEarlySeconds) }
         if ($it.BeforeFirstBingo) { Write-DjLog ("  spot {0} is guaranteed: if the 1st bingo comes first, it plays right before the 1st-bingo clip" -f $it.Id) }
         if ($it.LeadIn) { Write-DjLog ("  spot {0} is a split live board: lead-in {1}, stand-in {2}, bed {3}" -f $it.Id, $it.LeadIn, $(if ($it.StandIn) { $it.StandIn } else { '(none)' }), $it.Bed) }
     }
@@ -2683,7 +2706,7 @@ function Play-ClipPlayer {
         try { $probe = New-ClipAudioProbe -Clip $Clip -Volume $Volume } catch { Write-DjLog ("  (clip audio probe unavailable: {0})" -f $_.Exception.Message) }
         $hardStop = $duration.TotalMilliseconds + 5000
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        while ($player.Position -lt $duration -and $sw.ElapsedMilliseconds -lt $hardStop) {
+        while ($player.Position -lt $duration -and $sw.ElapsedMilliseconds -lt $hardStop -and -not $script:ClipAbort) {
             if ([Console]::KeyAvailable) {
                 $k = [Console]::ReadKey($true)
                 if ($k.Key -eq 'Q') {
@@ -2700,6 +2723,7 @@ function Play-ClipPlayer {
             }
             Start-Sleep -Milliseconds 40
         }
+        if ($script:ClipAbort) { try { $player.Volume = 0; $player.Stop() } catch { } }
         try { $lastPos = [Math]::Max($lastPos, $player.Position.TotalSeconds) } catch { }
         if ($null -ne $probe) { try { Complete-ClipAudioProbe -Probe $probe -Pos $lastPos -Quit $quit } catch { Write-DjLog ("  probe error: {0}" -f $_.Exception.Message) } }
         if (-not $NoTail) { Start-Sleep -Milliseconds 150 }
@@ -3532,7 +3556,6 @@ function Invoke-StartJump {
     Write-DjLog "START SONG: Next cap reached before the start song; run continues from here."
 }
 
-function Get-SnBStart { param($Item) if ($null -ne $Item -and $null -ne $Item.SnBStart) { return [double]$Item.SnBStart }; return [double]$script:Config.SnBStartSeconds }
 function Get-SnSkipLead { param($Item) if ($null -ne $Item -and $null -ne $Item.SkipLead) { return [double]$Item.SkipLead }; return [double]$script:Config.SkipLeadSeconds }
 
 function Get-PendingSn {
@@ -3554,85 +3577,204 @@ function Test-SnSong {
     return $true
 }
 
+function Wait-SnUntil {
+    param([datetime]$At)
+    while ($script:Running -and (Get-Date) -lt $At) { Update-UpdateBed; Start-Sleep -Milliseconds 20 }
+}
+
+function Invoke-SnCrossIn {
+    # Silent Night comes back in (Jeff t284u): the music fades 0 -> duck while the bed fades out, together.
+    $fadeMs = [int][Math]::Max(1, [Math]::Max([int]$script:Config.SnResumeFadeMs, [int]$script:Config.SnBedFadeOutMs))
+    $duck = [double]$script:Config.DuckLevel
+    $bed = $script:Bed
+    Write-DjLog ("  SN back in: music 0 -> {0:n2} over {1} ms, bed out over {2} ms" -f $duck, [int]$script:Config.SnResumeFadeMs, [int]$script:Config.SnBedFadeOutMs)
+    $t0 = Get-Date
+    while ($script:Running) {
+        $ms = ((Get-Date) - $t0).TotalMilliseconds
+        if ($script:VolumeHeld) {
+            $u = [Math]::Min(1.0, $ms / [Math]::Max(1.0, [double]$script:Config.SnResumeFadeMs)); $e = $u * $u * (3.0 - 2.0 * $u)
+            try { [DjBrowserVolume]::SetRelative([float]($duck * $e)) } catch { }
+        }
+        if ($null -ne $bed) { $bed.OutGain = [Math]::Max(0.0, 1.0 - $ms / [Math]::Max(1.0, [double]$script:Config.SnBedFadeOutMs)) }
+        Update-UpdateBed
+        if ($ms -ge $fadeMs) { break }
+        Start-Sleep -Milliseconds 40
+    }
+    if ($script:VolumeHeld) { Invoke-VolumeFade -FromFactor $duck -TargetFactor $duck -Ms 0 -Label 'SN level' }
+    $fo = $script:Config.UpdateBedFadeOutMs; $script:Config.UpdateBedFadeOutMs = 0
+    try { Stop-UpdateBed -Why 'faded out as Silent Night came back' } finally { $script:Config.UpdateBedFadeOutMs = $fo }
+}
+
 function Invoke-SnTick {
+    # Phase machine, driven by the voice clips' ticks and the wall clock (never by the late song-change detection).
     param([double]$ClipPos)
-    $sn = $script:Sn
-    if ($null -eq $sn -or $sn.Skipped) { return }
-    if ($ClipPos -lt $sn.SkipAtClip) { return }
-    $sn.Skipped = $true
-    if ($script:IsDryRun) { Write-DjLog ("  DRY RUN: SN would press Next and restore volume now (SN-B {0:n2}s)." -f $ClipPos); return }
-    $how = Skip-BrowserTrack
-    if ($script:VolumeHeld) { try { Invoke-VolumeFade -FromFactor ([double]$sn.Duck) -TargetFactor 1.0 -Ms ([int]$script:Config.SnRestoreMs) -Label 'SN instant restore at the skip' } catch { } }
-    $sn.Restored = $true
-    $songT = ((Get-Date) - $sn.SongStart).TotalSeconds
-    Write-DjLog ("  SN SKIP: pressed Next at SN-B {0:n2}s (song {1:n2}s; planned {2:n2}s = start {3:n1} + D {4:n2} - lead {5:n1}) via {6}; music restored in {7} ms; SN-B tail keeps playing" -f $ClipPos, $songT, $sn.SkipAtSong, $sn.Start, $sn.D, $sn.Lead, $how, $script:Config.SnRestoreMs)
+    $p = $script:SnPlan
+    if ($null -eq $p -or -not $script:Running) { return }
+    $now = Get-Date
+    $dry = $script:IsDryRun
+    if ($p.Clip -eq 'A') {
+        if ($p.Phase -eq 0 -and $now -ge $p.MuteAt) {
+            $p.Phase = 1
+            if ($dry) { Write-DjLog "  DRY RUN: would fade Grinch to silence and pause (hold Silent Night)." }
+            else {
+                if ($script:VolumeHeld) { Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 0.0 -Ms ([int]$script:Config.SnMuteFadeMs) -Label 'SN hold: Grinch to silence' }
+                $p.How = Pause-BrowserMusic
+            }
+            $p.PausedAt = Get-Date
+            $tail = [Math]::Max(0.0, ($p.GrinchEnd - $p.PausedAt).TotalSeconds)
+            $p.ResumeAt = $p.AStart.AddSeconds([double]$script:Config.SnASpeechEndSeconds - [double]$script:Config.SnAOutAtSongSeconds - $tail - [double]$script:Config.SnResumeLatencyMs / 1000.0)
+            $p.HoldTail = $tail
+            Write-DjLog ("  SN HOLD: paused at {0:n2}s before the Grinch end (SN-A at {1:n2}s); resume planned {2:n2}s after the Grinch end" -f $tail, $ClipPos, ($p.ResumeAt - $p.GrinchEnd).TotalSeconds)
+        }
+        if ($p.Phase -eq 1 -and $now -ge $p.ResumeAt) {
+            $p.Phase = 2
+            if (-not $dry) { try { Resume-BrowserMusic -How $p.How } catch { Write-DjLog ("Resume failed: {0}" -f $_.Exception.Message); Send-MediaPlayPause } }
+            $p.ResumedAt = Get-Date
+            $p.SnStart = $p.ResumedAt.AddSeconds($p.HoldTail + [double]$script:Config.SnResumeLatencyMs / 1000.0)
+            Write-DjLog ("  SN RESUME at {0:n2}s after the Grinch end (SN-A {1:n2}s); Silent Night starts audibly {2:n2}s after the Grinch end (hold {2:n2}s)" -f ($p.ResumedAt - $p.GrinchEnd).TotalSeconds, $ClipPos, ($p.SnStart - $p.GrinchEnd).TotalSeconds)
+        }
+        if ($p.Phase -eq 2 -and $now -ge $p.SnStart) {
+            $p.Phase = 3
+            if (-not $dry) { Invoke-SnCrossIn }
+            Write-DjLog ("  SN-A speech will end at SN +{0:n2}s (target {1:n1}s)" -f ([double]$script:Config.SnASpeechEndSeconds - ($p.SnStart - $p.AStart).TotalSeconds), [double]$script:Config.SnAOutAtSongSeconds)
+        }
+        if ($p.Phase -eq 3 -and $now -ge $p.SnStart.AddSeconds([double]$script:Config.SnAOutAtSongSeconds)) {
+            $p.Phase = 4
+            if ($script:VolumeHeld -and -not $dry) { Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 1.0 -Ms ([int]$script:Config.FadeUpMs) -Label 'SN-A out, Silent Night up' }
+        }
+        return
+    }
+    # SN-B
+    if ($p.Phase -eq 0 -and $ClipPos -ge $p.ScratchOffset) {
+        $p.Phase = 1
+        $p.CutAt = $now
+        if (-not $dry) {
+            if ($script:VolumeHeld) { Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 0.0 -Ms 0 -Label 'SN CUT at the scratch (no fade)' }
+            $null = Start-UpdateBed -UnderMusic
+        }
+        Write-DjLog ("  SN CUT: Silent Night cut at the scratch onset, SN +{0:n2}s (target {1:n1}s); bed under SN-B" -f ($now - $p.SnStart).TotalSeconds, [double]$script:Config.SnScratchAtSeconds)
+    }
+    if ($p.Phase -eq 1 -and $ClipPos -ge $p.SkipAtClip) {
+        $p.Phase = 2
+        $p.SkipAt = $now
+        if ($dry) { Write-DjLog "  DRY RUN: SN would press Next now." } else { $null = Skip-BrowserTrack }
+        Write-DjLog ("  SN SKIP: Next pressed at SN-B {0:n2}s (last word {1:n2}s - lead {2:n1}s)" -f $ClipPos, $p.LastWord, $p.Lead)
+    }
+    if ($p.Phase -eq 2 -and -not $dry -and ($null -eq $p.LastPoll -or ($now - $p.LastPoll).TotalMilliseconds -ge 120)) {
+        $p.LastPoll = $now
+        $s2 = $null; try { $s2 = Get-SessionSnapshot } catch { }
+        if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $p.FromKey -and $s2.Title) { Invoke-SnHardCut -Title $s2.Title -ClipPos $ClipPos }
+    }
+}
+
+function Invoke-SnHardCut {
+    # New song detected: SN-B and the bed stop at once, the music volume comes back at once.
+    param([string]$Title, [double]$ClipPos)
+    $p = $script:SnPlan
+    if ($null -eq $p -or $p.Phase -ge 3) { return }
+    $p.Phase = 3
+    $p.HardCutAt = Get-Date
+    $script:ClipAbort = $true
+    $fo = $script:Config.UpdateBedFadeOutMs; $script:Config.UpdateBedFadeOutMs = 0
+    try { Stop-UpdateBed -Why 'hard cut: next song detected' } catch { } finally { $script:Config.UpdateBedFadeOutMs = $fo }
+    if ($script:VolumeHeld) { try { Invoke-VolumeFade -FromFactor 0.0 -TargetFactor 1.0 -Ms 0 -Label 'SN hard cut: music restored' } catch { } }
+    Write-DjLog ("  SN HARD CUT: '{0}' detected {1:n2}s after Next; SN-B cut at {2:n2}s, bed off, music restored at once" -f $Title, ($p.HardCutAt - $p.SkipAt).TotalSeconds, $ClipPos)
 }
 
 function Invoke-SnSequence {
-    # docs/run-of-show.md "SN sequence (duck, not pause; no seek)": SN-A ducked at ~0 s, restore; SN-B ducked so its
-    # voice starts at SnBStartSeconds; Next at SnBStart + real SN-B length - SkipLeadSeconds with a near-instant
-    # restore while the SN-B tail plays over Relient K. Wall clock from the song start. Never leaves the volume down.
-    param($Item, [datetime]$SongStart)
-    Set-Consumed $Item.Id; Save-State   # once per night, saved as soon as the pair starts
-    $start = Get-SnBStart $Item; $lead = Get-SnSkipLead $Item
-    $duck = [double]$script:Config.DuckLevel
+    # Jeff t284u: SN-A comes in SnAEarlySeconds before the Grinch ends over the update bed (the Grinch ducked); Silent Night is
+    # held (muted+paused at its start) so SN-A's speech ends at SN +SnAOutAtSongSeconds; at SN +SnScratchAtSeconds the SN-B
+    # scratch onset cuts the song (bed under SN-B); Next lands right after SN-B's last word; the new song's detection hard-cuts
+    # SN-B and the bed. All times come from the wall clock / our own pause and resume, never from the late song-change detection.
+    param($Item, [datetime]$GrinchEndAt)
+    Set-Consumed $Item.Id; Save-State
+    $cfg = $script:Config
+    $lead = Get-SnSkipLead $Item
+    $duck = [double]$cfg.DuckLevel
     $aPath = Get-CannedPath $Item.SnA ''; $bPath = Get-CannedPath $Item.SnB ''
-    Write-DjLog ("SN SEQUENCE: {0} started {1:n1}s ago; SN-A {2}, SN-B {3} at {4:n1}s, Next {5:n1}s before SN-B ends" -f $script:CurrentTitle, ((Get-Date) - $SongStart).TotalSeconds, $Item.SnA, $Item.SnB, $start, $lead)
+    $aVoiceAt = $GrinchEndAt.AddSeconds(-[double]$cfg.SnAEarlySeconds)
+    $bedAt = $aVoiceAt.AddMilliseconds(-[double]$cfg.UpdateBedLeadMs)
+    $duckAt = $bedAt.AddMilliseconds(-([double]$cfg.FadeDownMs + [double]$cfg.PreRollMs))
+    Write-DjLog ("SN SEQUENCE: {0} ends in {1:n1}s (lag-corrected); SN-A voice {2:n1}s before the end, SN-A out at SN +{3:n1}s, scratch at SN +{4:n1}s, Next {5:n1}s before SN-B's last word" -f $script:CurrentTitle, ($GrinchEndAt - (Get-Date)).TotalSeconds, [double]$cfg.SnAEarlySeconds, [double]$cfg.SnAOutAtSongSeconds, [double]$cfg.SnScratchAtSeconds, $lead)
     Write-Telemetry -Kind 'spot_start' -Slot ([string]$Item.Id) -Detail ("SN sequence on {0}" -f $script:CurrentTitle)
     $a = $null; $b = $null
-    $script:Sn = $null; $script:SpotTickSn = $false
+    $script:SnPlan = $null; $script:SpotTickSn = $false; $script:ClipAbort = $false
     Start-SpotWatch
     try {
         if ($aPath) { try { $a = Open-ClipPlayer -Path $aPath -Volume 0 } catch { Write-DjLog ("  SN-A could not open ({0})" -f $_.Exception.Message) } }
         if ($bPath) { try { $b = Open-ClipPlayer -Path $bPath -Volume 0 } catch { Write-DjLog ("  SN-B could not open ({0})" -f $_.Exception.Message) } }
+        if ($null -eq $a -or $null -eq $b) { Write-DjLog "  SN-A/SN-B not both playable; the bit is skipped."; return }
+        Wait-SnUntil $duckAt
         $held = $false
-        if ($null -ne $a) {
-            if (-not $script:IsDryRun) { $held = Enter-BrowserVolume }
-            if ($held) { Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$script:Config.FadeDownMs) -Label ("SN-A down to {0:n0}%" -f (100.0 * $duck)) }
-            elseif ($script:IsDryRun) { Write-DjLog "  DRY RUN: would duck for SN-A." }
-            $tick = { param($pos) Invoke-SpotTick -Pos $pos }
-            Play-ClipPlayer -Clip $a -Volume ([double]$script:Config.DuckVoiceVolume) -OnTick $tick
-            $script:RecentFiles = @($script:RecentFiles + $a.Path | Select-Object -Last 4)
-            if ($held -and $script:Running) { Invoke-VolumeFade -FromFactor $duck -TargetFactor 1.0 -Ms ([int]$script:Config.FadeUpMs) -Label 'SN-A done, up to original' }
-            Write-DjLog ("  SN-A done at song {0:n2}s; music unducked for the first sung line." -f ((Get-Date) - $SongStart).TotalSeconds)
-        }
-        if ($null -eq $b) { Write-DjLog "  SN-B is not playable; the bit ends after SN-A (no skip)."; return }
+        if (-not $script:IsDryRun) { $held = Enter-BrowserVolume }
+        if ($held) {
+            Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$cfg.FadeDownMs) -Label ("Grinch down to {0:n0}% for SN-A" -f (100.0 * $duck))
+            if ([int]$cfg.PreRollMs -gt 0) { Start-Sleep -Milliseconds ([int]$cfg.PreRollMs) }
+        } elseif ($script:IsDryRun) { Write-DjLog "  DRY RUN: would duck the Grinch for SN-A." }
+        if ($script:IsDryRun) { Write-DjLog "  DRY RUN: would start the update bed under SN-A." }
+        else { $null = Start-UpdateBed -UnderMusic; Write-DjLog ("  update bed ({0}) under SN-A at the Grinch's -{1:n1}s" -f $cfg.UpdateBedFile, ($GrinchEndAt - (Get-Date)).TotalSeconds) }
+        Wait-SnUntil $aVoiceAt
         $snap0 = $null; try { $snap0 = Get-SessionSnapshot } catch { }
-        $fromKey = $(if ($null -ne $snap0) { [string]$snap0.Key } else { '' })
-        $overhead = ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0
-        $fadeAt = $SongStart.AddSeconds([Math]::Max(0.0, $start - $overhead))
-        while ($script:Running -and (Get-Date) -lt $fadeAt) {
-            $sn2 = $null; try { $sn2 = Get-SessionSnapshot } catch { }
-            if ($null -ne $sn2 -and $fromKey -and $sn2.Key -and $sn2.Key -ne $fromKey) { Write-DjLog "  Silent Night changed before SN-B; SN-B skipped."; return }
-            Start-Sleep -Milliseconds 50
+        $plan = New-Object psobject -Property @{
+            Clip = 'A'; Phase = 0; GrinchEnd = $GrinchEndAt; AStart = (Get-Date)
+            MuteAt = $GrinchEndAt.AddSeconds(-[double]$cfg.SnHoldPauseLeadSeconds - [double]$cfg.SnMuteFadeMs / 1000.0)
+            How = ''; PausedAt = $null; ResumeAt = $null; ResumedAt = $null; SnStart = $null; HoldTail = 0.0
+            FromKey = $(if ($null -ne $snap0) { [string]$snap0.Key } else { '' })
+            ScratchOffset = 0.0; SkipAtClip = 0.0; LastWord = 0.0; Lead = $lead; CutAt = $null; SkipAt = $null; HardCutAt = $null; LastPoll = $null
         }
-        if (-not $script:Running) { return }
-        if (-not $script:IsDryRun -and -not $held) { $held = Enter-BrowserVolume }
-        if ($held -and -not $script:IsDryRun) {
-            Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$script:Config.FadeDownMs) -Label ("SN-B down to {0:n0}%" -f (100.0 * $duck))
-            if ([int]$script:Config.PreRollMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.PreRollMs) }
-        }
-        $d = [double]$b.Duration.TotalSeconds   # real SN-B length, read from the file now
-        $script:Sn = New-Object psobject -Property @{ SongStart = $SongStart; Start = $start; D = $d; Lead = $lead; SkipAtClip = [Math]::Max(0.5, $d - $lead); SkipAtSong = $start + $d - $lead; Skipped = $false; Restored = $false; Duck = $duck }
-        Write-DjLog ("  SN-B starts at song {0:n2}s (planned {1:n1}s); D={2:n2}s from the file; Next at song {3:n2}s" -f ((Get-Date) - $SongStart).TotalSeconds, $start, $d, $script:Sn.SkipAtSong)
+        $script:SnPlan = $plan
+        Write-DjLog ("  SN-A voice starts {0:n2}s before the Grinch end" -f ($GrinchEndAt - $plan.AStart).TotalSeconds)
         $script:SpotTickSn = $true
         $tick = { param($pos) Invoke-SpotTick -Pos $pos }
-        Play-ClipPlayer -Clip $b -Volume ([double]$script:Config.DuckVoiceVolume) -OnTick $tick
-        $script:RecentFiles = @($script:RecentFiles + $b.Path | Select-Object -Last 4)
+        Play-ClipPlayer -Clip $a -Volume ([double]$cfg.DuckVoiceVolume) -OnTick $tick
         $script:SpotTickSn = $false
-        if (-not $script:Sn.Skipped) { Write-DjLog "  SN-B ended before the planned Next; pressing Next now."; Invoke-SnTick -ClipPos ([double]$script:Sn.SkipAtClip + 1.0) }
+        $script:RecentFiles = @($script:RecentFiles + $a.Path | Select-Object -Last 4)
+        Write-DjLog ("  SN-A voice ended {0:n2}s after the Grinch end" -f ((Get-Date) - $GrinchEndAt).TotalSeconds)
+        if ($plan.Phase -lt 2) {   # safety: SN-A ended before the hold finished; never leave Silent Night paused
+            Write-DjLog "  SN-A ended before the planned resume; resuming Silent Night now."
+            $plan.Phase = 1; $plan.ResumeAt = Get-Date; $script:SpotTickSn = $true; Invoke-SnTick -ClipPos 99.0; $script:SpotTickSn = $false
+        }
+        if ($plan.Phase -lt 4) { $plan.Phase = 3; $script:SpotTickSn = $true; Invoke-SnTick -ClipPos 99.0; $script:SpotTickSn = $false }
+        if (-not $script:Running) { return }
+        # SN-B: voice starts so its scratch onset lands on SN +SnScratchAtSeconds.
+        $scr = [double]$cfg.SnBScratchOffsetSeconds
+        $bStartAt = $plan.SnStart.AddSeconds([double]$cfg.SnScratchAtSeconds - $scr)
+        $d = [double]$b.Duration.TotalSeconds
+        $plan.Clip = 'B'; $plan.Phase = 0; $plan.ScratchOffset = $scr
+        $plan.LastWord = [double]$cfg.SnBLastWordSeconds
+        $plan.SkipAtClip = [Math]::Max(0.5, $plan.LastWord - $lead)
+        Write-DjLog ("  SN-B: voice at SN +{0:n2}s so the scratch (file +{1:n2}s) lands at SN +{2:n1}s; D={3:n2}s from the file; Next at SN-B {4:n2}s" -f ($bStartAt - $plan.SnStart).TotalSeconds, $scr, [double]$cfg.SnScratchAtSeconds, $d, $plan.SkipAtClip)
+        Wait-SnUntil $bStartAt.AddMilliseconds(-([double]$cfg.FadeDownMs + [double]$cfg.PreRollMs))
+        if ($script:VolumeHeld -and -not $script:IsDryRun) {
+            Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$cfg.FadeDownMs) -Label 'Silent Night down for SN-B'
+        }
+        Wait-SnUntil $bStartAt
+        $snap1 = $null; try { $snap1 = Get-SessionSnapshot } catch { }
+        if ($null -ne $snap1 -and $snap1.Key) { $plan.FromKey = [string]$snap1.Key }
+        $script:SpotTickSn = $true
+        Play-ClipPlayer -Clip $b -Volume ([double]$cfg.DuckVoiceVolume) -OnTick $tick
+        $script:SpotTickSn = $false
+        $script:RecentFiles = @($script:RecentFiles + $b.Path | Select-Object -Last 4)
+        if ($plan.Phase -lt 2 -and -not $script:ClipAbort) { Write-DjLog "  SN-B ended before the planned Next; pressing Next now."; $script:SpotTickSn = $true; Invoke-SnTick -ClipPos 99.0; Invoke-SnTick -ClipPos 99.0; $script:SpotTickSn = $false }
+        # Wait (bounded) for the new song to be detected, then hard-cut whatever is left.
+        $until = (Get-Date).AddSeconds(4.0)
+        while ($script:Running -and $plan.Phase -eq 2 -and (Get-Date) -lt $until) { $script:SpotTickSn = $true; Invoke-SnTick -ClipPos 99.0; $script:SpotTickSn = $false; Update-UpdateBed; Start-Sleep -Milliseconds 40 }
+        if ($plan.Phase -lt 3) { Invoke-SnHardCut -Title '(no detection; timeout)' -ClipPos 99.0 }
     } catch {
         Write-DjLog ("SN sequence failed: {0}" -f $_.Exception.Message)
     } finally {
-        $script:SpotTickSn = $false
+        $script:SpotTickSn = $false; $script:ClipAbort = $false
         if ($null -ne $a) { Close-ClipPlayer $a }
         if ($null -ne $b) { Close-ClipPlayer $b }
+        if ($null -ne $script:Bed) { $fo = $script:Config.UpdateBedFadeOutMs; $script:Config.UpdateBedFadeOutMs = 0; try { Stop-UpdateBed -Why 'SN sequence over' } catch { } finally { $script:Config.UpdateBedFadeOutMs = $fo } }
+        # If Silent Night is still paused (something failed), bring it back rather than leave dead air.
+        $pl = $script:SnPlan
+        if ($null -ne $pl -and $pl.Clip -eq 'A' -and $pl.Phase -ge 1 -and $pl.Phase -lt 2 -and -not $script:IsDryRun) { try { Resume-BrowserMusic -How $pl.How } catch { } }
         if ($script:VolumeHeld) { Restore-BrowserVolume }   # never leave the volume down
-        $script:Sn = $null
+        $script:SnPlan = $null
         Stop-SpotWatch
         Write-Telemetry -Kind 'spot_end' -Slot ([string]$Item.Id) -Detail 'SN sequence done'
     }
-    # Ducked clips: the gap clock keeps running (no Reset-Gap); the skip to Relient K counts as a track change.
     Test-StopAfterLast
 }
 
@@ -3810,17 +3952,12 @@ function Step-Autopilot {
         Write-DjLog ("Opener marker not seen within {0} min of the music starting; spot {1} falls back to the normal first-spot rule (next song boundary)." -f $script:Config.OpenerMaxWaitMinutes, $openerItem.Id)
     }
 
-    # SN sequence (song-triggered, Nat King Cole Silent Night, build stage only): the bit wins over spots and stingers.
+    # SN sequence (Jeff t284u): triggered by the END of the song before Silent Night (the Grinch), see the pre-end trigger below.
+    # If Silent Night is already playing and the bit has not run (helper started on it, or the Grinch end was missed), skip it.
     $snItem = Get-PendingSn
     if ($null -ne $snItem -and $snap.Status -eq 'Playing' -and (Test-SnSong -Item $snItem -Snap $snap)) {
-        $into = ($now - $script:LastTrackChangeAt).TotalSeconds
-        if ($null -ne $script:Track -and $script:Track.Key -eq $snap.Key) { $into = [double]$script:Track.PlayedSec }
-        if ($into -le [double]$script:Config.SnLateMaxSeconds) {
-            Invoke-SnSequence -Item $snItem -SongStart $now.AddSeconds(-[Math]::Max(0.0, $into))
-        } else {
-            Write-DjLog ("SN sequence skipped: Silent Night was first seen {0:n1}s in (more than SnLateMaxSeconds {1:n1})." -f $into, $script:Config.SnLateMaxSeconds)
-            Set-Consumed $snItem.Id; Save-State
-        }
+        Write-DjLog "SN sequence skipped: Silent Night is already playing (the bit starts 5 s before the Grinch ends)."
+        Set-Consumed $snItem.Id; Save-State
         return
     }
     if ($boundary) { Test-StopAfterLast; if (-not $script:Running) { return } }
@@ -3861,6 +3998,17 @@ function Step-Autopilot {
         }
     }
     if ($null -ne $remaining -and $null -eq $openerItem) {
+        $snPre = Get-PendingSn
+        if ($null -ne $snPre -and $null -ne $snPre.From -and (Test-TrackMatch -Snap $snap -Trigger $snPre.From)) {
+            $actual = $remaining - [double]$script:Config.SnDetectLagSeconds   # the clock starts at detection, which is late
+            $snLead = [double]$script:Config.SnAEarlySeconds + (([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs + [double]$script:Config.UpdateBedLeadMs) / 1000.0)
+            if ($actual -le ($snLead + [double]$script:Config.FineWindowSeconds)) { $script:FineWait = $true; $script:DeferSync = ($actual -le ($snLead + 8.0)) }
+            if ($actual -le $snLead -and $actual -ge 0.5) {
+                Invoke-SnSequence -Item $snPre -GrinchEndAt $now.AddSeconds($actual)
+                $script:SkipChangeUntil = (Get-Date).AddSeconds(45)
+                return
+            }
+        }
         $st = Get-DueStinger -Snap $snap -Remaining $remaining
         if ($null -ne $st) {
             $script:EarlyCancelled = $false

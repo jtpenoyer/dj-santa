@@ -414,31 +414,46 @@ M 'spot-02-santa-back.mp3' 'We Wish You a Merry Christmas*' 5; M 'stinger-run-ru
 Board '03' 'spot-03-leadin.mp3' 'Run Run Rudolph*' 7; M 'stinger-afropiano.mp3' 'Deck The Halls*' 9; M '04-intro-door-code.mp3' 'Santa Claus Is Comin to Town*' 10
 Board '05' 'spot-05-leadin.mp3' 'I Saw Three Ships*' 12; M 'stinger-all-i-want.mp3' 'Deck the Halls*' 13; M '06-evergreen-rudolph.mp3' 'All I Want For Christmas*' 14
 Board '07' 'spot-07-leadin.mp3' 'Santa Clause Is Coming*' 16; M '08-intro-memo.mp3' 'NUTCRACKER MARCH*' 18; M 'stinger-grinch.mp3' 'Sleigh Ride*' 19
-M 'sn-a.mp3' 'Silent Night*' 21; M 'sn-b.mp3' 'Silent Night*' 21
+M 'sn-a.mp3' '*Grinch*' 20; M 'sn-b.mp3' 'Silent Night*' 20
 Board '09' 'spot-09-leadin.mp3' "I'm Getting Nuttin*" 22
 if ($BingoEarly) { M '10-evergreen-maverick.mp3' "It's The Most Wonderful*" 23; M 'next-*' '' 23 }
 else { M '10-evergreen-maverick.mp3' 'Santa Claus Is Coming To Town*' 24; Board '11' 'spot-11-leadin.mp3' 'Here Comes Santa Claus*' 26 }
 $startSlot = $(if ($null -ne $script:StartJump) { [int]$script:StartJump.Slot } else { 0 })
 foreach ($m in $master) { if ([int]$m[2] -ge $startSlot) { $expect.Add(@($m[0], $m[1])) } }
 "  start slot: $startSlot; expected voice starts: $($expect.Count)"
-# SN timing: SN-A near 0 s, SN-B voice at SnBStartSeconds, Next at SnBStart + D - SkipLead (song clock).
+# SN timing (Jeff t284u). All times are TRUE audio times from the sim clock (not the detected ones).
 $snb = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq 'sn-b.mp3' })
 $sna = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq 'sn-a.mp3' })
-if ($startSlot -le 21) {
+if ($startSlot -le 20) {
     if ($sna.Count -ne 1 -or $snb.Count -ne 1) { $fails.Add("SN-A/SN-B starts: $($sna.Count)/$($snb.Count) (want 1/1)") }
     else {
-        "  SN-A starts at Silent Night {0:n2}s; SN-B at {1:n2}s (want {2:n1})" -f $sna[0].Pos, $snb[0].Pos, $script:Config.SnBStartSeconds
-        if ($sna[0].Pos -gt 3.0) { $fails.Add(("SN-A started {0:n2}s into Silent Night (want ~0)" -f $sna[0].Pos)) }
-        # The helper times SN-B from the song start it SAW (title-change detection; the sim's lag is DetectLagSec + a poll),
-        # so SN-B lands up to ~1.5 s after SnBStartSeconds of real audio. Calibrate SnBStartSeconds on the desk.
-        $dl = $snb[0].Pos - [double]$script:Config.SnBStartSeconds
-        if ($dl -lt -0.3 -or $dl -gt 1.6) { $fails.Add(("SN-B started at {0:n2}s (want {1:n1} -0.3/+1.6)" -f $snb[0].Pos, $script:Config.SnBStartSeconds)) }
-        $skipLog = @($log | Where-Object { $_ -match 'SN SKIP' })
-        if ($skipLog.Count -ne 1) { $fails.Add("SN SKIP logged $($skipLog.Count) times (want 1)") } else { '  ' + ($skipLog[0] -replace '^\S+ \S+ ', '') }
-        $snbEnd = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and $_.Name -eq 'sn-b.mp3' })
-        if ($snbEnd.Count -eq 1 -and $snbEnd[0].Song -notlike "I'm Getting Nuttin*") { $fails.Add("SN-B tail ended on '$($snbEnd[0].Song)' (want Nuttin')") }
-        if ($snbEnd.Count -eq 1) { "  SN-B tail ends {0:n2}s into '{1}' at music level {2:n2}" -f $snbEnd[0].Pos, $snbEnd[0].Song, $snbEnd[0].Duck }
-        if ($snbEnd.Count -eq 1 -and $snbEnd[0].Duck -lt 0.99) { $fails.Add(("music level under the SN-B tail is {0:n2} (want 1.0 after the skip)" -f $snbEnd[0].Duck)) }
+        $snaEnd = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and $_.Name -eq 'sn-a.mp3' })[0]
+        $snbEnd = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and $_.Name -eq 'sn-b.mp3' })[0]
+        $snIx = $sna[0].Ix + 1   # Silent Night's playlist index
+        $snStartAt = $script:SongStartAt[$snIx]; $grinchEnd = $snStartAt   # the sim has no gap: the Grinch ends where Silent Night starts
+        $rel = { param($t) ($t - $snStartAt).TotalSeconds }
+        $aIn = $sna[0].Left; $aOutSpeech = (& $rel $snaEnd.At) - ([double]$script:Config.SnAOutAtSongSeconds * 0) - 0.0
+        $speechEnd = (& $rel $snaEnd.At) - (10.057 - [double]$script:Config.SnASpeechEndSeconds)
+        $scratchOnset = (& $rel $snb[0].At) + [double]$script:Config.SnBScratchOffsetSeconds
+        $holdEv = @($script:Events | Where-Object { $_ -match 'PAUSED \(' -and $_ -match 'Mean One' })
+        $resEv = @($script:Events | Where-Object { $_ -match 'RESUMED' })
+        # Tolerance 0.8 s: the helper dead-reckons the Grinch end from a clock that starts at detection (lag + poll jitter, about +/-0.6 s in the sim).
+        '  SN TIMELINE (true audio; Silent Night starts audibly at 0 = SN time):'
+        ("    SN-A voice in:        {0:n2}s before the Grinch's end (want {1:n1})" -f $aIn, $script:Config.SnAEarlySeconds)
+        ("    SN-A speech out:      SN +{0:n2}s (want {1:n1})" -f $speechEnd, $script:Config.SnAOutAtSongSeconds)
+        ("    SN-B scratch onset:   SN +{0:n2}s (want {1:n1})" -f $scratchOnset, $script:Config.SnScratchAtSeconds)
+        $script:Events | Where-Object { $_ -match 'PAUSED|RESUMED|song starts: Silent|song starts: I.m Getting|Next|\[volume\] SN|volume\] Silent|bed' -and $_ -notmatch 'VOICE' } | Select-Object -First 40 | ForEach-Object { '    ' + $_ }
+        if ([Math]::Abs($aIn - [double]$script:Config.SnAEarlySeconds) -gt 0.8) { $fails.Add(("SN-A came in {0:n2}s before the Grinch end (want {1:n1} +/- 0.5)" -f $aIn, $script:Config.SnAEarlySeconds)) }
+        if ([Math]::Abs($speechEnd - [double]$script:Config.SnAOutAtSongSeconds) -gt 0.8) { $fails.Add(("SN-A speech ended at SN +{0:n2}s (want {1:n1} +/- 0.5)" -f $speechEnd, $script:Config.SnAOutAtSongSeconds)) }
+        if ([Math]::Abs($scratchOnset - [double]$script:Config.SnScratchAtSeconds) -gt 0.8) { $fails.Add(("scratch onset at SN +{0:n2}s (want {1:n1} +/- 0.5)" -f $scratchOnset, $script:Config.SnScratchAtSeconds)) }
+        foreach ($pat in 'SN HOLD', 'SN RESUME', 'SN CUT', 'SN SKIP', 'SN HARD CUT') {
+            if (@($log | Where-Object { $_ -match $pat }).Count -ne 1) { $fails.Add("log line '$pat' count != 1") }
+        }
+        $log | Where-Object { $_ -match 'SN (HOLD|RESUME|CUT|SKIP|HARD CUT)|SN back in|SN-A speech|SN-B:' } | ForEach-Object { '    log: ' + ($_ -replace '^\S+ \S+ ', '') }
+        if ($snbEnd.Song -notlike "I'm Getting Nuttin*") { $fails.Add("SN-B ended on '$($snbEnd.Song)' (want Nuttin')") }
+        "    SN-B cut off at the new song: ends {0:n2}s into '{1}', music level {2:n2}, bed audible {3}" -f $snbEnd.Pos, $snbEnd.Song, $snbEnd.Duck, (Bed-Audible)
+        if ($snbEnd.Duck -lt 0.99) { $fails.Add(("music level at the SN-B end is {0:n2} (want 1.0 after the hard cut)" -f $snbEnd.Duck)) }
+        if (Bed-Playing) { $fails.Add('bed still playing after the SN sequence') }
     }
 }
 if ($starts.Count -ne $expect.Count) { $fails.Add("voice starts: $($starts.Count) (want $($expect.Count))") }

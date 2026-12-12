@@ -175,9 +175,11 @@
       },
       "sn_a": "clips/final/sn-a.mp3",
       "sn_b": "clips/final/sn-b.mp3",
-      "snb_start_seconds": 16.5,
-      "skip_lead_seconds": 1.5,
-      "_note": "SN sequence (docs/run-of-show.md, Jeff pt277u): song-triggered on Nat King Cole's Silent Night (slot 21), build stage only (SnMaxSlot), never Garrels. SN-A ducked at ~0 s, restore; SN-B voice at snb_start_seconds; Next at snb_start + real SN-B length - skip_lead_seconds with a near-instant restore (SnRestoreMs) while the SN-B tail plays over Relient K. Wall clock. Once per night. Config SnBStartSeconds / SkipLeadSeconds are the defaults; these keys override them."
+      "_note": "SN sequence (Jeff t284u, docs/run-of-show.md): triggered by the END of 'from' (the Grinch): SN-A 5 s before its end over the update bed (helper/assets/update-bed.mp3), Silent Night held at its start so SN-A's speech ends at SN +2.0 s, SN-B's scratch onset cuts Silent Night at SN +15.0 s (bed under SN-B), Next lands right after SN-B's last word, and detecting the next song hard-cuts SN-B and the bed. Timings are config keys (Sn*). Once per night. Never Garrels.",
+      "from": {
+        "title": "A Mean One Mr. Grinch",
+        "artist": "Music Now"
+      }
     },
     {
       "id": "09",
