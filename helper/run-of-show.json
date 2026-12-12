@@ -1,6 +1,6 @@
 {
   "_comment": "Autopilot order for DJSanta.ps1. Mirrors docs/run-of-show.md. Canned files live in clips/show/ (paths relative to the repo root). 'fallback' is a stand-in used only while the new recording is missing. Live slots wait for a live clip (manifest.json 'live' list) whose slot matches. mode: duck (talk over the song intro, radio-style) or pause (stop the music). Defaults: canned/spare = duck, live/finale = pause. See docs/autopilot.md.",
-  "_pins": "PINNED PLACEMENT (Jeff t182u, Dec 7 2026): each spot 02-14 and each stinger fires at a fixed planned song break, not by the min-gap rule. 'breaks' = alternatives [{from, to}]: the spot starts EarlyStartSeconds before the end of the 'from' song (title AND artist, loose) and ducks into 'to'. The first alternative seen wins. Missed pin (song skipped or out of order): fires at the next song break and logs it, unless on_miss is 'skip' (the item is dropped). first_pass_only: the break counts once (the final segment is silent on repeats). any_break + min_songs: overtime items fire at the next song break after that many songs. Spot 01 keeps its opener trigger. Mirrors the break map in docs/run-of-show.md.",
+  "_pins": "PINNED PLACEMENT (Jeff t182u, Dec 7 2026): each spot 02-14 and each stinger fires at a fixed planned song break, not by the min-gap rule. 'breaks' = alternatives [{from, to}]: the spot starts EarlyStartSeconds before the end of the 'from' song (title AND artist, loose) and ducks into 'to'. The first alternative seen wins. Missed pin (song skipped or out of order): fires at the next song break and logs it, unless on_miss is 'skip' (the item is dropped) or 'wait' (it never fires at another break; it stays pending for its own break on the next pass). first_pass_only: the break counts once (the final segment is silent on repeats). any_break + min_songs: overtime items fire at the next song break after that many songs. Spot 01 keeps its opener trigger. PAIR (Jeff t296u): stinger S-JB has 'after': '14' and spot 14 has 'pair': 'S-JB', on_miss 'wait' and no first_pass_only: S-JB plays only as the very next spot/stinger after spot 14, spot 14 fires only at the cyberpunk Carol into Sugar Plum break, and the pair stays pending (once per night) until both breaks line up, on the first pass or any later pass of the final segment. Spot 12's nominal break is Last Christmas into the cyberpunk Carol (the first break after the first-bingo jump), so it no longer takes spot 14's break. Mirrors the break map in docs/run-of-show.md.",
   "items": [
     {
       "id": "01",
@@ -263,12 +263,12 @@
         },
         {
           "from": {
-            "title": "Carol Of The Bells",
-            "artist": "Music Now"
+            "title": "Last Christmas",
+            "artist": "AFROPIANO"
           },
           "to": {
-            "title": "Dance of the Sugar Plum Fairy",
-            "artist": "Lindsey Stirling"
+            "title": "Carol Of The Bells",
+            "artist": "Music Now"
           }
         }
       ]
@@ -278,6 +278,10 @@
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/spot-13-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -290,13 +294,18 @@
           }
         }
       ],
-      "on_miss": "skip"
+      "on_miss": "skip",
+      "_note": "Lead-in clips/final/spot-13-leadin.mp3 = take 2, FINAL (Jeff t307u: \"spot13 is good\"). Take 1 is a backup (clips/raw/spot-13-leadin-take1.mp3)."
     },
     {
       "id": "14",
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/spot-14-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -309,7 +318,8 @@
           }
         }
       ],
-      "first_pass_only": true
+      "on_miss": "wait",
+      "pair": "S-JB"
     },
     {
       "id": "OT1",
@@ -491,7 +501,7 @@
       },
       "before_end_seconds": 5,
       "mode": "duck",
-      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Justin Bieber: Santa Claus Is Coming To Town. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Justin Bieber: Santa Claus Is Coming To Town. Recorded (Jeff t297u), pending Jeff FINAL."
     },
     {
       "id": "S-JB",
@@ -508,7 +518,8 @@
       },
       "before_end_seconds": 5,
       "mode": "duck",
-      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix), final segment first pass. Placeholder: NOT recorded; the helper logs one line and skips it while the file is missing."
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix). PAIR (Jeff t296u): plays only directly after spot 14 ('after': '14'), never alone; spot 14 (on_miss 'wait') fires only at the cyberpunk Carol into Sugar Plum break, so the pair is always back to back. If either break is missed the pair waits (not consumed) and fires on the next pass of the final segment. Take 5 (no-LIVE text) FINAL (Jeff t302u); takes 1-4 are backups in clips/raw/.",
+      "after": "14"
     }
   ]
 }

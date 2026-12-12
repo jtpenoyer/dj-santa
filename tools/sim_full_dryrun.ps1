@@ -95,7 +95,7 @@ $ResetState = $true
 $tbl = (Get-Content (Join-Path $repoSrc 'helper/track-durations.json') -Raw | ConvertFrom-Json).tracks
 $script:Playlist = @()
 $dropList = @($DropSlots.Split(',') | Where-Object { $_ } | ForEach-Object { [int]$_ })
-foreach ($t in @($tbl | Select-Object -First 31)) {
+foreach ($t in @($tbl | Select-Object -First 36)) {
     if ($dropList -contains [int]$t.slot) { continue }
     $title = if ($t.PSObject.Properties.Name -contains 'catalog_title') { $t.catalog_title } else { $t.title }
     $artist = if ($t.PSObject.Properties.Name -contains 'catalog_artist') { $t.catalog_artist } else { $t.artist }
@@ -364,7 +364,7 @@ $publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' =
 if ($BingoEarly) { $liveList += 'next'; $publishSong['next'] = "It's The Most Wonderful*" }
 $publishedSlots = @{}
 Sync-LiveClips
-$end = $script:T0.AddMinutes(110)
+$end = $script:T0.AddMinutes(150)
 while ($script:Now -lt $end) {
     if ($script:MStatus -eq 'Paused' -and $script:Now -ge $script:T0 -and $script:SongIx -eq $startIx -and $script:Pos -eq 0) { $script:MStatus = 'Playing'; Song-Started; $script:NoLag[$startIx] = $true; Ev ("[jeff] GO LIVE: play pressed on {0}" -f $script:Playlist[$startIx].T) }
     if ($script:Running) {
@@ -418,8 +418,14 @@ Board '05' 'spot-05-leadin.mp3' 'I Saw Three Ships*' 12; M 'stinger-all-i-want.m
 Board '07' 'spot-07-leadin.mp3' 'Santa Clause Is Coming*' 16; M '08-intro-memo.mp3' 'NUTCRACKER MARCH*' 18; M 'stinger-grinch.mp3' 'Sleigh Ride*' 19
 M 'sn-a.mp3' '*Grinch*' 20; M 'sn-b.mp3' 'Silent Night*' 20
 Board '09' 'spot-09-leadin.mp3' "I'm Getting Nuttin*" 22
+M 'stinger-bieber-santa.mp3' "It's The Most Wonderful*" 23
 if ($BingoEarly) { M '10-evergreen-maverick.mp3' "It's The Most Wonderful*" 23; M 'next-*' '' 23 }
-else { M '10-evergreen-maverick.mp3' 'Santa Claus Is Coming To Town*' 24; Board '11' 'spot-11-leadin.mp3' 'Here Comes Santa Claus*' 26 }
+else {
+    M '10-evergreen-maverick.mp3' 'Santa Claus Is Coming To Town*' 24; Board '11' 'spot-11-leadin.mp3' 'Here Comes Santa Claus*' 26
+    # No 1st bingo in the dry run: spot 12 takes its break A, spot 13 its board, then the pair (spot 14 then S-JB, Jeff t296u).
+    M '12-evergreen-pattern-full.mp3' 'Carol of the Bells (Egzod*' 28; Board '13' 'spot-13-leadin.mp3' 'Heatmiser*' 30
+    Board '14' 'spot-14-leadin.mp3' 'Carol Of The Bells*' 33; M 'stinger-jingle-bell-rock.mp3' 'Dance of the Sugar Plum*' 34
+}
 $startSlot = $(if ($null -ne $script:StartJump) { [int]$script:StartJump.Slot } else { 0 })
 foreach ($m in $master) { if ([int]$m[2] -ge $startSlot) { $expect.Add(@($m[0], $m[1])) } }
 "  start slot: $startSlot; expected voice starts: $($expect.Count)"

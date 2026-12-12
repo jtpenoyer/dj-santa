@@ -25,8 +25,13 @@ In playlist order (starting on Somewhere in My Memory, slot 2):
 | 16 | Spot 09 split live board | lead-in `clips/final/spot-09-leadin.mp3` | Nuttin' → It's The Most Wonderful Time |
 | 17 | Spot 10 (Top Gun) | `clips/show/10-evergreen-maverick.mp3` | Santa Claus Is Coming To Town (Bieber) → Feliz Navidad; or earlier, right before the 1st-bingo clip (spot 10 guarantee) |
 | 18 | Spot 11 split live board | lead-in `clips/final/spot-11-leadin.mp3` | Here Comes Santa Claus → Rudolph (Ben Rector) |
+| 19 | S-BS stinger (before spot 10 in time order; fires at Thomas Rhett → Bieber) | `clips/final/stinger-bieber-santa.mp3` | Thomas Rhett → Bieber Santa Claus Is Coming To Town |
+| 20 | Spot 12 (flyby / Tinsel, stereo, take 3) | `clips/final/spot-12-pattern-full.mp3` | break A: Egzod's Carol of the Bells → Kelly Clarkson (no 1st bingo in the dry run, so the late-bingo break fires) |
+| 21 | Spot 13 split live board (take 2, FINAL) | lead-in `clips/final/spot-13-leadin.mp3` | Heatmiser → A Mad Russian's Christmas |
+| 22 | Spot 14 split live board (pair, first half) | lead-in `clips/final/spot-14-leadin.mp3` | cyberpunk Carol of the Bells → Dance of the Sugar Plum Fairy |
+| 23 | S-JB stinger (pair, second half; only right after spot 14) | `clips/final/stinger-jingle-bell-rock.mp3` | Sugar Plum → Jingle Bell Rock (Deep House) |
 
-Runtime: about 1:08 from Go Live on Somewhere in My Memory (sim, Dec 11 evening). Spot 11's board (lead-in + live middle or stand-in) ends about 1:08:00, on Here Comes Santa Claus going into Ben Rector's Rudolph, and the autopilot stops right after it. The music keeps playing.
+Runtime: about 1:35 from Go Live on Somewhere in My Memory (sim, Dec 11 night; it was about 1:08 when spot 11 was the last clip). In the sim: S-BS at 0:58:01, spot 10 1:01:37, spot 11 1:07:36, spot 12 1:13:21, spot 13 1:21:01, spot 14 1:31:46, S-JB 1:34:46, and the autopilot stops at 1:35:01 right after S-JB (during Dance of the Sugar Plum Fairy going into Jingle Bell Rock). The music keeps playing. A real run with Apple Music's gaps and the live boards takes a little longer.
 
 Live boards 03, 05, 07, 09 and 11 keep their night behavior: lead-in, then the live middle from Supabase (`clb-dryrun-5`), or the stand-in `clips/evergreen-snowmen.mp3` if no live clip is ready, with the update bed. **Publish each live clip for its own slot shortly before that board.** The newest live clip wins, and playing a later slot's clip also marks the earlier live slots as done. In the sim, publishing 03, 05 and 07 all at the start made spot 03 play the spot 07 lead-in and skip boards 05 and 07.
 
@@ -45,7 +50,7 @@ To rehearse from a later point, set the start song in `helper/config.dryrun.json
 - Set both back to `""` before a full rehearsal.
 
 ## What stops it
-`stop_after_last_item: true` in the dry-run list. The helper stops once every item (the SN sequence included) has played and every listed stinger has played or its break has passed, so a stinger due after the last spot still fires. After spot 11 it logs "Run of show complete" and stops. Spot 12 is the first item with no recording, so it and everything after it are left out. Nothing plays a placeholder. Missing stinger placeholders (S-BS, S-JB, ...) are skipped and never stop the list.
+`stop_after_last_item: true` in the dry-run list. The helper stops once every item (the SN sequence included) has played and every listed stinger has played or its break has passed, so a stinger due after the last spot still fires. After S-JB (the last item in the list) it logs "Run of show complete" and stops. Overtime spot OT1 is the first item with no recording, so it and everything after it are left out. Spot 14 and S-JB are a pair (Jeff t296u): S-JB plays only right after spot 14; if the dry run is started past spot 14's break the pair waits for a later pass and the dry run keeps running until both have played. Nothing plays a placeholder. Missing stinger placeholders (S-BS, S-JB, ...) are skipped and never stop the list.
 
 ## Keeping it current: `tools/build_dryrun_list.py`
 ```

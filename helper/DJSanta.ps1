@@ -1186,6 +1186,7 @@ function Read-RunOfShow {
             From     = (Get-Prop $it 'from' $null)         # kind 'sn': the song before it (Grinch); the bit starts SnAEarlySeconds before its end
             SkipLead = (Get-Prop $it 'skip_lead_seconds' $null)   # optional per-item override of SkipLeadSeconds
             BeforeFirstBingo = [bool](Get-Prop $it 'before_first_bingo' $false)   # spot 10 guarantee (Jeff t279u)
+            Pair     = [string](Get-Prop $it 'pair' '')   # pair guarantee (Jeff t296u): the stinger that must follow this spot (spot 14 -> S-JB); the 1st-bingo clip never takes its slot
         }
         $index += 1
     }
@@ -1218,6 +1219,7 @@ function Read-RunOfShow {
             BeforeEnd  = [double](Get-Prop $st 'before_end_seconds' 10)
             Mode       = (Normalize-PlayMode ([string](Get-Prop $st 'mode' '')) 'duck')
             DuckLevel  = (Get-Prop $st 'duck_level' $null)   # optional per-stinger duck depth (Jeff pt229u); $null = DuckLevel
+            After      = [string](Get-Prop $st 'after' '')   # pair gate (Jeff t296u): plays only when this item id was the last spot played (S-JB after spot 14)
         }
     }
     $script:Stingers = $stingers
@@ -1229,6 +1231,7 @@ function Read-RunOfShow {
         if ($it.AnyBreak) { Write-DjLog ("  spot {0} fires at the next song break once {1} songs have played since the last spot" -f $it.Id, $it.MinSongs) }
         if ($it.Kind -eq 'sn') { Write-DjLog ("  {0}: SN sequence into {1}: {2} then {3}; SN-A {4:n1} s before the end of the song before it" -f $it.Id, (Get-SongLabel $it.Song), $it.SnA, $it.SnB, [double]$script:Config.SnAEarlySeconds) }
         if ($it.BeforeFirstBingo) { Write-DjLog ("  spot {0} is guaranteed: if the 1st bingo comes first, it plays right before the 1st-bingo clip" -f $it.Id) }
+        if ($it.Pair) { Write-DjLog ("  spot {0} is paired with stinger {1}: once per night, back to back (the stinger plays only right after it; a missed break waits for the next pass)" -f $it.Id, $it.Pair) }
         if ($it.LeadIn) { Write-DjLog ("  spot {0} is a split live board: lead-in {1}, stand-in {2}, bed {3}" -f $it.Id, $it.LeadIn, $(if ($it.StandIn) { $it.StandIn } else { '(none)' }), $it.Bed) }
     }
     foreach ($st in $stingers) {
@@ -1318,6 +1321,7 @@ function New-State {
         spare_index        = 0
         spots_played       = 0
         finale_done        = $false
+        last_played        = ''     # id of the last spot/stinger played (pair gate: S-JB only right after spot 14)
         updated            = [DateTimeOffset]::Now.ToString('o')
     }
 }
@@ -1345,6 +1349,7 @@ function Read-State {
         $script:State.last_live_created = (Get-Prop $s 'last_live_created' '')
         $script:State.spare_index = [int](Get-Prop $s 'spare_index' 0)
         $script:State.spots_played = [int](Get-Prop $s 'spots_played' 0)
+        $script:State.last_played = [string](Get-Prop $s 'last_played' '')
         if ($script:State.spots_played -gt 0) { $script:LastSpotAt = Get-Date }
         Write-DjLog ("Resumed saved progress: {0} spot(s) played, done: {1}" -f $script:State.spots_played, ($script:State.consumed -join ','))
     } catch {
@@ -1365,6 +1370,7 @@ function Save-State {
             spare_index       = [int]$script:State.spare_index
             spots_played      = [int]$script:State.spots_played
             finale_done       = [bool]$script:State.finale_done
+            last_played       = [string]$script:State.last_played
             updated           = [string]$script:State.updated
         })
         ($out | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $tmp -Encoding UTF8
@@ -1810,7 +1816,7 @@ function Test-PinnedAtSongEnd {
         $script:PinNote = ("next song break ({0} songs since the last spot)" -f ($script:SongsSinceSpot + 1))
         return $true
     }
-    if ($Item.OnMiss -ne 'skip' -and (Test-PinsPassed -Item $Item -CurSlot $slot -Strict $false)) {
+    if (@('skip', 'wait') -notcontains $Item.OnMiss -and (Test-PinsPassed -Item $Item -CurSlot $slot -Strict $false)) {
         $script:PinNote = 'pinned break MISSED (a song was skipped or played out of order); firing at the next song break'
         return $true
     }
@@ -1835,7 +1841,7 @@ function Get-PinnedBoundaryNote {
     if ($Item.AnyBreak -and ($null -eq $script:LastSpotAt -or $script:SongsSinceSpot -ge [int]$Item.MinSongs)) {
         return ("song break ({0} songs since the last spot)" -f $script:SongsSinceSpot)
     }
-    if ($Item.OnMiss -ne 'skip' -and (Test-PinsPassed -Item $Item -CurSlot $slot -Strict $true)) {
+    if (@('skip', 'wait') -notcontains $Item.OnMiss -and (Test-PinsPassed -Item $Item -CurSlot $slot -Strict $true)) {
         return 'pinned break MISSED (a song was skipped or played out of order); firing at this song break'
     }
     return ''
@@ -1910,11 +1916,21 @@ function Get-EarlyLeadSeconds {
     return $late
 }
 
+function Test-StingerGate {
+    # Pair guarantee (Jeff t296u): a stinger with 'after' (S-JB after spot 14) is armed only when that item was the last
+    # spot or stinger played, i.e. it plays directly after it. Not armed: it stays pending (not consumed) and waits
+    # for its break on a later pass of the final segment.
+    param($St)
+    if (-not $St.After) { return $true }
+    return ([string]$script:State.last_played -eq [string]$St.After)
+}
+
 function Get-DueStinger {
     param($Snap, [double]$Remaining)
     foreach ($st in @($script:Stingers)) {
         if (-not $st.Id -or (Test-Consumed ('stinger:' + $st.Id))) { continue }
         if (-not (Test-TrackMatch -Snap $Snap -Trigger $st.Track)) { continue }
+        if (-not (Test-StingerGate $st)) { continue }
         $lead = $st.BeforeEnd
         if ($st.Mode -eq 'duck') { $lead += ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0 }
         if ($Remaining -gt $lead -or $Remaining -lt 1.0) { continue }
@@ -1924,7 +1940,7 @@ function Get-DueStinger {
             Set-Consumed ('stinger:' + $st.Id); Save-State
             continue
         }
-        if (Test-DueAtSongEnd -Snap $Snap -Remaining $Remaining) {
+        if (-not $st.After -and (Test-DueAtSongEnd -Snap $Snap -Remaining $Remaining)) {   # a pair stinger has priority over a due spot (Jeff t296u)
             Write-DjLog ("Stinger {0} skipped: a spot is due at this song's end ({1})." -f $st.Id, $script:PinNote)
             Set-Consumed ('stinger:' + $st.Id); Save-State
             continue
@@ -1944,6 +1960,7 @@ function Test-StingerNear {
     foreach ($st in @($script:Stingers)) {
         if (-not $st.Id -or (Test-Consumed ('stinger:' + $st.Id))) { continue }
         if (-not (Test-TrackMatch -Snap $Snap -Trigger $st.Track)) { continue }
+        if (-not (Test-StingerGate $st)) { continue }
         $lead = $st.BeforeEnd
         if ($st.Mode -eq 'duck') { $lead += ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0 }
         if ($Remaining -le ($lead + $Window) -and $Remaining -ge 1.0) { return $true }
@@ -2495,8 +2512,19 @@ function Get-SpotPlan {
     return $null
 }
 
+function Get-PlanPlayedId {
+    param($Plan)
+    switch ($Plan.Action) {
+        'live'    { return [string]$Plan.LiveSlot }
+        'finale'  { return 'finale' }
+        'spare'   { return 'spare' }
+        default   { return [string]$Plan.CannedId }
+    }
+}
+
 function Apply-SpotPlan {
     param($Plan)
+    $script:State.last_played = (Get-PlanPlayedId $Plan)
     switch ($Plan.Action) {
         'finale' {
             if ($Plan.LiveName) { $script:State.played_live = @($script:State.played_live) + $Plan.LiveName }
@@ -2507,7 +2535,9 @@ function Apply-SpotPlan {
             $script:State.last_live_created = $Plan.LiveCreated
             if ($Plan.LiveSlot -eq 'next') {
                 $cur = Get-FirstUnconsumed
-                if ($null -ne $cur -and $cur.Kind -eq 'live') { Set-Consumed $cur.Id }
+                if ($null -ne $cur -and $cur.Kind -eq 'live' -and $cur.Pair) {
+                    Write-DjLog ("The 1st-bingo clip does not take spot {0}'s slot: it is half of the {1} pair and still plays at its own break." -f $cur.Id, $cur.Pair)
+                } elseif ($null -ne $cur -and $cur.Kind -eq 'live') { Set-Consumed $cur.Id }
             } else {
                 foreach ($it in $script:Show) {
                     if ($it.Kind -eq 'live' -and $it.Order -le $Plan.LiveOrder) { Set-Consumed $it.Id }
@@ -3437,6 +3467,7 @@ function Invoke-Spot {
     if ($isStinger) {
         # Stingers ride between songs: no cadence reset, not counted as a spot.
         Set-Consumed $plan.CannedId
+        $script:State.last_played = [string]$plan.CannedId
         Save-State
         Test-StopAfterLast
         return
