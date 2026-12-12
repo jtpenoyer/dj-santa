@@ -156,6 +156,10 @@ $script:LoopLastSync = $null
 $script:LoopLastStatus = $null
 $script:SpotTickBed = $false
 $script:SpotTickOpener = $false
+$script:SpotTickSn = $false
+$script:StartJump = $null         # dry run start song (DryRunStartTitle/Artist): @{ Slot; Label; Done }
+$script:Sn = $null                # SN-B skip state while SN-B plays
+$script:SpotClipLog = @()   # Play-Clip appends here; the SN sequence can run before the first Invoke-Spot sets it
 
 # Per-app (Core Audio) volume
 $script:VolumeApiOk = $false
@@ -223,6 +227,14 @@ function Get-DefaultConfig {
         DefaultLiveMode           = 'pause'
         OpenerMaxWaitMinutes      = 12
         OpenerSkipLatencySeconds  = 0.0
+        SnBStartSeconds           = 16.5     # SN sequence (run-of-show.md): SN-B voice starts this many s after Cole's Silent Night starts (wall clock)
+        SkipLeadSeconds           = 1.5      # SN sequence: press Next this many s before SN-B ends (SnBStart + real clip length - SkipLead)
+        SnRestoreMs               = 50       # SN sequence: near-instant volume restore at the skip (0-100 ms, not FadeUpMs)
+        SnLateMaxSeconds          = 6.0      # SN sequence: Silent Night first seen later than this into the song -> the bit is skipped (logged)
+        DryRunStartTitle          = ''       # dry run start song (Jeff t282u): case-insensitive substring of the title; blank = from the top
+        DryRunStartArtist         = ''       # ... and of the artist (both must match exactly one track-durations.json entry)
+        StartJumpMaxSkips         = 60       # safety cap on Next presses while jumping to the start song
+        SnMaxSlot                 = 31       # SN stage guard: only while the playing song's slot is <= this (build stage; never the closing-set Garrels)
         UpdateBedFile             = 'helper/assets/update-bed.mp3'
         UpdateBedEnabled          = $true
         UpdateBedGainDb           = -22.0
@@ -319,6 +331,14 @@ function Read-Config {
     $config.DuckVoiceVolume = [double]$config.DuckVoiceVolume
     $config.OpenerMaxWaitMinutes = [double]$config.OpenerMaxWaitMinutes
     $config.OpenerSkipLatencySeconds = [double]$config.OpenerSkipLatencySeconds
+    $config.SnBStartSeconds = [double]$config.SnBStartSeconds
+    $config.SkipLeadSeconds = [double]$config.SkipLeadSeconds
+    $config.SnRestoreMs = [int]$config.SnRestoreMs
+    $config.SnLateMaxSeconds = [double]$config.SnLateMaxSeconds
+    $config.SnMaxSlot = [int]$config.SnMaxSlot
+    $config.DryRunStartTitle = [string]$config.DryRunStartTitle
+    $config.DryRunStartArtist = [string]$config.DryRunStartArtist
+    $config.StartJumpMaxSkips = [int]$config.StartJumpMaxSkips
     $config.UpdateBedGainDb = [double]$config.UpdateBedGainDb
     $config.UpdateBedFadeInMs = [int]$config.UpdateBedFadeInMs
     $config.UpdateBedLeadMs = [int]$config.UpdateBedLeadMs
@@ -1137,6 +1157,12 @@ function Read-RunOfShow {
             FirstPassOnly = [bool](Get-Prop $it 'first_pass_only' $false)
             AnyBreak = [bool](Get-Prop $it 'any_break' $false)
             MinSongs = [int](Get-Prop $it 'min_songs' 2)
+            Song     = (Get-Prop $it 'song' $null)         # kind 'sn': @{ title; artist } (Nat King Cole: Silent Night)
+            SnA      = [string](Get-Prop $it 'sn_a' '')
+            SnB      = [string](Get-Prop $it 'sn_b' '')
+            SnBStart = (Get-Prop $it 'snb_start_seconds' $null)   # optional per-item override of SnBStartSeconds
+            SkipLead = (Get-Prop $it 'skip_lead_seconds' $null)   # optional per-item override of SkipLeadSeconds
+            BeforeFirstBingo = [bool](Get-Prop $it 'before_first_bingo' $false)   # spot 10 guarantee (Jeff t279u)
         }
         $index += 1
     }
@@ -1178,6 +1204,8 @@ function Read-RunOfShow {
         if ($null -ne $it.Trigger) { Write-DjLog ("  spot {0} waits for the opener marker: '{1}' by '{2}', {3:n0} s into the song" -f $it.Id, (Get-Prop $it.Trigger 'title' ''), (Get-Prop $it.Trigger 'artist' ''), [double](Get-Prop $it.Trigger 'after_seconds' 0)) }
         foreach ($alt in @($it.Breaks)) { Write-DjLog ("  spot {0} pinned: fires {1:n0} s before the end of {2}, ducking into {3}{4}" -f $it.Id, [double]$script:Config.EarlyStartSeconds, (Get-SongLabel $alt.From), (Get-SongLabel $alt.To), $(if ($it.FirstPassOnly) { ' (first pass only)' } else { '' })) }
         if ($it.AnyBreak) { Write-DjLog ("  spot {0} fires at the next song break once {1} songs have played since the last spot" -f $it.Id, $it.MinSongs) }
+        if ($it.Kind -eq 'sn') { Write-DjLog ("  {0}: SN sequence on {1}: SN-A {2} at ~0 s, SN-B {3} at {4:n1} s, Next {5:n1} s before SN-B ends" -f $it.Id, (Get-SongLabel $it.Song), $it.SnA, $it.SnB, (Get-SnBStart $it), (Get-SnSkipLead $it)) }
+        if ($it.BeforeFirstBingo) { Write-DjLog ("  spot {0} is guaranteed: if the 1st bingo comes first, it plays right before the 1st-bingo clip" -f $it.Id) }
         if ($it.LeadIn) { Write-DjLog ("  spot {0} is a split live board: lead-in {1}, stand-in {2}, bed {3}" -f $it.Id, $it.LeadIn, $(if ($it.StandIn) { $it.StandIn } else { '(none)' }), $it.Bed) }
     }
     foreach ($st in $stingers) {
@@ -1216,6 +1244,7 @@ function Sync-MissingCanned {
     $files = @()
     foreach ($it in $script:Show) {
         if ($it.Kind -eq 'canned' -and $it.File) { $files += $it.File }
+        if ($it.Kind -eq 'sn') { if ($it.SnA) { $files += $it.SnA }; if ($it.SnB) { $files += $it.SnB } }
         if ($it.LeadIn) { $files += $it.LeadIn }
         if ($it.StandIn) { $files += $it.StandIn }
     }
@@ -2267,6 +2296,7 @@ function Get-FirstUnconsumed {
     param([string]$Kind)
     foreach ($it in $script:Show) {
         if (Test-Consumed $it.Id) { continue }
+        if ($it.Kind -eq 'sn') { continue }   # song-triggered SN sequence: runs on its song, not at a break
         if ($Kind -and $it.Kind -ne $Kind) { continue }
         return $it
     }
@@ -2317,7 +2347,7 @@ function New-Plan {
         Files = @($Files); Label = $Label; Action = $Action; IsFinale = ($Action -eq 'finale')
         LiveName = ''; LiveCreated = ''; LiveSlot = ''; LiveOrder = 0; CannedId = ''
         Mode = (Get-DefaultPlayMode $Action)
-        Bed = $false; Split = $false; SkipNext = $null; Trigger = $null
+        Bed = $false; Split = $false; SkipNext = $null; Trigger = $null; ChainNext = $false
     }
 }
 
@@ -2348,6 +2378,8 @@ function Get-SpotPlan {
 
     $live = Get-LiveCandidate
     $current = Get-FirstUnconsumed
+    $g = Get-GuaranteePlan -Live $live
+    if ($null -ne $g) { return $g }
     if ($null -ne $live -and ($live.Slot -eq 'next' -or $null -eq $current -or $current.Kind -eq 'live' -or $live.Order -le $current.Order)) {
         $plan = New-Plan -Files @($live.Path) -Label ("live {0} (slot {1})" -f $live.Name, $live.Slot) -Action 'live'
         $plan.LiveName = $live.Name
@@ -3033,6 +3065,7 @@ function Invoke-SpotTick {
     Log-AudioAfterTrackChange
     if ($script:SpotTickBed) { Update-UpdateBed }
     if ($script:SpotTickOpener) { Invoke-OpenerTick -ClipPos $Pos }
+    if ($script:SpotTickSn) { Invoke-SnTick -ClipPos $Pos }
     if ($null -ne $script:SplitPending -and -not $script:SplitPending.Done) { [void](Step-SplitPause) }
 }
 
@@ -3345,6 +3378,7 @@ function Invoke-Spot {
         # Stingers ride between songs: no cadence reset, not counted as a spot.
         Set-Consumed $plan.CannedId
         Save-State
+        Test-StopAfterLast
         return
     }
     # Apply even on a playback error, so a broken file is not retried forever.
@@ -3356,10 +3390,250 @@ function Invoke-Spot {
     if ($plan.IsFinale) {
         Write-DjLog "Finale done. Autopilot stopping; the music keeps playing."
         $script:Running = $false
-    } elseif ($script:StopAfterLastItem -and $null -eq (Get-FirstUnconsumed)) {
-        Write-DjLog ("Run of show complete ({0} spot(s) played). Autopilot stopping; the music keeps playing." -f $script:State.spots_played)
-        $script:Running = $false
+    } elseif ([bool]$plan.ChainNext -and $script:Running) {
+        # Spot 10 guarantee (Jeff t279u): the 1st-bingo clip follows right away, then the normal 1st-bingo flow.
+        Invoke-Spot -Reason '1st bingo, right after the guaranteed spot'
+    } else {
+        Test-StopAfterLast
     }
+}
+
+function Test-StopAfterLast {
+    # Dry run (stop_after_last_item): stop only when every list item (SN included) is done AND every stinger has
+    # played or been passed (Jeff pt277u), so a pinned stinger after the last spot still fires.
+    if (-not $script:StopAfterLastItem -or -not $script:Running) { return }
+    if ($null -ne (Get-FirstUnconsumed)) { return }
+    foreach ($it in @($script:Show)) { if ($it.Kind -eq 'sn' -and -not (Test-Consumed $it.Id)) { return } }
+    $curSlot = 0
+    try { if ($null -ne $script:Track -and $script:Track.Title) { $curSlot = Get-TrackSlot -Title ([string]$script:Track.Title) -Artist ([string]$script:Track.Artist) } } catch { }
+    foreach ($st in @($script:Stingers)) {
+        if (-not $st.Id -or (Test-Consumed ('stinger:' + $st.Id))) { continue }
+        $from = Get-TrackSlot -Title ([string](Get-Prop $st.Track 'title' '')) -Artist ([string](Get-Prop $st.Track 'artist' ''))
+        if ($from -gt 0 -and $curSlot -gt $from) { continue }   # its song is behind us: passed
+        if ($from -le 0) { continue }                            # unknown song: cannot wait for it
+        return                                                   # still ahead (or playing now): wait for it
+    }
+    Write-DjLog ("Run of show complete ({0} spot(s) played; every item and stinger played or passed). Autopilot stopping; the music keeps playing." -f $script:State.spots_played)
+    $script:Running = $false
+}
+
+function Get-GuaranteePlan {
+    # Spot 10 guarantee (Jeff t279u, docs/run-of-show.md): when the 1st-bingo clip (first podium jump-in, slot 'next')
+    # is about to play and an item marked before_first_bingo has not played, play that item (ducked) first and chain
+    # the bingo clip right after it. Once per night (the item is consumed).
+    param($Live)
+    if ($null -eq $Live -or $Live.Slot -ne 'next') { return $null }
+    foreach ($n in @($script:State.played_live)) { if (([string]$n).StartsWith('next-')) { return $null } }   # not the 1st bingo
+    foreach ($it in @($script:Show)) {
+        if (-not $it.BeforeFirstBingo -or (Test-Consumed $it.Id) -or $it.Kind -ne 'canned') { continue }
+        $p = Get-CannedPath $it.File $it.Fallback
+        if (-not $p) { continue }
+        Write-DjLog ("1ST BINGO before spot {0}: playing spot {0} (ducked) first, then the 1st-bingo clip {1}." -f $it.Id, $Live.Name)
+        $plan = New-Plan -Files @($p) -Label ("spot {0} ({1}), guaranteed before the 1st bingo" -f $it.Id, [IO.Path]::GetFileName($p)) -Action 'canned'
+        $plan.CannedId = $it.Id
+        $plan.Mode = 'duck'
+        $plan.ChainNext = $true
+        return $plan
+    }
+    return $null
+}
+
+function Get-ItemPinSlot {
+    # Playlist slot an item is pinned to (the FROM song of its first-seen break, or its opener/SN song); 0 = unknown.
+    param($It)
+    $songs = @()
+    if ($null -ne $It.Song) { $songs += $It.Song }
+    if ($null -ne $It.Trigger) { $songs += $It.Trigger }
+    foreach ($b in @($It.Breaks)) { $songs += $b.From }
+    $best = 0
+    foreach ($sg in $songs) {
+        $sl = Get-TrackSlot -Title ([string](Get-Prop $sg 'title' '')) -Artist ([string](Get-Prop $sg 'artist' ''))
+        if ($sl -gt 0 -and ($best -eq 0 -or $sl -lt $best)) { $best = $sl }
+    }
+    return $best
+}
+
+function Initialize-StartSong {
+    # DryRunStartTitle / DryRunStartArtist (Jeff t282u): resolve the start song in the track table (case-insensitive
+    # substring on title AND artist, exactly one match), then skip every item and stinger pinned before it (logged).
+    # Returns $true when the run can go on (no start song, or a unique match); $false on no/ambiguous match.
+    $t = ([string]$script:Config.DryRunStartTitle).Trim(); $a = ([string]$script:Config.DryRunStartArtist).Trim()
+    if (-not $t -and -not $a) { return $true }
+    $nt = $t.ToLowerInvariant(); $na = $a.ToLowerInvariant()
+    $tracks = @()
+    try { $tracks = @(((Get-Content -LiteralPath ([string]$script:Config.TrackDurationsPath) -Raw -Encoding UTF8) | ConvertFrom-Json).tracks) } catch { }
+    $hits = @(); $near = @()
+    foreach ($tr in $tracks) {
+        $tt = @(@([string](Get-Prop $tr 'title' ''), [string](Get-Prop $tr 'catalog_title' '')) | Where-Object { $_ })
+        $aa = @(@([string](Get-Prop $tr 'artist' ''), [string](Get-Prop $tr 'catalog_artist' '')) | Where-Object { $_ })
+        if (-not $tt.Count) { $tt = @('?') }; if (-not $aa.Count) { $aa = @('?') }
+        $tOk = (-not $nt) -or @($tt | Where-Object { $_.ToLowerInvariant().Contains($nt) }).Count -gt 0
+        $aOk = (-not $na) -or @($aa | Where-Object { $_.ToLowerInvariant().Contains($na) }).Count -gt 0
+        $label = ("slot {0}: {1} -- {2}" -f (Get-Prop $tr 'slot' 0), $tt[0], $aa[0])
+        if ($tOk -and $aOk) { $hits += New-Object psobject -Property @{ Slot = [int](Get-Prop $tr 'slot' 0); Label = $label } }
+        else {
+            $words = @(($nt + ' ' + $na).Split(' ', [StringSplitOptions]::RemoveEmptyEntries) | Where-Object { $_.Length -ge 3 })
+            $score = @($words | Where-Object { ($tt + $aa -join ' ').ToLowerInvariant().Contains($_) }).Count
+            if ($score -gt 0) { $near += New-Object psobject -Property @{ Score = $score; Label = $label } }
+        }
+    }
+    if ($hits.Count -ne 1) {
+        $why = $(if ($hits.Count -eq 0) { 'NO track matches' } else { ("{0} tracks match (ambiguous)" -f $hits.Count) })
+        Write-DjLog ("START SONG ERROR: DryRunStartTitle '{0}' / DryRunStartArtist '{1}': {2}. Not guessing; fix helper\config.dryrun.json. The autopilot will not start." -f $t, $a, $why)
+        $list = @(if ($hits.Count -gt 1) { @($hits | ForEach-Object { $_.Label }) } else { @($near | Sort-Object Score -Descending | Select-Object -First 5 | ForEach-Object { $_.Label }) })
+        if ($list.Count) { Write-DjLog '  closest matches:'; foreach ($l in $list) { Write-DjLog ('    ' + $l) } } else { Write-DjLog '  (no close matches in track-durations.json)' }
+        return $false
+    }
+    $h = $hits[0]
+    $script:StartJump = New-Object psobject -Property @{ Slot = $h.Slot; Label = $h.Label; Done = $false }
+    Write-DjLog ("START SONG: {0}. Apple Music will be jumped there (Next presses) once it plays; items pinned before it are skipped." -f $h.Label)
+    foreach ($it in @($script:Show)) {
+        if (Test-Consumed $it.Id) { continue }
+        $ps = Get-ItemPinSlot $it
+        $skip = ($ps -gt 0 -and $ps -lt $h.Slot)
+        if (-not $skip -and $null -ne $it.Trigger -and $ps -gt 0 -and $ps -lt $h.Slot) { $skip = $true }
+        if ($skip) {
+            $why = $(if ($it.BeforeFirstBingo) { ' (spot 10 guarantee: treated as already played)' } else { '' })
+            Write-DjLog ("  skipped (pinned before the start song, slot {0}): {1}{2}" -f $ps, $it.Id, $why); Set-Consumed $it.Id
+        }
+    }
+    foreach ($st in @($script:Stingers)) {
+        if (-not $st.Id -or (Test-Consumed ('stinger:' + $st.Id))) { continue }
+        $fs = Get-TrackSlot -Title ([string](Get-Prop $st.Track 'title' '')) -Artist ([string](Get-Prop $st.Track 'artist' ''))
+        if ($fs -gt 0 -and $fs -lt $h.Slot) { Write-DjLog ("  skipped (pinned before the start song, slot {0}): stinger {1}" -f $fs, $st.Id); Set-Consumed ('stinger:' + $st.Id) }
+    }
+    Save-State
+    return $true
+}
+
+function Invoke-StartJump {
+    # Press Next until the start song plays (title change each time; capped). Runs once, when music first plays.
+    param($Snap)
+    $j = $script:StartJump
+    $j.Done = $true
+    $cur = Get-TrackSlot -Title $Snap.Title -Artist $Snap.Artist
+    if ($cur -eq $j.Slot) { Write-DjLog ("START SONG: already on {0}." -f $j.Label); return }
+    if ($cur -gt $j.Slot) { Write-DjLog ("START SONG: Apple Music is already past {0} (now slot {1}); not jumping back. Start the playlist earlier." -f $j.Label, $cur); return }
+    Write-DjLog ("START SONG: jumping from slot {0} to {1} with Next presses." -f $cur, $j.Label)
+    $key = [string]$Snap.Key
+    for ($n = 1; $n -le [int]$script:Config.StartJumpMaxSkips -and $script:Running; $n++) {
+        [void](Skip-BrowserTrack)
+        $t0 = Get-Date; $s2 = $null
+        while (((Get-Date) - $t0).TotalSeconds -lt 6) {
+            Start-Sleep -Milliseconds 100
+            try { $s2 = Get-SessionSnapshot } catch { $s2 = $null }
+            if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $key) { break }
+        }
+        if ($null -eq $s2 -or $s2.Key -eq $key) { Write-DjLog "START SONG: no title change after Next; giving up the jump (run continues from here)."; return }
+        $key = [string]$s2.Key
+        $sl = Get-TrackSlot -Title $s2.Title -Artist $s2.Artist
+        if ($sl -ge $j.Slot) { Write-DjLog ("START SONG: reached slot {0} ({1} -- {2}) after {3} Next press(es)." -f $sl, $s2.Title, $s2.Artist, $n); return }
+    }
+    Write-DjLog "START SONG: Next cap reached before the start song; run continues from here."
+}
+
+function Get-SnBStart { param($Item) if ($null -ne $Item -and $null -ne $Item.SnBStart) { return [double]$Item.SnBStart }; return [double]$script:Config.SnBStartSeconds }
+function Get-SnSkipLead { param($Item) if ($null -ne $Item -and $null -ne $Item.SkipLead) { return [double]$Item.SkipLead }; return [double]$script:Config.SkipLeadSeconds }
+
+function Get-PendingSn {
+    # The SN item when it can still fire: not played, no finale, and the playing song is in the build stage.
+    if ($script:FinalFlag -or [bool]$script:State.finale_done) { return $null }
+    foreach ($it in @($script:Show)) { if ($it.Kind -eq 'sn' -and -not (Test-Consumed $it.Id)) { return $it } }
+    return $null
+}
+
+function Test-SnSong {
+    # Stage guard: Nat King Cole's Silent Night only (title AND artist), and only in the build stage (slot <= SnMaxSlot).
+    # Josh Garrels' Silent Night (closing set, sign-off) never matches: wrong artist, and its slot is past the guard.
+    param($Item, $Snap)
+    if ($null -eq $Item -or $null -eq $Snap -or -not $Snap.Title) { return $false }
+    if (-not (Test-TrackMatch -Snap $Snap -Trigger $Item.Song)) { return $false }
+    if ((ConvertTo-MatchKey $Snap.Artist).Contains('garrels')) { return $false }
+    $slot = Get-TrackSlot -Title $Snap.Title -Artist $Snap.Artist
+    if ($slot -gt [int]$script:Config.SnMaxSlot) { return $false }
+    return $true
+}
+
+function Invoke-SnTick {
+    param([double]$ClipPos)
+    $sn = $script:Sn
+    if ($null -eq $sn -or $sn.Skipped) { return }
+    if ($ClipPos -lt $sn.SkipAtClip) { return }
+    $sn.Skipped = $true
+    if ($script:IsDryRun) { Write-DjLog ("  DRY RUN: SN would press Next and restore volume now (SN-B {0:n2}s)." -f $ClipPos); return }
+    $how = Skip-BrowserTrack
+    if ($script:VolumeHeld) { try { Invoke-VolumeFade -FromFactor ([double]$sn.Duck) -TargetFactor 1.0 -Ms ([int]$script:Config.SnRestoreMs) -Label 'SN instant restore at the skip' } catch { } }
+    $sn.Restored = $true
+    $songT = ((Get-Date) - $sn.SongStart).TotalSeconds
+    Write-DjLog ("  SN SKIP: pressed Next at SN-B {0:n2}s (song {1:n2}s; planned {2:n2}s = start {3:n1} + D {4:n2} - lead {5:n1}) via {6}; music restored in {7} ms; SN-B tail keeps playing" -f $ClipPos, $songT, $sn.SkipAtSong, $sn.Start, $sn.D, $sn.Lead, $how, $script:Config.SnRestoreMs)
+}
+
+function Invoke-SnSequence {
+    # docs/run-of-show.md "SN sequence (duck, not pause; no seek)": SN-A ducked at ~0 s, restore; SN-B ducked so its
+    # voice starts at SnBStartSeconds; Next at SnBStart + real SN-B length - SkipLeadSeconds with a near-instant
+    # restore while the SN-B tail plays over Relient K. Wall clock from the song start. Never leaves the volume down.
+    param($Item, [datetime]$SongStart)
+    Set-Consumed $Item.Id; Save-State   # once per night, saved as soon as the pair starts
+    $start = Get-SnBStart $Item; $lead = Get-SnSkipLead $Item
+    $duck = [double]$script:Config.DuckLevel
+    $aPath = Get-CannedPath $Item.SnA ''; $bPath = Get-CannedPath $Item.SnB ''
+    Write-DjLog ("SN SEQUENCE: {0} started {1:n1}s ago; SN-A {2}, SN-B {3} at {4:n1}s, Next {5:n1}s before SN-B ends" -f $script:CurrentTitle, ((Get-Date) - $SongStart).TotalSeconds, $Item.SnA, $Item.SnB, $start, $lead)
+    Write-Telemetry -Kind 'spot_start' -Slot ([string]$Item.Id) -Detail ("SN sequence on {0}" -f $script:CurrentTitle)
+    $a = $null; $b = $null
+    $script:Sn = $null; $script:SpotTickSn = $false
+    Start-SpotWatch
+    try {
+        if ($aPath) { try { $a = Open-ClipPlayer -Path $aPath -Volume 0 } catch { Write-DjLog ("  SN-A could not open ({0})" -f $_.Exception.Message) } }
+        if ($bPath) { try { $b = Open-ClipPlayer -Path $bPath -Volume 0 } catch { Write-DjLog ("  SN-B could not open ({0})" -f $_.Exception.Message) } }
+        $held = $false
+        if ($null -ne $a) {
+            if (-not $script:IsDryRun) { $held = Enter-BrowserVolume }
+            if ($held) { Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$script:Config.FadeDownMs) -Label ("SN-A down to {0:n0}%" -f (100.0 * $duck)) }
+            elseif ($script:IsDryRun) { Write-DjLog "  DRY RUN: would duck for SN-A." }
+            $tick = { param($pos) Invoke-SpotTick -Pos $pos }
+            Play-ClipPlayer -Clip $a -Volume ([double]$script:Config.DuckVoiceVolume) -OnTick $tick
+            $script:RecentFiles = @($script:RecentFiles + $a.Path | Select-Object -Last 4)
+            if ($held -and $script:Running) { Invoke-VolumeFade -FromFactor $duck -TargetFactor 1.0 -Ms ([int]$script:Config.FadeUpMs) -Label 'SN-A done, up to original' }
+            Write-DjLog ("  SN-A done at song {0:n2}s; music unducked for the first sung line." -f ((Get-Date) - $SongStart).TotalSeconds)
+        }
+        if ($null -eq $b) { Write-DjLog "  SN-B is not playable; the bit ends after SN-A (no skip)."; return }
+        $snap0 = $null; try { $snap0 = Get-SessionSnapshot } catch { }
+        $fromKey = $(if ($null -ne $snap0) { [string]$snap0.Key } else { '' })
+        $overhead = ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0
+        $fadeAt = $SongStart.AddSeconds([Math]::Max(0.0, $start - $overhead))
+        while ($script:Running -and (Get-Date) -lt $fadeAt) {
+            $sn2 = $null; try { $sn2 = Get-SessionSnapshot } catch { }
+            if ($null -ne $sn2 -and $fromKey -and $sn2.Key -and $sn2.Key -ne $fromKey) { Write-DjLog "  Silent Night changed before SN-B; SN-B skipped."; return }
+            Start-Sleep -Milliseconds 50
+        }
+        if (-not $script:Running) { return }
+        if (-not $script:IsDryRun -and -not $held) { $held = Enter-BrowserVolume }
+        if ($held -and -not $script:IsDryRun) {
+            Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$script:Config.FadeDownMs) -Label ("SN-B down to {0:n0}%" -f (100.0 * $duck))
+            if ([int]$script:Config.PreRollMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.PreRollMs) }
+        }
+        $d = [double]$b.Duration.TotalSeconds   # real SN-B length, read from the file now
+        $script:Sn = New-Object psobject -Property @{ SongStart = $SongStart; Start = $start; D = $d; Lead = $lead; SkipAtClip = [Math]::Max(0.5, $d - $lead); SkipAtSong = $start + $d - $lead; Skipped = $false; Restored = $false; Duck = $duck }
+        Write-DjLog ("  SN-B starts at song {0:n2}s (planned {1:n1}s); D={2:n2}s from the file; Next at song {3:n2}s" -f ((Get-Date) - $SongStart).TotalSeconds, $start, $d, $script:Sn.SkipAtSong)
+        $script:SpotTickSn = $true
+        $tick = { param($pos) Invoke-SpotTick -Pos $pos }
+        Play-ClipPlayer -Clip $b -Volume ([double]$script:Config.DuckVoiceVolume) -OnTick $tick
+        $script:RecentFiles = @($script:RecentFiles + $b.Path | Select-Object -Last 4)
+        $script:SpotTickSn = $false
+        if (-not $script:Sn.Skipped) { Write-DjLog "  SN-B ended before the planned Next; pressing Next now."; Invoke-SnTick -ClipPos ([double]$script:Sn.SkipAtClip + 1.0) }
+    } catch {
+        Write-DjLog ("SN sequence failed: {0}" -f $_.Exception.Message)
+    } finally {
+        $script:SpotTickSn = $false
+        if ($null -ne $a) { Close-ClipPlayer $a }
+        if ($null -ne $b) { Close-ClipPlayer $b }
+        if ($script:VolumeHeld) { Restore-BrowserVolume }   # never leave the volume down
+        $script:Sn = $null
+        Stop-SpotWatch
+        Write-Telemetry -Kind 'spot_end' -Slot ([string]$Item.Id) -Detail 'SN sequence done'
+    }
+    # Ducked clips: the gap clock keeps running (no Reset-Gap); the skip to Relient K counts as a track change.
+    Test-StopAfterLast
 }
 
 function Reset-Gap {
@@ -3419,6 +3693,10 @@ function Step-Autopilot {
     elseif (-not $snap.Present) { $script:CurrentTitle = '(no browser media session)' }
     $now = Get-Date
     $boundary = $false
+    if ($null -ne $script:StartJump -and -not $script:StartJump.Done -and $snap.Status -eq 'Playing' -and $snap.Key) {
+        Invoke-StartJump -Snap $snap
+        return
+    }
 
     # 1. Track change detection (title/artist change, or the same song restarting).
     if ($snap.Key) {
@@ -3531,6 +3809,21 @@ function Step-Autopilot {
         $script:OpenerGaveUp = $true
         Write-DjLog ("Opener marker not seen within {0} min of the music starting; spot {1} falls back to the normal first-spot rule (next song boundary)." -f $script:Config.OpenerMaxWaitMinutes, $openerItem.Id)
     }
+
+    # SN sequence (song-triggered, Nat King Cole Silent Night, build stage only): the bit wins over spots and stingers.
+    $snItem = Get-PendingSn
+    if ($null -ne $snItem -and $snap.Status -eq 'Playing' -and (Test-SnSong -Item $snItem -Snap $snap)) {
+        $into = ($now - $script:LastTrackChangeAt).TotalSeconds
+        if ($null -ne $script:Track -and $script:Track.Key -eq $snap.Key) { $into = [double]$script:Track.PlayedSec }
+        if ($into -le [double]$script:Config.SnLateMaxSeconds) {
+            Invoke-SnSequence -Item $snItem -SongStart $now.AddSeconds(-[Math]::Max(0.0, $into))
+        } else {
+            Write-DjLog ("SN sequence skipped: Silent Night was first seen {0:n1}s in (more than SnLateMaxSeconds {1:n1})." -f $into, $script:Config.SnLateMaxSeconds)
+            Set-Consumed $snItem.Id; Save-State
+        }
+        return
+    }
+    if ($boundary) { Test-StopAfterLast; if (-not $script:Running) { return } }
 
     # Pinned items whose break can no longer happen are dropped (logged).
     Step-PinRetire -Snap $snap
@@ -3779,6 +4072,7 @@ try {
 Read-State
 Sync-MissingCanned
 Read-TrackDurations
+if (-not (Initialize-StartSong)) { Write-Host 'START SONG ERROR: see the log (DryRunStartTitle / DryRunStartArtist).'; exit 2 }
 Start-TelemetryWorker
 Initialize-MediaSessionApi
 Initialize-BrowserVolume

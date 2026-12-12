@@ -75,6 +75,8 @@ The helper runs the whole show unattended: Jeff is in the car playing bingo. **F
 | `DuckVoiceVolume` | `1.0` | Voice level during a duck (music is already ducked; no re-render) |
 | `BrowserAppIdMatch` | `chrome\|msedge\|firefox\|...` | Regex for the browser's media session app id |
 | `AudioSessionMatch` | (empty) | Optional extra regex for ducking: process, parent, display name, or session id |
+| `DryRunStartTitle` / `DryRunStartArtist` | `""` / `""` | Dry run only: start mid-show at this song (case-insensitive substrings on title AND artist; exactly one match, else `START SONG ERROR` with the closest matches and exit code 2). Items pinned before it are skipped and logged; the helper presses Next until it plays. Example: `"Silent Night"` / `"Cole"`. Blank = from the top. See `docs/dryrun-full.md`. |
+| `SnBStartSeconds` / `SkipLeadSeconds` | `16.5` / `1.5` | SN sequence: SN-B starts at this song time; Next is pressed this long before SN-B ends (calibrate on the desk) |
 
 Command-line overrides (passed through the `.bat`): `-DryRun`, `-Live`, `-ConfigPath path`, `-ResetState`.
 

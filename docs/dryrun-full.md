@@ -19,13 +19,33 @@ In playlist order (starting on Somewhere in My Memory, slot 2):
 | 10 | S-AI stinger | `clips/final/stinger-all-i-want.mp3` | Deck the Halls (Mannheim) → All I Want (Bieber & Mariah) |
 | 11 | Spot 06 | `clips/show/06-evergreen-rudolph.mp3` | All I Want → Jingle Bells (Basshunter) |
 | 12 | Spot 07 split live board | lead-in `clips/final/spot-07-leadin.mp3` | Cascada Santa Clause Is Coming → Relient K 12 Days |
+| 13 | Spot 08 | `clips/show/08-intro-memo.mp3` | NUTCRACKER MARCH → Sleigh Ride |
+| 14 | S-GR stinger | `clips/final/stinger-grinch.mp3` | Sleigh Ride → You're A Mean One Mr. Grinch! |
+| 15 | SN sequence (SN-A, SN-B, skip) | `clips/final/sn-a.mp3`, `clips/final/sn-b.mp3` | On Nat King Cole's Silent Night: SN-A at ~0 s, SN-B at `SnBStartSeconds` 16.5, Next pressed 1.5 s before SN-B ends → Relient K Nuttin' |
+| 16 | Spot 09 split live board | lead-in `clips/final/spot-09-leadin.mp3` | Nuttin' → It's The Most Wonderful Time |
+| 17 | Spot 10 (Top Gun) | `clips/show/10-evergreen-maverick.mp3` | Santa Claus Is Coming To Town (Bieber) → Feliz Navidad; or earlier, right before the 1st-bingo clip (spot 10 guarantee) |
+| 18 | Spot 11 split live board | lead-in `clips/final/spot-11-leadin.mp3` | Here Comes Santa Claus → Rudolph (Ben Rector) |
 
-Runtime: about 43 min from Go Live on Somewhere in My Memory. Spot 07's board ends about 42:48, and the autopilot stops right after it. The music keeps playing.
+Runtime: about 1:08 from Go Live on Somewhere in My Memory (sim, Dec 11 evening). Spot 11's board (lead-in + live middle or stand-in) ends about 1:08:00, on Here Comes Santa Claus going into Ben Rector's Rudolph, and the autopilot stops right after it. The music keeps playing.
 
-Live boards 03, 05 and 07 keep their night behavior: lead-in, then the live middle from Supabase (`clb-dryrun-5`), or the stand-in `clips/evergreen-snowmen.mp3` if no live clip is ready, with the update bed. **Publish each live clip for its own slot shortly before that board.** The newest live clip wins, and playing a later slot's clip also marks the earlier live slots as done. In the sim, publishing 03, 05 and 07 all at the start made spot 03 play the spot 07 lead-in and skip boards 05 and 07.
+Live boards 03, 05, 07, 09 and 11 keep their night behavior: lead-in, then the live middle from Supabase (`clb-dryrun-5`), or the stand-in `clips/evergreen-snowmen.mp3` if no live clip is ready, with the update bed. **Publish each live clip for its own slot shortly before that board.** The newest live clip wins, and playing a later slot's clip also marks the earlier live slots as done. In the sim, publishing 03, 05 and 07 all at the start made spot 03 play the spot 07 lead-in and skip boards 05 and 07.
+
+## Starting mid-show: `DryRunStartTitle` / `DryRunStartArtist`
+To rehearse from a later point, set the start song in `helper/config.dryrun.json`:
+```json
+"DryRunStartTitle": "Silent Night",
+"DryRunStartArtist": "Cole"
+```
+- Both are case-insensitive substrings, matched against the title AND artist in `helper/track-durations.json`. Exactly one track must match. Leave both blank (`""`) to start from the top.
+- At startup the helper logs `START SONG: slot N: ...`, then marks every item and stinger pinned before that song as done (one `skipped (pinned before the start song, slot N)` line each). Everything pinned at or after it fires as in a full run.
+- Once Apple Music is playing, the helper presses Next until the start song is playing (at most `StartJumpMaxSkips`, 60). It never jumps back: if Apple Music is already past the start song, it starts from where it is.
+- Spot 10 guarantee: if the start song is past spot 10's pin, spot 10 counts as already played.
+- No match, or more than one, is an error: the helper logs `START SONG ERROR`, lists the closest matches (for example, `"Santa Claus"` alone matches four tracks: AFROPIANO, Cascada, Bieber, Here Comes Santa Claus), and exits with code 2 without starting the autopilot. Add the artist to fix it.
+- Examples: `"Mean One"` / `"Music Now"` starts at the Grinch (slot 20): SN-A, SN-B, spot 09, spot 10, spot 11, done about 17½ min after Go Live. `"Silent Night"` / `"Cole"` starts at slot 21: about 15½ min.
+- Set both back to `""` before a full rehearsal.
 
 ## What stops it
-`stop_after_last_item: true` in the dry-run list. After spot 07 the helper logs "Run of show complete" and stops. Spot 08 (`clips/show/08-intro-memo.mp3`) is the first item with no recording, so it and everything after it are left out. Nothing plays a placeholder.
+`stop_after_last_item: true` in the dry-run list. The helper stops once every item (the SN sequence included) has played and every listed stinger has played or its break has passed, so a stinger due after the last spot still fires. After spot 11 it logs "Run of show complete" and stops. Spot 12 is the first item with no recording, so it and everything after it are left out. Nothing plays a placeholder. Missing stinger placeholders (S-BS, S-JB, ...) are skipped and never stop the list.
 
 ## Keeping it current: `tools/build_dryrun_list.py`
 ```
@@ -33,7 +53,8 @@ python3 tools/build_dryrun_list.py          # regenerate helper/run-of-show.dryr
 python3 tools/build_dryrun_list.py --check  # exit 1 if the dry-run list is out of date
 ```
 - It walks the night list in order and keeps each item whose own clip exists: `file` for canned spots, `leadin` for live boards. A canned `fallback` stand-in does not count.
-- It stops at the first item whose clip is missing.
+- It stops at the first item whose clip is missing. The SN item (`kind: "sn"`) counts as recorded only when both `sn_a` and `sn_b` exist.
+- Missing stinger placeholders are skipped (listed in the `_comment`), never a stop.
 - It keeps every stinger whose file exists and whose break comes before that first missing item.
 - It copies items verbatim, so pinned breaks and the live-board keys stay the same as the night list. It sets `stop_after_last_item: true`.
 - The EventKey stays in `config.dryrun.json` (`clb-dryrun-5`), so nothing here can play on Dec 18.
@@ -42,7 +63,10 @@ python3 tools/build_dryrun_list.py --check  # exit 1 if the dry-run list is out 
 ## Checks
 - `pwsh -NoProfile -File tools/check_pins.ps1 -RunOfShow helper/run-of-show.dryrun.json`
 - `pwsh -NoProfile -File tools/sim_full_dryrun.ps1` (no live clips: boards use the stand-in)
-- `pwsh -NoProfile -File tools/sim_full_dryrun.ps1 -LiveSlots 03,05,07` (a live clip published before each board)
+- `pwsh -NoProfile -File tools/sim_full_dryrun.ps1 -LiveSlots 03,05,07,09,11` (a live clip published before each board)
+- `pwsh -NoProfile -File tools/sim_full_dryrun.ps1 -StartTitle "Mean One" -StartArtist "Music Now"` (start song; also `-StartTitle "Silent Night" -StartArtist Cole`)
+- `pwsh -NoProfile -File tools/sim_full_dryrun.ps1 -BingoEarly` (1st bingo before spot 10: spot 10 plays ducked right before the bingo clip)
+- `python3 -m unittest discover -s tools/tests` (includes the dry-run list builder tests)
 - The older `tools/sim_dryrun.ps1` stops simulating after 28 min, so it no longer reaches the end of the dry run. It still checks spots 1–4 and the early stingers.
 
 ## For Jeff
@@ -51,4 +75,4 @@ cd <dj-santa folder>
 git pull
 helper\Start-DryRun.bat
 ```
-Then play Apple Music from track 2, Somewhere in My Memory (John Williams). `Start-DryRun.bat` always starts fresh (`-ResetState`), so no manual state reset is needed. Press Q in the helper window to quit.
+Then play Apple Music from track 2, Somewhere in My Memory (John Williams). With a start song set, just press play; the helper skips ahead to it. `Start-DryRun.bat` always starts fresh (`-ResetState`), so no manual state reset is needed. Press Q in the helper window to quit.

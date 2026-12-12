@@ -164,6 +164,21 @@
       ]
     },
     {
+      "id": "SN",
+      "kind": "sn",
+      "type": "silent-night-bit",
+      "mode": "duck",
+      "song": {
+        "title": "Silent Night",
+        "artist": "Nat King Cole"
+      },
+      "sn_a": "clips/final/sn-a.mp3",
+      "sn_b": "clips/final/sn-b.mp3",
+      "snb_start_seconds": 16.5,
+      "skip_lead_seconds": 1.5,
+      "_note": "SN sequence (docs/run-of-show.md, Jeff pt277u): song-triggered on Nat King Cole's Silent Night (slot 21), build stage only (SnMaxSlot), never Garrels. SN-A ducked at ~0 s, restore; SN-B voice at snb_start_seconds; Next at snb_start + real SN-B length - skip_lead_seconds with a near-instant restore (SnRestoreMs) while the SN-B tail plays over Relient K. Wall clock. Once per night. Config SnBStartSeconds / SkipLeadSeconds are the defaults; these keys override them."
+    },
+    {
       "id": "09",
       "kind": "live",
       "type": "leaderboard",
@@ -202,7 +217,8 @@
             "artist": "Music Flow Vibes"
           }
         }
-      ]
+      ],
+      "before_first_bingo": true
     },
     {
       "id": "11",

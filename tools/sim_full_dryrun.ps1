@@ -22,7 +22,10 @@ param(
     [string]$LiveSlots = '',
     [double]$PollMs = 500,
     [double]$DetectLagSec = 0.6,
-    [double]$DurationErrorSec = 0.0
+    [double]$DurationErrorSec = 0.0,
+    [string]$StartTitle = '',      # DryRunStartTitle (Jeff t282u)
+    [string]$StartArtist = '',     # DryRunStartArtist
+    [switch]$BingoEarly            # publish the 1st-bingo clip (slot 'next') before spot 10's break: spot 10 guarantee
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -39,7 +42,7 @@ $script:ClipLen = @{}
 $dry = Get-Content (Join-Path $repoSrc 'helper/run-of-show.dryrun.json') -Raw | ConvertFrom-Json
 $rels = New-Object System.Collections.Generic.List[string]
 foreach ($r in @('clips/evergreen-snowmen.mp3', 'helper/assets/update-bed.mp3')) { $rels.Add($r) }
-foreach ($it in @($dry.items)) { foreach ($k in 'file', 'fallback', 'leadin', 'standin') { if (($it.PSObject.Properties.Name -contains $k) -and $it.$k) { $rels.Add([string]$it.$k) } } }
+foreach ($it in @($dry.items)) { foreach ($k in 'file', 'fallback', 'leadin', 'standin', 'sn_a', 'sn_b') { if (($it.PSObject.Properties.Name -contains $k) -and $it.$k) { $rels.Add([string]$it.$k) } } }
 foreach ($st in @($dry.stingers)) { if ($st.file) { $rels.Add([string]$st.file) } }
 foreach ($r in ($rels | Select-Object -Unique)) {
     $p = Join-Path $repoSrc $r
@@ -53,6 +56,8 @@ $cfg = Get-Content (Join-Path $repoSrc 'helper/config.dryrun.json') -Raw | Conve
 $cfg | Add-Member -Force NoteProperty CacheDir "$work/cache"
 $cfg | Add-Member -Force NoteProperty LogDir "$work/logs"
 $cfg | Add-Member -Force NoteProperty PollIntervalMilliseconds ([int]$PollMs)
+$cfg | Add-Member -Force NoteProperty DryRunStartTitle $StartTitle
+$cfg | Add-Member -Force NoteProperty DryRunStartArtist $StartArtist
 $cfg | ConvertTo-Json -Depth 5 | Set-Content "$work/config.json"
 $EventKey = [string]$cfg.EventKey
 
@@ -90,7 +95,7 @@ $ResetState = $true
 $tbl = (Get-Content (Join-Path $repoSrc 'helper/track-durations.json') -Raw | ConvertFrom-Json).tracks
 $script:Playlist = @()
 $dropList = @($DropSlots.Split(',') | Where-Object { $_ } | ForEach-Object { [int]$_ })
-foreach ($t in @($tbl | Select-Object -First 22)) {
+foreach ($t in @($tbl | Select-Object -First 31)) {
     if ($dropList -contains [int]$t.slot) { continue }
     $title = if ($t.PSObject.Properties.Name -contains 'catalog_title') { $t.catalog_title } else { $t.title }
     $artist = if ($t.PSObject.Properties.Name -contains 'catalog_artist') { $t.catalog_artist } else { $t.artist }
@@ -314,7 +319,9 @@ $script:Config = Read-Config -Path "$work/config.json"
 $script:IsDryRun = $false
 $script:LogPath = "$work/logs/sim.log"
 $script:StartedAt = $script:Now; $script:LastTrackChangeAt = $script:Now
-Read-RunOfShow; Read-State; Sync-MissingCanned; Read-TrackDurations; Start-TelemetryWorker
+Read-RunOfShow; Read-State; Sync-MissingCanned; Read-TrackDurations
+if (-not (Initialize-StartSong)) { "START SONG ERROR (see log):"; Get-Content "$work/logs/sim.log" | Select-Object -Last 8; exit 2 }
+Start-TelemetryWorker
 $script:SessionApiOk = $true; $script:TimelineTypeOk = $true; $script:VolumeApiOk = $true
 
 $FakeLiveClip = Join-Path $repoSrc 'clips/raw/spot-03-live-SAMPLE.mp3'
@@ -351,10 +358,11 @@ $script:LoopLastSync = $script:Now; $script:LoopLastStatus = $script:Now
 $hasLoopFn = [bool](Get-Command Invoke-LoopIteration -ErrorAction SilentlyContinue)
 $liveList = @($LiveSlots.Split(',') | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 # Each live clip is published shortly before its own board (a newer later-slot clip would supersede earlier ones).
-$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'Santa Clause Is Coming*' }
+$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'Santa Clause Is Coming*'; '09' = "I'm Getting Nuttin*"; '11' = 'Here Comes Santa Claus*' }
+if ($BingoEarly) { $liveList += 'next'; $publishSong['next'] = "It's The Most Wonderful*" }
 $publishedSlots = @{}
 Sync-LiveClips
-$end = $script:T0.AddMinutes(75)
+$end = $script:T0.AddMinutes(110)
 while ($script:Now -lt $end) {
     if ($script:MStatus -eq 'Paused' -and $script:Now -ge $script:T0 -and $script:SongIx -eq $startIx -and $script:Pos -eq 0) { $script:MStatus = 'Playing'; Song-Started; $script:NoLag[$startIx] = $true; Ev ("[jeff] GO LIVE: play pressed on {0}" -f $script:Playlist[$startIx].T) }
     if ($script:Running) {
@@ -376,7 +384,7 @@ foreach ($v in $script:Voice) {
     "  {0} voice {1,-5} {2,-30} on '{3}' at {4:n2}s ({5:n2}s before its end), music {6} level {7:n2}" -f (Rel $v.At), $v.Kind, $v.Name, $v.Song, $v.Pos, $v.Left, $v.Music, $v.Duck
 }
 $log = Get-Content "$work/logs/sim.log"
-$log | Where-Object { $_ -match 'stinger|WARNING|skipped|stand-in|complete|stopping|split live|live clip|lead-in|pause' } | ForEach-Object { '  log: ' + ($_ -replace '^\S+ \S+ ', '') }
+$log | Where-Object { $_ -match 'SN|START|stinger|WARNING|skipped|stand-in|complete|stopping|split live|live clip|lead-in|pause' } | ForEach-Object { '  log: ' + ($_ -replace '^\S+ \S+ ', '') }
 $want = @()
 foreach ($st in @($dry.stingers)) { if ($st.id -eq 'S-SH') { $want += 'stinger:S-SH' } }
 $want += '01'
@@ -397,16 +405,41 @@ if ($script:Violations.Count -gt 0) { "BED/MUSIC VIOLATIONS:"; $script:Violation
 
 $starts = @($script:Voice | Where-Object { $_.Kind -eq 'start' })
 $expect = New-Object System.Collections.Generic.List[object]
-$expect.Add(@('santa-handoff.mp3', 'Somewhere in My Memory*'))
-$expect.Add(@('spot-01-opener.mp3', 'The Christmas Song*'))
-$expect.Add(@('stinger-faith-noel.mp3', 'Faith Noel*'))
-$expect.Add(@('spot-02-santa-back.mp3', 'We Wish You a Merry Christmas*'))
-$expect.Add(@('stinger-run-run-rudolph.mp3', 'Jingle Bell Rock*'))
-foreach ($b in @(@('03', 'spot-03-leadin.mp3', 'Run Run Rudolph*'), @('05', 'spot-05-leadin.mp3', 'I Saw Three Ships*'), @('07', 'spot-07-leadin.mp3', 'Santa Clause Is Coming*'))) {
-    if ($b[0] -eq '05') { $expect.Add(@('stinger-afropiano.mp3', 'Deck The Halls*')); $expect.Add(@('04-intro-door-code.mp3', 'Santa Claus Is Comin to Town*')) }
-    if ($b[0] -eq '07') { $expect.Add(@('stinger-all-i-want.mp3', 'Deck the Halls*')); $expect.Add(@('06-evergreen-rudolph.mp3', 'All I Want For Christmas*')) }
-    $expect.Add(@($b[1], $b[2]))
-    if ($liveList -contains $b[0]) { $expect.Add(@("$($b[0])-*", '')) } else { $expect.Add(@('evergreen-snowmen.mp3', '')) }
+# Master schedule (file, song the voice starts on, playlist slot of that song). Filtered by the start song.
+$master = New-Object System.Collections.Generic.List[object]
+function M([string]$f, [string]$song, [int]$slot) { $master.Add(@($f, $song, $slot)) }
+function Board([string]$id, [string]$f, [string]$song, [int]$slot) { M $f $song $slot; if ($liveList -contains $id) { M "$id-*" '' $slot } else { M 'evergreen-snowmen.mp3' '' $slot } }
+M 'santa-handoff.mp3' 'Somewhere in My Memory*' 2; M 'spot-01-opener.mp3' 'The Christmas Song*' 3; M 'stinger-faith-noel.mp3' 'Faith Noel*' 4
+M 'spot-02-santa-back.mp3' 'We Wish You a Merry Christmas*' 5; M 'stinger-run-run-rudolph.mp3' 'Jingle Bell Rock*' 6
+Board '03' 'spot-03-leadin.mp3' 'Run Run Rudolph*' 7; M 'stinger-afropiano.mp3' 'Deck The Halls*' 9; M '04-intro-door-code.mp3' 'Santa Claus Is Comin to Town*' 10
+Board '05' 'spot-05-leadin.mp3' 'I Saw Three Ships*' 12; M 'stinger-all-i-want.mp3' 'Deck the Halls*' 13; M '06-evergreen-rudolph.mp3' 'All I Want For Christmas*' 14
+Board '07' 'spot-07-leadin.mp3' 'Santa Clause Is Coming*' 16; M '08-intro-memo.mp3' 'NUTCRACKER MARCH*' 18; M 'stinger-grinch.mp3' 'Sleigh Ride*' 19
+M 'sn-a.mp3' 'Silent Night*' 21; M 'sn-b.mp3' 'Silent Night*' 21
+Board '09' 'spot-09-leadin.mp3' "I'm Getting Nuttin*" 22
+if ($BingoEarly) { M '10-evergreen-maverick.mp3' "It's The Most Wonderful*" 23; M 'next-*' '' 23 }
+else { M '10-evergreen-maverick.mp3' 'Santa Claus Is Coming To Town*' 24; Board '11' 'spot-11-leadin.mp3' 'Here Comes Santa Claus*' 26 }
+$startSlot = $(if ($null -ne $script:StartJump) { [int]$script:StartJump.Slot } else { 0 })
+foreach ($m in $master) { if ([int]$m[2] -ge $startSlot) { $expect.Add(@($m[0], $m[1])) } }
+"  start slot: $startSlot; expected voice starts: $($expect.Count)"
+# SN timing: SN-A near 0 s, SN-B voice at SnBStartSeconds, Next at SnBStart + D - SkipLead (song clock).
+$snb = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq 'sn-b.mp3' })
+$sna = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq 'sn-a.mp3' })
+if ($startSlot -le 21) {
+    if ($sna.Count -ne 1 -or $snb.Count -ne 1) { $fails.Add("SN-A/SN-B starts: $($sna.Count)/$($snb.Count) (want 1/1)") }
+    else {
+        "  SN-A starts at Silent Night {0:n2}s; SN-B at {1:n2}s (want {2:n1})" -f $sna[0].Pos, $snb[0].Pos, $script:Config.SnBStartSeconds
+        if ($sna[0].Pos -gt 3.0) { $fails.Add(("SN-A started {0:n2}s into Silent Night (want ~0)" -f $sna[0].Pos)) }
+        # The helper times SN-B from the song start it SAW (title-change detection; the sim's lag is DetectLagSec + a poll),
+        # so SN-B lands up to ~1.5 s after SnBStartSeconds of real audio. Calibrate SnBStartSeconds on the desk.
+        $dl = $snb[0].Pos - [double]$script:Config.SnBStartSeconds
+        if ($dl -lt -0.3 -or $dl -gt 1.6) { $fails.Add(("SN-B started at {0:n2}s (want {1:n1} -0.3/+1.6)" -f $snb[0].Pos, $script:Config.SnBStartSeconds)) }
+        $skipLog = @($log | Where-Object { $_ -match 'SN SKIP' })
+        if ($skipLog.Count -ne 1) { $fails.Add("SN SKIP logged $($skipLog.Count) times (want 1)") } else { '  ' + ($skipLog[0] -replace '^\S+ \S+ ', '') }
+        $snbEnd = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and $_.Name -eq 'sn-b.mp3' })
+        if ($snbEnd.Count -eq 1 -and $snbEnd[0].Song -notlike "I'm Getting Nuttin*") { $fails.Add("SN-B tail ended on '$($snbEnd[0].Song)' (want Nuttin')") }
+        if ($snbEnd.Count -eq 1) { "  SN-B tail ends {0:n2}s into '{1}' at music level {2:n2}" -f $snbEnd[0].Pos, $snbEnd[0].Song, $snbEnd[0].Duck }
+        if ($snbEnd.Count -eq 1 -and $snbEnd[0].Duck -lt 0.99) { $fails.Add(("music level under the SN-B tail is {0:n2} (want 1.0 after the skip)" -f $snbEnd[0].Duck)) }
+    }
 }
 if ($starts.Count -ne $expect.Count) { $fails.Add("voice starts: $($starts.Count) (want $($expect.Count))") }
 for ($i = 0; $i -lt [Math]::Min($starts.Count, $expect.Count); $i++) {
