@@ -112,7 +112,7 @@
       "source": "clips/raw/santa-handoff-jeff.mp3",
       "example": false,
       "text": "HO HO HO. You're listening to N-P-O-L-E radio. We're your home for the season's smoothest sounds. Santa needs a quick break. But don't you touch that dial. This next one should really get your chestnuts roasting.",
-      "status": "Jeff-provided (Dec 11, pt226u), made by Jeff with the ElevenLabs v4 model; 0 credits spent here. Plays between Somewhere in My Memory and The Christmas Song; must end by 10 s into Cole. Master is gain only. Not wired into the night list yet (helper skips stingers while the opener is pending). Pending Jeff's listen.",
+      "status": "Jeff-provided (Dec 11, pt226u), made by Jeff with the ElevenLabs v4 model; 0 credits spent here. Plays between Somewhere in My Memory and The Christmas Song; must end by 10 s into Cole. Light-limited master -19.1 LUFS (Jeff pt229u); unlimited alternate clips/raw/santa-handoff-unlimited.mp3. Wired as stinger S-SH in helper/run-of-show.json (before_end_seconds 10.5, duck_level 0.28). Pending Jeff's listen.",
       "marked_text": "[sleepy drowsy voice] HO HO HO. <break time=\"1s\" /> [bored] You're listening to N-P-O-L-E radio. <break time=\"1.5s\" /> [tired] We're your home for the season's smoothest sounds. <break time=\"1s\" /> Santa needs a quick break. <break time=\"1s\" /> [bored] But don't you touch that dial. [sighing] This next one should really get your chestnuts roasting.",
       "voice": "Santa (Jeff-provided), ElevenLabs v4 model (supports audio tags)"
     }

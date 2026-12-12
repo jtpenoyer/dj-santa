@@ -1167,6 +1167,7 @@ function Read-RunOfShow {
             To         = $(if ($null -ne (Get-Prop $st 'break' $null)) { (Get-Prop (Get-Prop $st 'break' $null) 'to' $null) } else { $null })
             BeforeEnd  = [double](Get-Prop $st 'before_end_seconds' 10)
             Mode       = (Normalize-PlayMode ([string](Get-Prop $st 'mode' '')) 'duck')
+            DuckLevel  = (Get-Prop $st 'duck_level' $null)   # optional per-stinger duck depth (Jeff pt229u); $null = DuckLevel
         }
     }
     $script:Stingers = $stingers
@@ -1792,6 +1793,7 @@ function Test-DueAtSongEnd {
     $it = Get-PinnedItem
     if ($null -eq $it) {
         $script:PinNote = ''
+        if ($null -ne (Get-PendingOpener)) { return $false }   # opener pending: spot 1 waits for its marker, not this song end
         return (Test-SpotDueAtNextBoundary -AheadSeconds ([Math]::Max(0.0, $Remaining)))
     }
     return (Test-PinnedAtSongEnd -Item $it -Snap $Snap)
@@ -1876,6 +1878,7 @@ function Get-DueStinger {
         $plan = New-Plan -Files @($path) -Label ("stinger {0}: {1}" -f $st.Id, (Split-Path -Leaf $path)) -Action 'stinger'
         $plan.Mode = $st.Mode
         $plan.CannedId = 'stinger:' + $st.Id
+        if ($null -ne $st.DuckLevel) { $plan | Add-Member -NotePropertyName DuckLevel -NotePropertyValue ([double]$st.DuckLevel) -Force }
         return $plan
     }
     return $null
@@ -3138,6 +3141,12 @@ function Invoke-Spot {
     }
     $how = ''
     $played = $false
+    $duckLevel = [double]$script:Config.DuckLevel
+    $planDuck = Get-Prop $plan 'DuckLevel' $null
+    if ($null -ne $planDuck) {
+        $duckLevel = [Math]::Min(1.0, [Math]::Max(0.05, [double]$planDuck))
+        Write-DjLog ("  duck override for this clip: music to {0:n0}% (standard {1:n0}%)" -f (100.0 * $duckLevel), (100.0 * [double]$script:Config.DuckLevel))
+    }
     $voiceVol = [double]$script:Config.Volume
     $opened = @()
     $bedOn = $false
@@ -3173,13 +3182,13 @@ function Invoke-Spot {
         if ($script:IsDryRun) {
             if ($mode -eq 'duck' -or $earlySplit) {
                 $voiceVol = [double]$script:Config.DuckVoiceVolume
-                Write-DjLog ("  DRY RUN: would duck the browser to {0:n0}% (no volume change, music keeps playing)." -f (100.0 * [double]$script:Config.DuckLevel))
+                Write-DjLog ("  DRY RUN: would duck the browser to {0:n0}% (no volume change, music keeps playing)." -f (100.0 * $duckLevel))
             } else {
                 Write-DjLog "  DRY RUN: would pause the browser, play this clip, then fade back in."
             }
         } elseif ($mode -eq 'duck' -or $earlySplit) {
             if (Enter-BrowserVolume) {
-                $duck = [double]$script:Config.DuckLevel
+                $duck = $duckLevel
                 Invoke-VolumeFade -FromFactor 1.0 -TargetFactor $duck -Ms ([int]$script:Config.FadeDownMs) -Label ("down to {0:n0}%" -f (100.0 * $duck))
                 if ($script:Running -and [int]$script:Config.PreRollMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.PreRollMs) }
                 $voiceVol = [double]$script:Config.DuckVoiceVolume
@@ -3290,7 +3299,7 @@ function Invoke-Spot {
             # Duck mode, still playing: short tail, then fade back up.
             if ([int]$script:Config.TailMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.TailMs) }
             if ($script:Running) {
-                Invoke-VolumeFade -FromFactor ([double]$script:Config.DuckLevel) -TargetFactor 1.0 -Ms ([int]$script:Config.FadeUpMs) -Label 'up to original'
+                Invoke-VolumeFade -FromFactor $duckLevel -TargetFactor 1.0 -Ms ([int]$script:Config.FadeUpMs) -Label 'up to original'
             }
         }
     } catch {
@@ -3490,6 +3499,26 @@ function Step-Autopilot {
         $waitFrom = $script:StartedAt
         if ($null -ne $script:FirstPlayingAt) { $waitFrom = $script:FirstPlayingAt }
         if ($null -eq $script:FirstPlayingAt -or ($now - $waitFrom).TotalMinutes -lt [double]$script:Config.OpenerMaxWaitMinutes) {
+            # Santa handoff (Jeff pt229u): while spot 1 waits for the opener marker, a stinger pinned to a
+            # pre-show song (not the opener song itself) may fire. One-shot via consumed 'stinger:<id>'.
+            # Nothing here touches the opener state (OpenerSeenAt, consumed items).
+            if ($snap.Status -eq 'Playing' -and $snap.Key -and -not (Test-TrackMatch -Snap $snap -Trigger $openerItem.Trigger)) {
+                $preRem = $null
+                if ([bool]$script:Config.EarlyStartEnabled -and $null -ne $script:Track -and $script:Track.Valid -and $script:Track.Key -eq $snap.Key -and $null -ne $script:Track.Duration) {
+                    $preRem = [double]$script:Track.Duration - [double]$script:Track.PlayedSec
+                } elseif ([bool]$script:Config.UseTimelineForTrackEnd -and $snap.HasTimeline) {
+                    $preRem = $snap.EndSec - $snap.PositionSec
+                }
+                if ($null -ne $preRem) {
+                    if (Test-StingerNear -Snap $snap -Remaining $preRem -Window ([double]$script:Config.FineWindowSeconds)) { $script:FineWait = $true }
+                    $preSt = Get-DueStinger -Snap $snap -Remaining $preRem
+                    if ($null -ne $preSt) {
+                        $script:EarlyCancelled = $false
+                        Invoke-Spot -Reason ("stinger (pre-show, opener pending), {0:n1}s left" -f $preRem) -Plan $preSt -SongEndAt $now.AddSeconds([Math]::Max(0.0, $preRem))
+                        return
+                    }
+                }
+            }
             $script:DueSince = $null
             $script:PausedSince = $null
             return

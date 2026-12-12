@@ -343,6 +343,24 @@
   ],
   "stingers": [
     {
+      "id": "S-SH",
+      "file": "clips/final/santa-handoff.mp3",
+      "break": {
+        "from": {
+          "title": "Somewhere in My Memory",
+          "artist": "John Williams"
+        },
+        "to": {
+          "title": "The Christmas Song",
+          "artist": "Nat King Cole"
+        }
+      },
+      "before_end_seconds": 10.5,
+      "mode": "duck",
+      "duck_level": 0.28,
+      "_note": "Santa handoff (Jeff pt226u, pt229u): Jeff-provided Santa clip (ElevenLabs v4, made by Jeff; 0 credits here), played between Somewhere in My Memory and The Christmas Song; must end by 10 s into Cole. Fires during the opener wait (helper fix, Jeff pt229u green light): voice starts 10.5 s before Somewhere ends (63.973 s); the 18.78 s file ends about 8.3 s into Cole, audio ends about 8.0 s in. Ducked deeper than standard stingers for this clip only: duck_level 0.28 (music to 28%, -11.1 dB) vs DuckLevel 0.40 (40%, -8.0 dB). Light-limited master -19.1 LUFS, LRA 7.1, TP -1.8 (Jeff: Santa sleepy/quieter is fine); unlimited alternate clips/raw/santa-handoff-unlimited.mp3. Pending Jeff's listen."
+    },
+    {
       "id": "S-FN",
       "file": "clips/final/stinger-faith-noel.mp3",
       "break": {
