@@ -1147,6 +1147,7 @@ function Read-RunOfShow {
         LiveSlot        = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'live_slot' '15')
         SignoffFile     = [string](Get-Prop (Get-Prop (Get-Prop $ros 'finale' $null) 'signoff' $null) 'file' '')
         SignoffFallback = [string](Get-Prop (Get-Prop (Get-Prop $ros 'finale' $null) 'signoff' $null) 'fallback' '')
+        Reaction        = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'reaction' '')   # Elf King chimney reaction, played right before the sign-off (Jeff t280u)
         Mode            = (Normalize-PlayMode ([string](Get-Prop (Get-Prop $ros 'finale' $null) 'mode' '')) (Get-DefaultPlayMode 'finale'))
     }
     $spares = @()
@@ -1220,6 +1221,7 @@ function Sync-MissingCanned {
     }
     if ([bool]$script:Config.UpdateBedEnabled -and [string]$script:Config.UpdateBedFile) { $files += [string]$script:Config.UpdateBedFile }
     if ($script:Finale.SignoffFile) { $files += $script:Finale.SignoffFile }
+    if ($script:Finale.Reaction) { $files += $script:Finale.Reaction }
     foreach ($sp in $script:Spares) { if ($sp.File) { $files += $sp.File } }
     $got = 0
     foreach ($rel in $files) {
@@ -2330,6 +2332,9 @@ function Get-SpotPlan {
         $label = 'FINALE: '
         if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0} + " -f $finalClip.Name) }
         else { $label += '(no final live clip, sign-off only) ' }
+        $reaction = $null
+        if ($script:Finale.Reaction) { $reaction = Get-CannedPath $script:Finale.Reaction '' }
+        if ($reaction) { $files += $reaction; $label += 'chimney reaction + ' }
         $signoff = Get-CannedPath $script:Finale.SignoffFile $script:Finale.SignoffFallback
         if ($signoff) { $files += $signoff; $label += 'sign-off' }
         $plan = New-Plan -Files $files -Label $label -Action 'finale'

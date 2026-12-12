@@ -168,6 +168,10 @@
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/spot-09-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -205,6 +209,10 @@
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/spot-11-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -322,6 +330,7 @@
   ],
   "finale": {
     "live_slot": "15",
+    "reaction": "clips/final/signoff-chimney-reaction.mp3",
     "signoff": {
       "file": "clips/show/15-signoff.mp3",
       "fallback": "clips/signoff.mp3"

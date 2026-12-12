@@ -210,6 +210,56 @@
         "master": "clips/raw/sn-b-take1-master.mp3",
         "sample": "clips/raw/sn-ab-assembled-SAMPLE-take1.mp3"
       }
+    },
+    {
+      "id": "spot-09-leadin",
+      "type": "live-leadin",
+      "night_id": "09",
+      "output": "clips/final/spot-09-leadin.mp3",
+      "raw": "clips/raw/spot-09-leadin.mp3",
+      "example": false,
+      "text": "Naughty list update... My name went from pencil to PEN. Rude. Accurate. And Santa's gone REAL quiet...",
+      "marked_text": "Naughty list update... My name went from pencil to PEN. <break time=\"0.4s\" /> Rude. <break time=\"0.3s\" /> Accurate. <break time=\"0.5s\" /> And Santa's gone REAL quiet...",
+      "status": "FINAL (Jeff t280u/t281u, Dec 11). Recorded Dec 11 (Jeff pt277u, one take, 68 billed). Dry master 9.77 s, -16.4 LUFS, TP -1.7. Lead-in only; the live middle is generated on the night. Split board: Nuttin' into Thomas Rhett Most Wonderful Time. Replaces the old 'eyeing my playlist' text."
+    },
+    {
+      "id": "spot-10-top-gun",
+      "type": "canned-spot",
+      "night_id": "10",
+      "output": "clips/final/spot-10-top-gun.mp3",
+      "night_path": "clips/show/10-evergreen-maverick.mp3",
+      "raw": "clips/raw/spot-10-top-gun.mp3",
+      "example": false,
+      "text": "Tower, we have a problem. The big guy called in air support, and Blitzen thinks he's Maverick. Turns out movie night was TOP GUN. Flight jacket. Aviators. Uh-huh. What's next? Four-G inverted dives with Russian Migs? Someone has had a bit too much egg nog...",
+      "marked_text": "Tower, we have a problem. <break time=\"0.8s\" /> The big guy called in air support, and Blitzen thinks he's Maverick. Turns out movie night was TOP GUN. <break time=\"0.8s\" /> Flight jacket. Aviators. <break time=\"0.5s\" /> Uh-huh. <break time=\"0.3s\" /> What's next? Four-G inverted dives with Russian Migs? <break time=\"0.5s\" /> Someone has had a bit too much egg nog...",
+      "sfx": "clips/sfx/knob-jiggle.mp3 looped bed, highpass 70, -16 dB, 0.5 s lead before the first word, sidechain-ducked (thr 0.05, ratio 8, attack 10, release 200), 0.12 s fade-in, 0.4 s fade-out at the end; no limiter; whole mix -0.3 dB static gain",
+      "status": "Take 2 FINAL (Jeff t280u/t281u, Dec 11). Take 2 recorded Dec 11 (Jeff t279u: break after 'Aviators.' 0.3 s -> 0.5 s; one take, 156 billed). Master 22.94 s, -16.7 LUFS, TP -2.0, = night path clips/show/10-evergreen-maverick.mp3. Migs said as a word. Take 1 (pt277u, 156 billed; a stray syllable after 'Aviators.') kept as clips/raw/spot-10-top-gun-take1.mp3 and clips/raw/spot-10-top-gun-take1-final.mp3.",
+      "earlier_take1": {
+        "marked_text": "Tower, we have a problem. <break time=\"0.8s\" /> The big guy called in air support, and Blitzen thinks he's Maverick. Turns out movie night was TOP GUN. <break time=\"0.8s\" /> Flight jacket. Aviators. <break time=\"0.3s\" /> Uh-huh. <break time=\"0.3s\" /> What's next? Four-G inverted dives with Russian Migs? <break time=\"0.5s\" /> Someone has had a bit too much egg nog...",
+        "raw": "clips/raw/spot-10-top-gun-take1.mp3",
+        "master": "clips/raw/spot-10-top-gun-take1-final.mp3"
+      }
+    },
+    {
+      "id": "spot-11-leadin",
+      "type": "live-leadin",
+      "night_id": "11",
+      "output": "clips/final/spot-11-leadin.mp3",
+      "raw": "clips/raw/spot-11-leadin.mp3",
+      "example": false,
+      "text": "Mrs. Claus has been sighted on her way to the studio... With a CROWBAR. And Santa has stopped knocking. This is SO much worse.",
+      "marked_text": "Mrs. Claus has been sighted on her way to the studio... <break time=\"0.4s\" /> With a CROWBAR. <break time=\"0.5s\" /> And Santa has stopped knocking. <break time=\"1.0s\" /> This is SO much worse.",
+      "status": "FINAL (Jeff t280u/t281u, Dec 11). Recorded Dec 11 (Jeff pt277u, one take, 80 billed). Dry master 10.48 s, -16.3 LUFS, TP -1.7. Lead-in only. Split board: Here Comes Santa Claus into Ben Rector Rudolph. No knob bed."
+    },
+    {
+      "id": "signoff-chimney-reaction",
+      "type": "signoff-reaction",
+      "output": "clips/final/signoff-chimney-reaction.mp3",
+      "raw": "clips/raw/signoff-chimney-reaction.mp3",
+      "example": false,
+      "text": "Wait... the booth has a CHIMNEY? Of course it does. It's the North Pole. EVERYTHING has a chimney. Honestly... not sure how I didn't see that coming.",
+      "marked_text": "Wait... the booth has a CHIMNEY? <break time=\"0.5s\" /> Of course it does. It's the North Pole. EVERYTHING has a chimney. <break time=\"0.5s\" /> Honestly... not sure how I didn't see that coming.",
+      "status": "FINAL (Jeff t280u/t281u, Dec 11). Recorded Dec 11 (Jeff pt277u, one take, 86 billed). Dry master 9.53 s, -16.3 LUFS, TP -1.7. Plays after Jeff's Santa chimney clip (not made yet), before the sincere sign-off: run-of-show finale 'reaction' key."
     }
   ]
 }
