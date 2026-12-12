@@ -113,7 +113,7 @@ Each spot and stinger fires at a fixed planned song break: it starts 5.9 s (`Ear
 | Spot 8 | Music Now (phonk): NUTCRACKER MARCH | Pentatonix: Sleigh Ride | 0:53:21 | canned |
 | S-GR stinger | Pentatonix: Sleigh Ride | Music Now (trap): You're A Mean One Mr. Grinch! | 0:55:38 | placeholder |
 | Spot 9 | Relient K: I'm Getting Nuttin' for Christmas | Thomas Rhett: It's The Most Wonderful Time Of The Year | 0:59:42 | live board |
-| S-BS stinger | Thomas Rhett: It's The Most Wonderful Time Of The Year | Justin Bieber: Santa Claus Is Coming To Town | 1:03:17 | placeholder |
+| S-BS stinger | Thomas Rhett: It's The Most Wonderful Time Of The Year | Justin Bieber: Santa Claus Is Coming To Town | 1:03:17 | approved, not recorded |
 | Spot 10 | Justin Bieber: Santa Claus Is Coming To Town | Music Flow Vibes: Feliz Navidad (Deep House Remix) | 1:06:52 | canned |
 | Spot 11 | Music Now (trap): Here Comes Santa Claus | Ben Rector: Rudolph the Red-Nosed Reindeer | 1:12:50 | live board |
 | Spot 12, break A | Lindsey Stirling & Egzod: Carol of the Bells (Egzod Version) | Kelly Clarkson: Underneath the Tree | late-bingo night only | canned; the nominal night never reaches it |
@@ -1096,3 +1096,4 @@ Dated history of older script versions.
 - 2026-12-11 (evening): **Bed missing in the SN hold (Jeff pt286u) and spot 9 pause (Jeff t287u).**
   - Bed: the SN sequence started the update bed but never set `$script:SpotTickBed`, so the clip ticks never advanced the bed's 450 ms fade-in. The bed sat at about 36% of the paused-board level under SN-A and the hold, and under SN-B it stayed at 0 (started at the scratch, never faded in). Fixed: the SN sequence now enables the bed tick for SN-A and SN-B, and logs `SN BED [...]` levels during the hold. No timing changed.
   - Spot 9: the sims (Sleigh Ride start, with and without a live 09 clip) do not reproduce the missed pause. Safeguards added: the split pause checks that Apple Music stopped and retries (then the media key); before the live/stand-in part, if Apple Music is still Playing, it is muted and paused immediately; at the board end, if music is Paused with no resume handle, it is resumed. Log lines `split: PAUSE decision`, `board part N: ...`, `board end: RESUME decision`. The Grinch/Sleigh-start sim asserts the music is Paused during spot 9's board and Playing again after it.
+- 2026-12-11 (night): **S-BS approved (Jeff t291u), not recorded.** Script: "Up next... Santa Claus is coming to town? <break time="0.4s" /> Who approved this song?! <break time="0.5s" /> Oh. Me. I did. I'd skip it out of spite but... IT'S BIEBER!" Target `clips/final/stinger-bieber-santa.mp3`. Also confirmed on Jeff's desk (t289u/t290u): SN bit timing and bed nailed; spot 9 pause works.
