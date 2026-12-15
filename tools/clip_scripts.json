@@ -271,7 +271,7 @@
       "example": false,
       "marked_text": "Blitzen just radioed the tower for a flyby... <break time=\"0.3s\" /> NEGATIVE BLITZEN. The pattern is full! <break time=\"1.2s\" /> AND... There you go... He buzzed us anyway... <break time=\"0.3s\" /> Now, Dasher wants a call sign. <break time=\"0.5s\" /> FINE! <break time=\"0.3s\" /> You're Tinsel! <break time=\"0.3s\" /> Cards up, people!",
       "sfx": "clips/sfx/jet-flyby.mp3 (2.04 s, stereo, L to R) mixed in stereo at 6.99 s into the 1.2 s break right after 'The pattern is full!' (the break measured 1.51 s at -30 dB, 6.87 to 8.38 s; same 0.13 s offset after the break start as take 2); highpass 70 and -8 dB static gain on the SFX only; no limiter, no ducking; voice dual-mono. Master 19.04 s stereo",
-      "status": "Take 3 recorded, pending Jeff FINAL (Jeff t308u; one take, 133 billed). Mastered 19.04 s stereo, -13.6 LUFS integrated (the flyby at -8 dB lifts it), peak -2.0 dB, = night path clips/show/12-evergreen-pattern-full.mp3 (same file as clips/final/spot-12-pattern-full.mp3). Raw voice 18.76 s (clips/raw/spot-12-pattern-full.mp3 = take 3, also clips/raw/spot-12-pattern-full-take3.mp3 and -take3-master.mp3). Takes 1 and 2 are backups (take 2 mix: clips/raw/spot-12-pattern-full-take2-mix.mp3). Billed: take 1 110, take 2 127, take 3 133 (370 total). Whisper heard 'Your tinsel' for 'You're Tinsel' (homophone).",
+      "status": "Take 3 FINAL (Jeff t312u, Dec 14: 'good for now'; may revisit). Take 3 recorded (Jeff t308u; one take, 133 billed). Mastered 19.04 s stereo, -13.6 LUFS integrated (the flyby at -8 dB lifts it), peak -2.0 dB, = night path clips/show/12-evergreen-pattern-full.mp3 (same file as clips/final/spot-12-pattern-full.mp3). Raw voice 18.76 s (clips/raw/spot-12-pattern-full.mp3 = take 3, also clips/raw/spot-12-pattern-full-take3.mp3 and -take3-master.mp3). Takes 1 and 2 are backups (take 2 mix: clips/raw/spot-12-pattern-full-take2-mix.mp3). Billed: take 1 110, take 2 127, take 3 133 (370 total). Whisper heard 'Your tinsel' for 'You're Tinsel' (homophone).",
       "text": "Blitzen just radioed the tower for a flyby... NEGATIVE BLITZEN. The pattern is full! AND... There you go... He buzzed us anyway... Now, Dasher wants a call sign. FINE! You're Tinsel! Cards up, people!",
       "earlier_take1": {
         "text": "Blitzen just radioed the tower for a flyby. NEGATIVE BLITZEN. The pattern is full. AND... He buzzed us anyway... And now Dasher wants a call sign. Fine... you're Tinsel. Cards up, people!",
@@ -297,7 +297,7 @@
       "raw": "clips/raw/stinger-bieber-santa.mp3",
       "example": false,
       "marked_text": "Up next... Santa Claus is coming to town? <break time=\"0.4s\" /> Who approved this song?! <break time=\"0.5s\" /> Oh. <break time=\"0.5s\" /> That was me. <break time=\"0.5s\" /> I did. <break time=\"0.3s\" /> I'd skip it out of spite but... IT'S BIEBER!",
-      "status": "recorded, pending Jeff FINAL (Jeff t297u/pt297u, Dec 11; one take, 95 billed). Dry master 12.15 s, -16.3 LUFS, TP -1.7. Ducked, fires 5 s before the end of Thomas Rhett: It's The Most Wonderful Time Of The Year, into Bieber: Santa Claus Is Coming To Town. Whisper check clean.",
+      "status": "FINAL (Jeff t312u, Dec 14: 'good for now'; may revisit). recorded (Jeff t297u/pt297u, Dec 11; one take, 95 billed). Dry master 12.15 s, -16.3 LUFS, TP -1.7. Ducked, fires 5 s before the end of Thomas Rhett: It's The Most Wonderful Time Of The Year, into Bieber: Santa Claus Is Coming To Town. Whisper check clean.",
       "text": "Up next... Santa Claus is coming to town? Who approved this song?! Oh. That was me. I did. I'd skip it out of spite but... IT'S BIEBER!"
     },
     {
@@ -325,7 +325,7 @@
       "raw": "clips/raw/spot-14-leadin.mp3",
       "example": false,
       "marked_text": "Oh NO! She's here. <break time=\"0.4s\" /> Oh! She's staring at me with her angry eyes, and she has a... <break time=\"0.4s\" /> CROWBAR! <break time=\"0.8s\" /> If you need me, I'll be under the console. Tell my pointy shoes I loved them!",
-      "status": "recorded, pending Jeff FINAL (Jeff t297u/pt297u, Dec 11; one take, 100 billed). Dry master 13.84 s, -16.3 LUFS, TP -1.8. Lead-in only. Split board: Music Now Carol Of The Bells into Sugar Plum Fairy; always followed by S-JB at the next break (Part 2 pair guarantee).",
+      "status": "FINAL (Jeff t312u, Dec 14: 'good for now'; may revisit). recorded (Jeff t297u/pt297u, Dec 11; one take, 100 billed). Dry master 13.84 s, -16.3 LUFS, TP -1.8. Lead-in only. Split board: Music Now Carol Of The Bells into Sugar Plum Fairy; always followed by S-JB at the next break (Part 2 pair guarantee).",
       "text": "Oh NO! She's here. Oh! She's staring at me with her angry eyes, and she has a... CROWBAR! If you need me, I'll be under the console. Tell my pointy shoes I loved them!"
     },
     {
