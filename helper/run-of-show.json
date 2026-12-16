@@ -335,6 +335,10 @@
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/OT2-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "any_break": true,
       "min_songs": 2
     },
@@ -352,6 +356,10 @@
       "kind": "live",
       "type": "leaderboard",
       "mode": "pause",
+      "leadin": "clips/final/OT4-leadin.mp3",
+      "standin": "clips/evergreen-snowmen.mp3",
+      "missing": "standin",
+      "bed": true,
       "any_break": true,
       "min_songs": 2
     }

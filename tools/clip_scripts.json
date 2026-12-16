@@ -364,6 +364,53 @@
         "raw": "clips/raw/stinger-jingle-bell-rock-take4.mp3",
         "master": "clips/raw/stinger-jingle-bell-rock-take4-master.mp3"
       }
+    },
+    {
+      "id": "OT1",
+      "night_id": "OT1",
+      "type": "canned-spot",
+      "output": "clips/final/OT1-overtime-candy-canes.mp3",
+      "night_path": "clips/show/OT1-overtime-candy-canes.mp3",
+      "raw": "clips/raw/OT1-overtime-candy-canes.mp3",
+      "example": false,
+      "marked_text": "Stay sharp out there bingo players! <break time=\"0.3s\" /> I'm still under the console... Still spinning bangers! <break time=\"0.4s\" /> Mrs. Claus is working on the door... and SOMETHING just landed on the roof. Probably snow. <break time=\"0.3s\" /> Elf Code, rule thirty seven... Never leave a party early. JINGLE UP!",
+      "text": "Stay sharp out there bingo players! I'm still under the console... Still spinning bangers! Mrs. Claus is working on the door... and SOMETHING just landed on the roof. Probably snow. Elf Code, rule thirty seven... Never leave a party early. JINGLE UP!",
+      "status": "Recorded, pending Jeff FINAL (Jeff t319u/pt319u, Dec 15; one take, 141 billed). Ducked overtime bit. Dry master 19.38 s mono, -16.3 LUFS, TP -1.8. Whisper: all words present."
+    },
+    {
+      "id": "OT2-leadin",
+      "night_id": "OT2",
+      "type": "live-leadin",
+      "output": "clips/final/OT2-leadin.mp3",
+      "raw": "clips/raw/OT2-leadin.mp3",
+      "example": false,
+      "marked_text": "We're in overtime! I found Santa's record collection! And used it to barricade the door! <break time=\"0.4s\" /> Momma Claus found a BIGGER crowbar. <break time=\"0.5s\" /> Weather update... The snow on the roof has boots.",
+      "text": "We're in overtime! I found Santa's record collection! And used it to barricade the door! Momma Claus found a BIGGER crowbar. Weather update... The snow on the roof has boots.",
+      "status": "Recorded, pending Jeff FINAL (Jeff t319u/pt319u, Dec 15; one take, 98 billed). Live-board lead-in. One crowbar-pry crack in the pause after 'crowbar.': crack onset 8.40 s, about 0.16 s after 'crowbar.' ends (about 8.24 s); clips/sfx/crowbar-pry.mp3 at -11 dB, highpass 70, no limiter. Master 12.77 s mono, -16.3 LUFS, TP -1.7. Whisper: all words present (one pass misheard 'Santa's record' as 'Sam's'; re-runs heard it correctly).",
+      "sfx": "clips/sfx/crowbar-pry.mp3, one hit, crack onset 8.40 s after 'crowbar.'; -11 dB, highpass 70, no limiter; mono."
+    },
+    {
+      "id": "OT3",
+      "night_id": "OT3",
+      "type": "canned-spot",
+      "output": "clips/final/OT3-overtime-framed.mp3",
+      "night_path": "clips/show/OT3-overtime-framed.mp3",
+      "raw": "clips/raw/OT3-overtime-framed.mp3",
+      "example": false,
+      "marked_text": "Breaking news! <break time=\"0.3s\" /> My name on the naughty list is now framed and hanging in the lobby. Great photo. <break time=\"0.4s\" /> Blitzen just buzzed the booth AGAIN. He's in the danger zone, people. <break time=\"0.3s\" /> Tinsel is holding his wing. I will not go silently into the night! HIT IT!",
+      "text": "Breaking news! My name on the naughty list is now framed and hanging in the lobby. Great photo. Blitzen just buzzed the booth AGAIN. He's in the danger zone, people. Tinsel is holding his wing. I will not go silently into the night! HIT IT!",
+      "status": "Recorded, pending Jeff FINAL (Jeff t319u/pt319u, Dec 15; one take, 137 billed; the generation result said 137, the status price 136.5). Ducked overtime bit. Dry master 19.25 s mono, -16.3 LUFS, TP -1.7. Whisper: all words present."
+    },
+    {
+      "id": "OT4-leadin",
+      "night_id": "OT4",
+      "type": "live-leadin",
+      "output": "clips/final/OT4-leadin.mp3",
+      "raw": "clips/raw/OT4-leadin.mp3",
+      "example": false,
+      "marked_text": "Operation Elf Takeover, phase nine... Stall until the podium's full! <break time=\"0.4s\" /> Crowbar at the door. Reindeer in the sky. Footsteps on the roof. NOW THIS IS CHRISTMAS! <break time=\"0.3s\" /> All SLEIGH!",
+      "text": "Operation Elf Takeover, phase nine... Stall until the podium's full! Crowbar at the door. Reindeer in the sky. Footsteps on the roof. NOW THIS IS CHRISTMAS! All SLEIGH!",
+      "status": "Recorded, pending Jeff FINAL (Jeff t319u/pt319u, Dec 15; one take, 95 billed). Live-board lead-in. Dry master 13.48 s mono, -16.3 LUFS, TP -1.7. Whisper: all words present."
     }
   ]
 }
