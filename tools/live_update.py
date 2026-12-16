@@ -321,6 +321,21 @@ def v4_live_text(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", out).strip()
 
 
+# ---- DRAFT combined 1st+2nd bingo live prefix (Jeff pt376u, Dec 16 2026). NOT APPROVED: Jeff reviews scripts one at a time.
+# Used when the 2nd bingo is confirmed while the 1st-bingo clip is still waiting for its song break. Published as slot 'next'
+# named next-c12-<waiting 1st-bingo clip>--<stamp>.mp3, so the helper plays it with the 1st-bingo recorded tail.
+# Swap the approved wording in here once Jeff picks it.
+COMBINED_BINGO_DRAFT_APPROVED = False
+COMBINED_BINGO_DRAFT = "[excited] We have a BINGO! Make that TWO bingos! Last I checked, first place goes to... {first_team}! And second place goes to... {second_team}! Pending North Pole review."
+COMBINED_BINGO_DRAFT_ALT = "[excited] Two bingos at once! Last I checked, first place goes to... {first_team}! And right behind, second place goes to... {second_team}! Pending North Pole review."
+COMBINED_CLIP_RE = re.compile(r"^next-c12-(next-\d{8}T\d{6}Z(?:-\d+)?)--\d{8}T\d{6}Z(?:-\d+)?\.mp3$")
+
+
+def combined_bingo_text(first_team: str, second_team: str, alt: bool = False) -> str:
+    tpl = COMBINED_BINGO_DRAFT_ALT if alt else COMBINED_BINGO_DRAFT
+    return v4_live_text(tpl.replace("{first_team}", quote_team(first_team)).replace("{second_team}", quote_team(second_team)))
+
+
 def bingo_text(which: str, team: str) -> str:
     """Bingo live text (1st/2nd/3rd) from tools/bingo_templates.json with the team name quoted (Jeff t347u)."""
     tpl = json.loads((REPO / "tools" / "bingo_templates.json").read_text(encoding="utf-8"))
@@ -893,6 +908,10 @@ def cmd_publish(a) -> int:
            "--raw-timeout", str(a.verify_seconds)]
     if text:
         cmd += ["--text", text]
+    if getattr(a, "combined_supersedes", None):
+        if a.slot != "next":
+            sys.exit("--combined-supersedes is only for --slot next")
+        cmd += ["--combined-supersedes", a.combined_supersedes]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(REPO))
     out_lines: list[str] = []
     rel = sha = commit = ""
@@ -1508,6 +1527,113 @@ def cmd_wait_until(a) -> int:
     return 0
 
 
+def _clip_name(row_or_detail: str) -> str:
+    m = re.search(r"(next-[A-Za-z0-9\-]+\.mp3)", row_or_detail or "")
+    return m.group(1) if m else ""
+
+
+def bingo_status(event_key: str, clips: list[dict], events: list[dict]) -> tuple[str, list[str]]:
+    """Decide from dj_live_clips rows + dj_helper_events telemetry whether the 1st-bingo slot 'next' clip has played/started.
+    Returns (verdict, lines). verdict: PLAYED | WAITING | NONE | UNKNOWN."""
+    lines: list[str] = []
+    gl = latest_go_live(events)
+    ev = [e for e in events if gl is None or parse_when(e["at"]) >= gl]
+    if gl is not None:
+        lines.append(f"latest go_live for {event_key}: {gl.strftime('%H:%M:%S')} (events before it are ignored)")
+    rows = []
+    for c in clips:
+        if str(c.get("slot")) != "next" or str(c.get("event_key", event_key)) != event_key:
+            continue
+        name = _clip_name(str(c.get("url") or c.get("file") or ""))
+        if not name:
+            continue
+        created = parse_when(str(c["created_at"]))
+        if gl is not None and created < gl - dt.timedelta(minutes=30):
+            continue   # leftover from an earlier run of this key
+        rows.append({"name": name, "created": created})
+    rows.sort(key=lambda r: r["created"])
+    if not rows:
+        return "NONE", lines + ["No slot 'next' clip is published for this event key: no 1st bingo yet."]
+
+    def started(name: str):
+        for e in ev:
+            d = str(e.get("detail") or "")
+            if name not in d:
+                continue
+            if e["kind"] == "clip_played":
+                return e, "started"
+            if e["kind"] == "spot_start" and "slot next" in d:
+                return e, "started"
+            if e["kind"] == "spot_end" and name in d and "played=True" in d:
+                return e, "played"
+        return None, ""
+
+    normal = [r for r in rows if not COMBINED_CLIP_RE.match(r["name"])]
+    combos = [r for r in rows if COMBINED_CLIP_RE.match(r["name"])]
+    if not normal:
+        return "UNKNOWN", lines + ["Only combined clip(s) are published as slot 'next'; cannot find the 1st-bingo clip."]
+    first = normal[0]
+    for r in rows:
+        st, how = started(r["name"])
+        kind = "combined" if COMBINED_CLIP_RE.match(r["name"]) else ("1st bingo" if r is first else "next clip")
+        lines.append(f"  slot next {kind}: {r['name']} published {r['created'].strftime('%H:%M:%S')} -> "
+                     + (f"{how} at {parse_when(st['at']).strftime('%H:%M:%S')}" if st else "not started"))
+    played_combos = [c for c in combos if started(c["name"])[0]]
+    if played_combos:
+        return "COMBINED_PLAYED", lines + ["A combined 1st+2nd bingo clip already played: the 1st and 2nd bingo are both announced. Do not publish another 2nd bingo."]
+    first_started = started(first["name"])[0] is not None
+    # newest-wins: a newer normal clip published while the 1st waited replaces it and plays as the 1st bingo
+    newer_normal = [r for r in normal[1:]]
+    waiting_combos = [c for c in combos if not started(c["name"])[0]]
+    if not first_started and not any(started(r["name"])[0] for r in newer_normal):
+        if waiting_combos:
+            c = waiting_combos[-1]
+            sup = COMBINED_CLIP_RE.match(c["name"]).group(1) + ".mp3"
+            return "COMBINED_WAITING", lines + [f"A combined clip {c['name']} is already published and waiting (replaces {sup}). Do not publish another."]
+        target = newer_normal[-1]["name"] if newer_normal else first["name"]
+        return "WAITING", lines + [f"1st bingo WAITING: record COMBINED",
+                                   f"Superseded clip for the combined publish: {target}",
+                                   f"Draft combined text (NOT approved): python3 tools/live_update.py bingo-text combined --first-team \"<1st team>\" --second-team \"<2nd team>\"",
+                                   f"Publish: python3 tools/live_update.py publish --run <run> --slot next --event-key {event_key} --combined-supersedes {target} --url '<url>'"]
+    # the 1st bingo (or its replacement) started
+    if waiting_combos:
+        c = waiting_combos[-1]
+        sup = COMBINED_CLIP_RE.match(c["name"]).group(1) + ".mp3"
+        if started(sup)[0] or any(started(r["name"])[0] for r in normal):
+            later = [r for r in normal[1:] if not started(r["name"])[0] and r["created"] > c["created"]]
+            if later:
+                return "PLAYED", lines + ["1st bingo PLAYED: record a normal 2nd bingo",
+                                          f"NOTE: combined clip {c['name']} lost the race and is dropped by the helper, but a later slot 'next' clip {later[-1]['name']} is already published."]
+            return "RACE", lines + [f"RACE: combined clip {c['name']} was published, but the 1st-bingo clip {sup} had already started. The helper DROPS the combined clip (it will not play).",
+                                    "ACTION: publish a normal 2nd bingo (slot next, no --combined-supersedes). The fallback is NOT automatic."]
+    if any(started(r["name"])[0] for r in newer_normal):
+        pass
+    pending_second = [r for r in newer_normal if not started(r["name"])[0]]
+    if newer_normal and not pending_second and not waiting_combos:
+        return "SECOND_PLAYED", lines + [f"1st and 2nd bingo already PLAYED ({newer_normal[-1]['name']} started). Do not publish another 2nd bingo."]
+    out = ["1st bingo PLAYED: record a normal 2nd bingo"]
+    if pending_second:
+        out.append(f"NOTE: a later slot 'next' clip {pending_second[-1]['name']} is published and not started yet (a 2nd bingo already waiting?).")
+    return "PLAYED", lines + out
+
+
+def cmd_bingo_status(a) -> int:
+    try:
+        clips = dj_supabase.live_clips(a.event_key, limit=60)
+        events = dj_supabase.helper_events(a.event_key, kinds=["go_live", "clip_seen", "clip_played", "spot_start", "spot_end"], limit=5000)
+    except Exception as e:  # noqa: BLE001
+        print(f"UNKNOWN: cannot read Supabase ({e}). Check the helper log on the PC before choosing.")
+        return 3
+    verdict, lines = bingo_status(a.event_key, clips, events)
+    for ln in lines:
+        print(ln)
+    if verdict == "NONE":
+        print("NO 1st-BINGO CLIP published: if this is the 1st bingo, record the normal 1st bingo.")
+    elif verdict == "UNKNOWN":
+        print("UNKNOWN: check the helper log.")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1539,6 +1665,7 @@ def main() -> int:
     sp.add_argument("--tts-note", default="")
     sp.add_argument("--no-publish", action="store_true", help="level only; no git, no GitHub")
     sp.add_argument("--verify-seconds", type=int, default=240)
+    sp.add_argument("--combined-supersedes", default=None, help="combined 1st+2nd bingo clip (Jeff pt376u): file name of the waiting 1st-bingo clip it replaces (slot next)")
     sp.set_defaults(fn=cmd_publish)
     def anchor_args(sp):
         sp.add_argument("--event-key", default="clb-dryrun-5")
@@ -1573,9 +1700,27 @@ def main() -> int:
     sp.add_argument("--fresh", action="store_true")
     sp.set_defaults(fn=cmd_wait_until)
     sp = sub.add_parser("bingo-text", help="print the bingo live text with the team name in double quotes (Jeff t347u)")
-    sp.add_argument("which", choices=["1st", "2nd", "3rd"])
-    sp.add_argument("--team", required=True)
-    sp.set_defaults(fn=lambda a: (print(bingo_text(a.which, a.team)), 0)[1])
+    sp.add_argument("which", choices=["1st", "2nd", "3rd", "combined"])
+    sp.add_argument("--team", default=None, help="team name for 1st/2nd/3rd")
+    sp.add_argument("--first-team", default=None, help="combined: 1st-place team")
+    sp.add_argument("--second-team", default=None, help="combined: 2nd-place team")
+    sp.add_argument("--alt", action="store_true", help="combined: print the alternate draft")
+    def _bingo_text_cmd(a):
+        if a.which == "combined":
+            if not (a.first_team and a.second_team):
+                sys.exit("combined needs --first-team and --second-team")
+            if not COMBINED_BINGO_DRAFT_APPROVED:
+                print("DRAFT ONLY: the combined 1st+2nd bingo text is not approved by Jeff yet.", file=sys.stderr)
+            print(combined_bingo_text(a.first_team, a.second_team, a.alt))
+            return 0
+        if not a.team:
+            sys.exit("--team is required")
+        print(bingo_text(a.which, a.team))
+        return 0
+    sp.set_defaults(fn=_bingo_text_cmd)
+    sp = sub.add_parser("bingo-status", help="2nd-bingo confirmation (Jeff pt376u): is the 1st-bingo clip played or still waiting? (reads Supabase only)")
+    sp.add_argument("--event-key", required=True, help="helper EventKey, e.g. clb-rehearsal-1 (rehearsal) or the night key")
+    sp.set_defaults(fn=cmd_bingo_status)
     sp = sub.add_parser("totals"); common(sp)
     sp.set_defaults(fn=lambda a: (totals(a.run, a.log, write=False), 0)[1])
     a = p.parse_args()

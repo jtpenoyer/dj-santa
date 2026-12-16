@@ -115,6 +115,9 @@ def main() -> int:
     p.add_argument("--mode", choices=["duck", "pause"], default=None,
                    help="Override helper playback: duck (talk over the intro) or pause (default for live clips)")
     p.add_argument("--text", default="", help="Script text, stored for the post-mortem")
+    p.add_argument("--combined-supersedes", default="",
+                   help="Combined 1st+2nd bingo clip (Jeff pt376u): file name of the waiting 1st-bingo slot 'next' clip it replaces. "
+                        "The published file is named next-c12-<that name without .mp3>-<stamp>.mp3; the helper drops it if that clip already played.")
     p.add_argument("--repo", type=Path, default=REPO)
     p.add_argument("--remote", default="origin")
     p.add_argument("--branch", default="main")
@@ -142,7 +145,16 @@ def main() -> int:
     manifest_path = repo / "manifest.json"
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
-    rel = f"live/{a.event_key}/{a.slot}-{stamp}.mp3"
+    tag = ""
+    supersedes = str(getattr(a, "combined_supersedes", "") or "").strip()
+    if supersedes:
+        supersedes = Path(supersedes).name
+        if a.slot != "next":
+            sys.exit("--combined-supersedes is only for --slot next")
+        if not re.match(r"^next-\d{8}T\d{6}Z(-\d+)?\.mp3$", supersedes):
+            sys.exit(f"--combined-supersedes must be the 1st-bingo clip file name, e.g. next-20261218T201500Z.mp3 (got {supersedes!r})")
+        tag = "c12-" + supersedes[:-4] + "--"
+    rel = f"live/{a.event_key}/{a.slot}-{tag}{stamp}.mp3"
     dest = repo / rel
     n = 2
     while dest.exists():  # two clips for one slot in the same second

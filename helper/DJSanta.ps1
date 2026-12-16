@@ -2424,6 +2424,13 @@ function Get-FirstUnconsumed {
     return $null
 }
 
+function Get-CombinedSuperseded {
+    # 'next-c12-<superseded>.mp3' -> '<superseded>.mp3' (the waiting 1st-bingo clip a combined 1st+2nd bingo clip replaces); '' otherwise.
+    param([string]$Name)
+    if ([string]$Name -match '^next-c12-(next-\d{8}T\d{6}Z(?:-\d+)?)--\d{8}T\d{6}Z(?:-\d+)?\.mp3$') { return ($Matches[1] + '.mp3') }
+    return ''
+}
+
 function Get-LiveCandidate {
     # Newest verified live clip that is not played, not stale and not superseded.
     $lastCreated = ConvertFrom-Iso8601 ($script:State.last_live_created)
@@ -2434,6 +2441,17 @@ function Get-LiveCandidate {
     $best = $null
     foreach ($c in $script:LiveClips) {
         if ($c.Final) { continue }                                  # finals wait for the finale
+        # Combined 1st+2nd bingo clip (Jeff pt376u, Dec 16): named next-c12-<superseded 1st-bingo clip>. If that 1st-bingo clip
+        # already played (it started after the box checked), the combined clip is dropped; a normal 2nd bingo is published instead.
+        $sup = Get-CombinedSuperseded $c.Name
+        if ($sup -and (@($script:State.played_live) -contains $sup)) {
+            $dk = 'combodrop:' + $c.Name
+            if (-not $script:RejectedLogged.ContainsKey($dk)) {
+                $script:RejectedLogged[$dk] = $true
+                Write-DjLog ("COMBINED bingo clip {0} DROPPED: the 1st-bingo clip it replaces ({1}) already played. A normal 2nd-bingo clip (slot next) is needed." -f $c.Name, $sup)
+            }
+            continue
+        }
         if ($c.Slot -eq $script:Finale.LiveSlot) { continue }
         if (@($script:State.played_live) -contains $c.Name) { continue }
         if ($null -ne $lastCreated -and $c.Created -le $lastCreated) { continue }   # superseded
