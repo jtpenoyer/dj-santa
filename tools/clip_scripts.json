@@ -325,8 +325,9 @@
       "raw": "clips/raw/spot-14-leadin.mp3",
       "example": false,
       "marked_text": "Oh NO! She's here. <break time=\"0.4s\" /> Oh! She's staring at me with her angry eyes, and she has a... <break time=\"0.4s\" /> CROWBAR! <break time=\"0.8s\" /> If you need me, I'll be under the console. Tell my pointy shoes I loved them!",
-      "status": "FINAL (Jeff t312u, Dec 14: 'good for now'; may revisit). recorded (Jeff t297u/pt297u, Dec 11; one take, 100 billed). Dry master 13.84 s, -16.3 LUFS, TP -1.8. Lead-in only. Split board: Music Now Carol Of The Bells into Sugar Plum Fairy; always followed by S-JB at the next break (Part 2 pair guarantee).",
-      "text": "Oh NO! She's here. Oh! She's staring at me with her angry eyes, and she has a... CROWBAR! If you need me, I'll be under the console. Tell my pointy shoes I loved them!"
+      "status": "Remixed Dec 15 with one crowbar-pry crack after CROWBAR! (Jeff t315u), pending Jeff listen; dry mix backed up as clips/raw/spot-14-leadin-dry-final.mp3. FINAL (Jeff t312u, Dec 14: 'good for now'; may revisit). recorded (Jeff t297u/pt297u, Dec 11; one take, 100 billed). Dry master 13.84 s, -16.3 LUFS, TP -1.8. Lead-in only. Split board: Music Now Carol Of The Bells into Sugar Plum Fairy; always followed by S-JB at the next break (Part 2 pair guarantee).",
+      "text": "Oh NO! She's here. Oh! She's staring at me with her angry eyes, and she has a... CROWBAR! If you need me, I'll be under the console. Tell my pointy shoes I loved them!",
+      "sfx": "clips/sfx/crowbar-pry.mp3 (0.84 s), one hit, file placed at 6.91 s so the crack onset is 7.04 s (about 0.12 s after \"CROWBAR!\" ends, about 6.92 s); highpass 70 and -11 dB, no limiter, no reverb; downmixed to mono. Crack peak about -6.8 dB."
     },
     {
       "id": "stinger-jingle-bell-rock",
