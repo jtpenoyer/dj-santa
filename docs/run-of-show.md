@@ -1139,3 +1139,5 @@ Dated history of older script versions.
 - Dec 15: **3rd-bingo tail re-recorded with revised text (Jeff t325u).** Take 1 final, raw and dry backed up to `clips/raw/bingo-3rd-tail-v1.mp3`, `bingo-3rd-tail-take1-v1.mp3`, `bingo-3rd-tail-dry-v1.mp3`. Price preview 93.0 (about 95 approved); one take, **93 billed**. Roof-bumps −10 dB, static gain, highpass 70, no limiter; first strong bump at 4.51 s on "WAIT!". Mixed 12.70 s, −16.5 LUFS. Whisper: all words present. Pending Jeff FINAL.
 
 - Dec 15: 1st-bingo and 3rd-bingo (take 2) recorded tails FINAL (Jeff t327u).
+
+- Dec 15: Official live leaderboard for bingo night: https://jtpenoyer.github.io/christmas-lights-bingo/leaderboard.html (event "2026 Penoyer Family Christmas Lights"; never use &test=1 on the night). Same Supabase project kyzbktbicjmxcgkcdrvh; live_update.py already reads this event with test=false and the same rank order.
