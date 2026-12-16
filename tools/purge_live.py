@@ -2,9 +2,12 @@
 """Purge the live clips of ONE rehearsal / dry-run event key (Jeff t367u: purge the stale lives after the dress rehearsal).
 
 Scoped strictly to the given --event-key:
-  * refuses the night key clb-2026-12-18 (and anything that is not a rehearsal/dry-run/desk-test key)
+  * refuses the night key clb-2026-12-18 unless the separate flag --purge-night-key-after-rehearsal is given
+    (only for the option where the rehearsal itself ran on the real night key), and refuses anything that is not a
+    rehearsal/dry-run/desk-test key
   * git: removes live/<event_key>/ and that key's entries from manifest.json's "live" list; if manifest.json's
-    top-level event_key is this key, it is reset to clb-2026-12-18 with final=false (the night value)
+    top-level event_key is this key, it is reset to clb-2026-12-18 with final=false (the night value); a night-key
+    purge keeps the top-level key and only resets final=false
   * Supabase: lists the dj_live_clips (and dj_helper_events) rows for the key with the public anon key. The anon role
     has SELECT and INSERT only (no DELETE grant or policy), so rows can NOT be deleted from the box. They are harmless
     once the key is retired: the night helper only reads rows whose event_key equals its own EventKey. To delete them
@@ -42,9 +45,13 @@ def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return r
 
 
-def check_key(key: str) -> None:
+def check_key(key: str, allow_night: bool = False) -> None:
     if key == NIGHT_KEY:
-        sys.exit(f"REFUSED: {key} is the bingo-night event key; it is never purged by this script.")
+        if not allow_night:
+            sys.exit(f"REFUSED: {key} is the bingo-night event key. Purging it needs the separate flag "
+                     "--purge-night-key-after-rehearsal (only if the rehearsal ran on the real night key), and never on Dec 18.")
+        print(f"WARNING: purging the NIGHT key {key} because --purge-night-key-after-rehearsal was given.")
+        return
     if not KEY_RE.match(key) or not PURGEABLE_RE.match(key):
         sys.exit(f"REFUSED: {key!r} is not a rehearsal/dry-run key (allowed: clb-rehearsal-N, clb-dryrun-N, desk-test).")
 
@@ -79,9 +86,13 @@ def main() -> int:
     p.add_argument("--commit", action="store_true", help="commit the purge (implies --apply)")
     p.add_argument("--push", action="store_true", help="push the commit to origin main (implies --commit; Jeff's OK first)")
     p.add_argument("--no-supabase", action="store_true")
+    p.add_argument("--purge-night-key-after-rehearsal", action="store_true",
+                   help="explicitly allow --event-key clb-2026-12-18 (rehearsal ran on the real night key); refused otherwise")
     a = p.parse_args()
     key = a.event_key.strip()
-    check_key(key)
+    check_key(key, a.purge_night_key_after_rehearsal)
+    if a.purge_night_key_after_rehearsal and key != NIGHT_KEY:
+        sys.exit("--purge-night-key-after-rehearsal only applies to --event-key clb-2026-12-18.")
     apply = a.apply or a.commit or a.push
 
     branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -94,7 +105,9 @@ def main() -> int:
     print(f"Purge scope: event_key {key} (repo {REPO}, branch {branch})")
     print(f"  live/{key}/: {len(files)} file(s)" + (": " + ", ".join(files) if files else ""))
     print(f"  manifest.json live entries for {key}: {len(entries)}")
-    print(f"  manifest.json top-level event_key is {key}: {top}" + (f" -> reset to {NIGHT_KEY}, final=false" if top else ""))
+    night_final = key == NIGHT_KEY and bool(manifest.get("final"))
+    print(f"  manifest.json top-level event_key is {key}: {top}" + (
+        " -> final=false" if night_final else (f" -> reset to {NIGHT_KEY}, final=false" if top and key != NIGHT_KEY else "")))
     if not a.no_supabase:
         supabase_rows(key)
     if not apply:
@@ -107,10 +120,11 @@ def main() -> int:
             for x in live_dir.glob("*"):
                 x.unlink()
             live_dir.rmdir()
-    if entries or top:
+    if entries or top or night_final:
         manifest["live"] = [e for e in manifest.get("live", []) if e.get("event_key") != key]
-        if top:
+        if top and key != NIGHT_KEY:
             manifest["event_key"] = NIGHT_KEY
+        if top or night_final:
             manifest["final"] = False
         mpath.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         git("add", "--", "manifest.json")
