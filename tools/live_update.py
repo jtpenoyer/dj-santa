@@ -80,9 +80,13 @@ VOICE_ID = "SA7eD52NRr8WAehitVt1"   # Tyler Cruz
 MODEL_ID = "eleven_v4"   # Jeff t365u: bingo-night live spots use eleven_v4 (same voice, generations_count 1)
 EXCLUDED_CARD_IDS = {"B5SUM", "YJQUF"}
 EXCLUDED_TEAMS = {"jeff test", "kat test"}
-MAX_LIVE_CHARS = 220
+# Jeff (Dec 16 2026): raise the live-line limit (was 220) rather than shorten the big-mover add-ons A1-7/A3-6:
+# "The line can run a bit long as long as the bed continues to play beneath it." 394 is the smallest value that lets
+# the add-on fit the longest A1/A2/A3 line (A3-5 tie, 249 chars with the long test names and twenty-three squares)
+# plus the longest add-on (132): 249 + 1 + 132 = 382 <= 394 - 12 (the add-on check below reserves 12 for the outro).
+MAX_LIVE_CHARS = 394
 
-# Pre-recorded lead-ins (plain text, for the 220-character rule) and outros, per docs/run-of-show.md.
+# Pre-recorded lead-ins (plain text, for the live-character rule) and outros, per docs/run-of-show.md.
 LEADINS = {
     "03": "Santa's still knocking. He says locking him out is a naughty-list offense. Fake NEWS!",
     "05": "Naughty list update: Santa made it official. I'm on it... in pencil. Pencil ERASES!",
@@ -773,8 +777,8 @@ def cmd_prepare(a) -> int:
         text = v4
     lead = LEADINS.get(a.slot, "")
     dropped = ""
-    # Jeff t213u: the 220-character budget counts only the live piece (middle + outro); the pre-recorded lead-in
-    # is not counted. If the live piece alone is over 220, drop the outro (existing fallback).
+    # Jeff t213u: the character budget counts only the live piece (middle + outro); the pre-recorded lead-in
+    # is not counted. If the live piece alone is over MAX_LIVE_CHARS, drop the outro (existing fallback).
     if outro and len(text) > MAX_LIVE_CHARS:
         text, dropped = middle, outro
     prev_path.parent.mkdir(parents=True, exist_ok=True)
@@ -795,7 +799,7 @@ def cmd_prepare(a) -> int:
     print(f"LIVE TEXT ({len(text)} billed characters; lead-in + live = {len(lead) + 1 + len(text) if lead else len(text)}):")
     print(text)
     if len(text) < 150:
-        print(f"(note: under the 150-220 target for the live piece; fine for the board as it stands)")
+        print(f"(note: under the 150-{MAX_LIVE_CHARS} target for the live piece; fine for the board as it stands)")
     print()
     out = WORK / a.run / f"{a.slot}-tts.mp3"
     print("NEXT -- DO IT NOW, NOTHING BETWEEN prepare AND THE TTS CALL (no exploring, no docs, no re-reading; dry run 2 lost 66 s here):")
@@ -1368,7 +1372,7 @@ def main() -> int:
     sp.add_argument("--wake-note", default="")
     sp.add_argument("--fresh", action="store_true", help="restart this run's benchmark clock")
     sp.add_argument("--text", default=None, help="custom live middle (Jeff riffs one on the night) instead of the template; "
-                    "same checks (freshness hedge, opener differs from the previous clip, 220-char budget, capped words), outro appended")
+                    "same checks (freshness hedge, opener differs from the previous clip, 394-char budget, capped words), outro appended")
     sp.set_defaults(fn=cmd_prepare)
     sp = sub.add_parser("mark"); common(sp)
     sp.add_argument("--step", required=True); sp.add_argument("--note", default="")
