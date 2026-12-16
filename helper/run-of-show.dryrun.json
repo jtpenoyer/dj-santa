@@ -332,6 +332,12 @@
     },
     "mode": "pause"
   },
+  "bingo_tails": {
+    "_comment": "Jeff t324u (Dec 15): pre-recorded tails played right after the night-of live PREFIX of the 1st bingo (first slot 'next' clip) and the 3rd bingo (final clip, slot 15). join_ms = silence between prefix and tail. 2nd bingo is all live (no tail). Texts: tools/bingo_templates.json.",
+    "first": "clips/final/bingo-1st-tail.mp3",
+    "third": "clips/final/bingo-3rd-tail.mp3",
+    "join_ms": 400
+  },
   "spares": [
     {
       "file": "clips/show/spare-01-intro-classic.mp3",

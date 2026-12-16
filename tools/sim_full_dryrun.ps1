@@ -44,6 +44,7 @@ $rels = New-Object System.Collections.Generic.List[string]
 foreach ($r in @('clips/evergreen-snowmen.mp3', 'helper/assets/update-bed.mp3')) { $rels.Add($r) }
 foreach ($it in @($dry.items)) { foreach ($k in 'file', 'fallback', 'leadin', 'standin', 'sn_a', 'sn_b') { if (($it.PSObject.Properties.Name -contains $k) -and $it.$k) { $rels.Add([string]$it.$k) } } }
 foreach ($st in @($dry.stingers)) { if ($st.file) { $rels.Add([string]$st.file) } }
+if ($dry.bingo_tails) { foreach ($k in 'first','third') { if ($dry.bingo_tails.$k) { $rels.Add([string]$dry.bingo_tails.$k) } } }   # bingo tails (Jeff t324u)
 foreach ($r in ($rels | Select-Object -Unique)) {
     $p = Join-Path $repoSrc $r
     if (-not (Test-Path $p)) { continue }

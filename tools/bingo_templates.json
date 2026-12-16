@@ -1,0 +1,76 @@
+{
+  "_comment": "Night-of bingo texts (Jeff t324u, Dec 15, 2026; structure locked Jeff t323u). No code builds these automatically: the agent fills in the team name and generates the text below with ElevenLabs on the night. See 'night_of' for the steps. Plain text with <break> tags (not SSML), so apostrophes in team names need no escaping. Insert team names exactly as typed, caps kept.",
+  "voice": {
+    "voice_id": "SA7eD52NRr8WAehitVt1",
+    "name": "Tyler Cruz - Cool Energetic DJ",
+    "model_id": "eleven_multilingual_v2",
+    "generations_count": 1
+  },
+  "bingo": {
+    "1st": {
+      "live_text": "We have a BINGO! <break time=\"0.3s\" /> Last I checked, first place goes to... <break time=\"0.3s\" /> {first_team}!",
+      "live_placeholder": "{first_team}",
+      "live_kind": "prefix",
+      "live_chars_without_name": 101,
+      "publish": {
+        "slot": "next",
+        "final": false
+      },
+      "tail": {
+        "file": "clips/final/bingo-1st-tail.mp3",
+        "text": "Pending North Pole review. <break time=\"0.3s\" /> OK! Crowbar just hit the door! We don't have much time, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
+        "recorded": "take 1 (Jeff t324u), pending Jeff FINAL",
+        "sfx": "crowbar-wood (multi-hit)"
+      },
+      "helper": "Plays the published prefix, 400 ms join, then clips/final/bingo-1st-tail.mp3. Only the FIRST slot 'next' clip gets this tail.",
+      "after": "Jump to AFROPIANO: Last Christmas (slot 32).",
+      "live_chars_with_placeholder": 113
+    },
+    "2nd": {
+      "live_text": "Bingo number TWO! <break time=\"0.3s\" /> Last I checked, second place goes to... <break time=\"0.3s\" /> {second_team}! Pending North Pole review. <break time=\"0.3s\" /> Blitzen just buzzed the roof! One podium spot left, and it wants a home!",
+      "live_placeholder": "{second_team}",
+      "live_kind": "full (all live, no tail)",
+      "live_chars_without_name": 225,
+      "publish": {
+        "slot": "next",
+        "final": false
+      },
+      "tail": null,
+      "helper": "Plays the published clip as-is (a later slot 'next' clip gets no tail).",
+      "after": "No playlist jump; the current song resumes.",
+      "live_chars_with_placeholder": 238
+    },
+    "3rd": {
+      "live_text": "And that's bingo number THREE! <break time=\"0.3s\" /> Last I checked, third place goes to... <break time=\"0.3s\" /> {third_team}!",
+      "live_placeholder": "{third_team}",
+      "live_kind": "prefix",
+      "live_chars_without_name": 115,
+      "publish": {
+        "slot": "15",
+        "final": true
+      },
+      "tail": {
+        "file": "clips/final/bingo-3rd-tail.mp3",
+        "text": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
+        "recorded": "take 2, revised text (Jeff t325u), pending Jeff FINAL; take 1 backed up as clips/raw/bingo-3rd-tail-v1.mp3",
+        "sfx": "roof-bumps -10 dB, first strong bump on 'WAIT!'",
+        "previous_text_take1": "Pending North Pole review. <break time=\"0.4s\" /> That's the game, folks! <break time=\"0.3s\" /> Wait... that's not snow. Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement."
+      },
+      "helper": "Finale: plays the published prefix, 400 ms join, then clips/final/bingo-3rd-tail.mp3, then the chimney reaction and sign-off.",
+      "after": "Jump to Ariana Grande: Santa Tell Me (awards); stop the update bed before awards music.",
+      "live_chars_with_placeholder": 127
+    }
+  },
+  "retired": {
+    "1st bingo, alternate (rule twelve)": "RETIRED (not in play, Dec 15, 2026). Text kept for history: \"First bingo of the night goes to {first_team}, pending North Pole review! <break time=\\\"0.3s\\\" /> Elf Code, rule twelve: the podium has three steps. Two are still empty. Go get them!\""
+  },
+  "night_of": [
+    "1. Pick the bingo (1st, 2nd or 3rd) and take bingo.<n>.live_text from this file. Replace the placeholder with the team name exactly as typed (caps kept). Send no [SFX] markers.",
+    "2. Price preview: creative_generate_speech with estimate_only, voice SA7eD52NRr8WAehitVt1, model eleven_multilingual_v2, generations_count 1. Generate only if Jeff has approved the night-of live generations; one take.",
+    "3. Generate (same call without estimate_only), poll creative_get_flow_run_status, download the MP3 to out/bingo-<n>.mp3.",
+    "4. Level and publish ONLY the live part (prefix for 1st/3rd, full text for 2nd), never the tail. 1st and 2nd bingo: python3 tools/live_update.py publish --mp3 out/bingo-<n>.mp3 --slot next --event-key <night key> (levels: highpass 70 + loudnorm -16 LUFS, then publishes). 3rd bingo: level with python3 tools/live_update.py publish --mp3 out/bingo-3rd.mp3 --slot 15 --event-key <night key> --no-publish, then publish the leveled file with tools/publish_live_clip.py <leveled.mp3> --slot 15 --final --event-key <night key> (live_update publish has no --final flag).",
+    "5. The helper adds the pre-recorded tail itself: 1st bingo = first slot 'next' clip -> prefix + 400 ms + clips/final/bingo-1st-tail.mp3; 3rd bingo = final clip -> prefix + 400 ms + clips/final/bingo-3rd-tail.mp3 (+ chimney reaction + sign-off); 2nd bingo = later slot 'next' clip, played as-is. Never splice the tail into the published MP3, or it would play twice.",
+    "6. Do not publish an unverified claim clip as slot 'next' before the 1st bingo: the helper treats the first slot 'next' clip as the 1st bingo and would add the 1st-bingo tail to it.",
+    "7. Tail files are read from the repo on the PC (bingo_tails in helper/run-of-show.json); the PC needs a git pull after these files are pushed."
+  ]
+}

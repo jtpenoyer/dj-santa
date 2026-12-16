@@ -561,7 +561,7 @@
         "tail_billed": 174,
         "total_billed": 240,
         "mixer": "Tail starts with crowbar-wood (full 6.12 s; first hit already within ~2 ms, so no lead-in trim). voice_delay_s 0.15 lets the first hit land unducked, then the tail voice starts and the axe is sidechain-ducked. After the axe ends (~6.12 s into the tail), two crowbar-pry hits (0.84 s) at about 6.20 s and 7.70 s, gains -8 and -11 dB. Mid tail-TTS estimate ~10.0–10.4 s (152 spoken chars at ~15 chars/s plus a 0.3 s break), leaving ~3.2–5.2 s after the axe (mid ~4.0–4.4 s): enough for two spaced pry hits; a third only if the take leaves ≥4.5 s.",
-        "helper": "Not built. Same idea as a live board (prefix + pre-recorded piece). The night TTS is the prefix only, ending with '{first_team}!'. The tail is already mixed and starts with the crowbar. Concatenate or play back-to-back. No SFX on the night.",
+        "helper": "Built (Jeff t324u): the helper plays the night-of prefix (slot next, first one), waits 400 ms, then plays clips/final/bingo-1st-tail.mp3.",
         "previous_prefix_live_tts": "We have a BINGO! Last I checked, {first_team} grabbed first place,",
         "previous_tail_tts": "pending North Pole review. OK! Crowbar just hit the door! We don't have much time, people! Second and third are still wide open. Jingle UP! <break time=\"0.3s\" /> DOUBLE TIME!",
         "prefix_billed_without_name": 101,
@@ -570,7 +570,7 @@
           "Rockin' in a Winchell WONDERland": 133,
           "Hopkin' around the Christmas Tree": 134
         },
-        "tail_status": "Not yet recorded; script pending Jeff approval to record.",
+        "tail_status": "Recorded take 1 (Jeff t324u, Dec 15), 82 billed, pending Jeff FINAL: clips/final/bingo-1st-tail.mp3. Mixed with crowbar-wood (multi-hit) at -12 dB, highpass 70, no limiter, no sidechain; voice 0.15 s in. The planned pry hits were not added (the brief asked for crowbar-wood only).",
         "structure": "LOCKED (Jeff t323u, Dec 15): the team name gets its own beat at the end of the prefix sentence (\"... first place goes to... {first_team}!\"), and the live/recorded splice falls between full sentences (the tail starts \"Pending North Pole review.\"). Names inserted exactly as typed, caps kept; plain text, no SSML, so apostrophes need no escaping."
       },
       "markup_break_changes": "Jeff's t136u wording. Prefix ends at 'first place,' (66 billed). Tail marked text is 174 billed (152 spoken plus one 0.3 s break before DOUBLE TIME!). The ~0.15 s axe gap is mixer silence, not a billed TTS break. Total billed 240 (was 214, +26). Dec 15 (Jeff t323u): structure locked; prefix is now \"We have a BINGO! <break time=\"0.3s\" /> Last I checked, first place goes to... <break time=\"0.3s\" /> {first_team}!\" and the tail starts \"Pending North Pole review.\" (capital P). Tail not recorded.",
@@ -622,7 +622,8 @@
           "gain": "-11 dB, sidechain-ducked."
         }
       ],
-      "preview_voice_s": 10.4
+      "preview_voice_s": 10.4,
+      "output_recorded": "clips/final/bingo-1st-tail.mp3"
     }
   ],
   "optional_cut": [

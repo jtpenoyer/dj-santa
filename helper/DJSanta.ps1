@@ -1200,6 +1200,15 @@ function Read-RunOfShow {
         Reaction        = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'reaction' '')   # Elf King chimney reaction, played right before the sign-off (Jeff t280u)
         Mode            = (Normalize-PlayMode ([string](Get-Prop (Get-Prop $ros 'finale' $null) 'mode' '')) (Get-DefaultPlayMode 'finale'))
     }
+    # Bingo tails (Jeff t324u, Dec 15): the 1st- and 3rd-bingo live clips are only the night-of PREFIX (ending with the
+    # team name). The helper plays the matching pre-recorded tail right after the prefix, with BingoTailJoinMs of silence
+    # between them (about the 0.4 s seam of a split live board). 2nd bingo is all live: no tail.
+    $bt = Get-Prop $ros 'bingo_tails' $null
+    $script:BingoTails = New-Object psobject -Property @{
+        First  = [string](Get-Prop $bt 'first' 'clips/final/bingo-1st-tail.mp3')
+        Third  = [string](Get-Prop $bt 'third' 'clips/final/bingo-3rd-tail.mp3')
+        JoinMs = [int](Get-Prop $bt 'join_ms' 400)
+    }
     $spares = @()
     foreach ($sp in @(Get-Prop $ros 'spares' @())) {
         $spares += New-Object psobject -Property @{
@@ -1277,6 +1286,8 @@ function Sync-MissingCanned {
     if ([bool]$script:Config.UpdateBedEnabled -and [string]$script:Config.UpdateBedFile) { $files += [string]$script:Config.UpdateBedFile }
     if ($script:Finale.SignoffFile) { $files += $script:Finale.SignoffFile }
     if ($script:Finale.Reaction) { $files += $script:Finale.Reaction }
+    if ($script:BingoTails.First) { $files += $script:BingoTails.First }
+    if ($script:BingoTails.Third) { $files += $script:BingoTails.Third }
     foreach ($sp in $script:Spares) { if ($sp.File) { $files += $sp.File } }
     $got = 0
     foreach ($rel in $files) {
@@ -2379,6 +2390,21 @@ function Get-NextSpare {
     return $null
 }
 
+function Add-BingoTail {
+    # Appends the pre-recorded bingo tail after the live prefix at index $PrefixIndex (Jeff t324u). Missing tail: prefix alone.
+    param($Plan, [int]$PrefixIndex, [string]$File, [string]$Which)
+    $t = Get-CannedPath $File ''
+    if (-not $t) {
+        Write-DjLog ("BINGO TAIL missing for the {0} bingo ({1}); playing the live prefix alone." -f $Which, $File)
+        return $Plan
+    }
+    $f = @($Plan.Files)
+    $Plan.Files = @($f[0..$PrefixIndex]) + @($t) + @(if ($PrefixIndex + 1 -lt $f.Count) { $f[($PrefixIndex + 1)..($f.Count - 1)] })
+    $Plan.BingoTailAt = $PrefixIndex + 1
+    $Plan.Label = ([string]$Plan.Label) + (" + {0}-bingo tail {1}" -f $Which, [IO.Path]::GetFileName($t))
+    return $Plan
+}
+
 # Decide what to play at this gap. Returns a plain plan object (Files, Label,
 # Action + data); Apply-SpotPlan updates the saved progress afterwards.
 function New-Plan {
@@ -2387,6 +2413,7 @@ function New-Plan {
         Files = @($Files); Label = $Label; Action = $Action; IsFinale = ($Action -eq 'finale')
         LiveName = ''; LiveCreated = ''; LiveSlot = ''; LiveOrder = 0; CannedId = ''
         Mode = (Get-DefaultPlayMode $Action)
+        BingoTailAt = -1
         Bed = $false; Split = $false; SkipNext = $null; Trigger = $null; ChainNext = $false
     }
 }
@@ -2410,6 +2437,8 @@ function Get-SpotPlan {
         $plan = New-Plan -Files $files -Label $label -Action 'finale'
         $plan.Mode = [string]$script:Finale.Mode
         if ($null -ne $finalClip) {
+            # 3rd bingo (game over): live prefix + pre-recorded 3rd-bingo tail, then reaction + sign-off.
+            $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.Third -Which '3rd'
             $plan.LiveName = $finalClip.Name
             if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
         }
@@ -2423,6 +2452,13 @@ function Get-SpotPlan {
     if ($null -ne $live -and ($live.Slot -eq 'next' -or $null -eq $current -or $current.Kind -eq 'live' -or $live.Order -le $current.Order)) {
         $plan = New-Plan -Files @($live.Path) -Label ("live {0} (slot {1})" -f $live.Name, $live.Slot) -Action 'live'
         $plan.LiveName = $live.Name
+        if ($live.Slot -eq 'next') {
+            $priorNext = @(@($script:State.played_live) | Where-Object { ([string]$_).StartsWith('next-') }).Count
+            if ($priorNext -eq 0) {
+                # 1st bingo: first podium jump-in (slot 'next'), live prefix + pre-recorded 1st-bingo tail.
+                $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.First -Which '1st'
+            }
+        }
         $plan.LiveCreated = $live.Created.ToString('o')
         $plan.LiveSlot = $live.Slot
         $plan.LiveOrder = $live.Order
@@ -3372,6 +3408,10 @@ function Invoke-Spot {
             # the bed fades in (450 ms) under the start of the lead-in.
             if ($i -eq 0 -and $bedOn -and -not $earlySplit) { Wait-UpdateBedLead }
             if ($i -gt 0 -and -not ($earlySplit -and $i -eq 1) -and [int]$script:Config.LiveJoinGapMs -gt 0) { Wait-WithBed -Ms ([int]$script:Config.LiveJoinGapMs) }
+            if ($i -gt 0 -and $i -eq [int]$plan.BingoTailAt -and [int]$script:BingoTails.JoinMs -gt 0) {
+                Write-DjLog ("  bingo splice: {0} ms join before the tail" -f [int]$script:BingoTails.JoinMs)
+                Start-Sleep -Milliseconds ([int]$script:BingoTails.JoinMs)   # plain sleep: sim clocks advance on Start-Sleep
+            }
             if ($i -gt 0) { Write-DjLog ("  join -> part {0} of {1}" -f ($i + 1), $count) }
             $opened[$i] = $null
             if ($earlySplit -and $i -eq 0) {

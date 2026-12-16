@@ -35,6 +35,7 @@ foreach ($it in $ros.items) { foreach ($k in 'trigger', 'skip_next') { if ($it.P
 $ros | ConvertTo-Json -Depth 8 | Set-Content "$work/repo/helper/run-of-show.json"
 foreach ($it in $ros.items) { if ($it.kind -eq 'canned') { $f = Join-Path "$work/repo" $it.file; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; Set-Content -Path $f -Value $it.id } }
 Set-Content -Path (Join-Path "$work/repo" $ros.finale.signoff.file) -Value 'signoff'
+if ($ros.bingo_tails) { foreach ($k in 'first','third') { $f = Join-Path "$work/repo" $ros.bingo_tails.$k; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; Set-Content -Path $f -Value 'bingo-tail' } }   # bingo tails (Jeff t324u)
 foreach ($sp in $ros.spares) { Set-Content -Path (Join-Path "$work/repo" $sp.file) -Value $sp.file }
 
 @{ LiveSource='local'; LocalLiveDir="$work/live"; CacheDir="$work/cache"; LogDir="$work/logs"

@@ -161,6 +161,16 @@ Live clip names must start with `<slot>-` and sit under the event key. The helpe
 
 \* `file` or `url`. \*\* at least one of `size`/`sha256`; the publisher always writes both.
 
+## Bingo tails (built Dec 15, 2026, Jeff t324u)
+
+The night-of clips for the 1st and 3rd bingo are only the live **prefix** (ending with the team name). The helper plays the prefix, waits `join_ms` (400 ms), then plays the matching pre-recorded tail:
+
+- **1st bingo:** the **first** slot `next` clip (podium jump-in) → prefix + 400 ms + `clips/final/bingo-1st-tail.mp3`. Later slot `next` clips (2nd bingo, all live) get no tail.
+- **3rd bingo:** the final clip (slot 15, final flag) → prefix + 400 ms + `clips/final/bingo-3rd-tail.mp3`, then the chimney reaction and sign-off.
+- Files and join: `bingo_tails` in `helper\run-of-show.json`. A missing tail: the prefix plays alone, log `BINGO TAIL missing`. Splice log: `bingo splice: 400 ms join before the tail`.
+- Publish only the live part; never splice a tail into the published MP3. Don't publish an unverified claim as slot `next` before the 1st bingo (it would get the 1st-bingo tail).
+- Night-of texts and steps: `tools/bingo_templates.json`. Simulation: `tools/sim_bingo_tails.ps1 [-Case third] [-NoTails]`.
+
 ## Publishing a live clip (box side)
 
 ```bash

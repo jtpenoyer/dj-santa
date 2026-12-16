@@ -411,6 +411,47 @@
       "marked_text": "Operation Elf Takeover, phase nine... Stall until the podium's full! <break time=\"0.4s\" /> Crowbar at the door. Reindeer in the sky. Footsteps on the roof. NOW THIS IS CHRISTMAS! <break time=\"0.3s\" /> All SLEIGH!",
       "text": "Operation Elf Takeover, phase nine... Stall until the podium's full! Crowbar at the door. Reindeer in the sky. Footsteps on the roof. NOW THIS IS CHRISTMAS! All SLEIGH!",
       "status": "FINAL (Jeff t320u, Dec 15). Recorded (Jeff t319u/pt319u, Dec 15; one take, 95 billed). Live-board lead-in. Dry master 13.48 s mono, -16.3 LUFS, TP -1.7. Whisper: all words present."
+    },
+    {
+      "id": "bingo-1st-tail",
+      "type": "bingo-tail",
+      "night_id": "1st bingo tail",
+      "output": "clips/final/bingo-1st-tail.mp3",
+      "raw": "clips/raw/bingo-1st-tail-take1.mp3",
+      "dry_master": "clips/raw/bingo-1st-tail-dry.mp3",
+      "example": false,
+      "marked_text": "Pending North Pole review. <break time=\"0.3s\" /> OK! Crowbar just hit the door! We don't have much time, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
+      "text": "Pending North Pole review. OK! Crowbar just hit the door! We don't have much time, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
+      "sfx": "clips/sfx/crowbar-wood.mp3 (multi-hit) opens the tail at mix t=0; voice starts 0.15 s later. -12 dB, highpass 70, no limiter, no sidechain.",
+      "status": "Recorded (Jeff t324u/pt324u, Dec 15; one take, 82 billed; preview 81.5). Pending Jeff FINAL. Mixed 11.73 s mono, -16.3 LUFS, TP -1.8. Whisper: all words present. Played by the helper right after the night-of 1st-bingo prefix (400 ms join)."
+    },
+    {
+      "id": "bingo-3rd-tail",
+      "type": "bingo-tail",
+      "night_id": "3rd bingo tail",
+      "output": "clips/final/bingo-3rd-tail.mp3",
+      "raw": "clips/raw/bingo-3rd-tail-take2.mp3",
+      "dry_master": "clips/raw/bingo-3rd-tail-take2-dry.mp3",
+      "example": false,
+      "marked_text": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
+      "text": "Pending North Pole review. THAT'S THE GAME FOLKS! WAIT!... That's not snow. Something BIG is on the roof! Stay tuned... one last announcement.",
+      "sfx": "clips/sfx/roof-bumps.mp3 starts 4.09 s into the tail; first strong bump at 4.51 s on the 'WAIT!' onset (4.51 s). -10 dB, static gain, highpass 70, no limiter.",
+      "status": "Take 2, revised text (Jeff t325u, Dec 15; one take, 93 billed; preview 93.0). Pending Jeff FINAL. Mixed 12.70 s mono, -16.5 LUFS, TP -1.8. Whisper: all words present, no extra 'Hey,'. Take 1 backed up with -v1 suffix. Played by the helper right after the night-of 3rd-bingo prefix (400 ms join).",
+      "earlier_take1": {
+        "marked_text": "Pending North Pole review. <break time=\"0.4s\" /> That's the game, folks! <break time=\"0.3s\" /> Wait... that's not snow. Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
+        "raw": "clips/raw/bingo-3rd-tail-take1-v1.mp3",
+        "dry_master": "clips/raw/bingo-3rd-tail-dry-v1.mp3",
+        "mixed": "clips/raw/bingo-3rd-tail-v1.mp3",
+        "note": "Take 1 (Jeff t324u), 88 billed. Superseded by the revised text (Jeff t325u). Whisper heard an extra 'Hey,' before \"that's the game, folks!\"."
+      }
+    },
+    {
+      "id": "bingo-2nd-live",
+      "type": "bingo-live",
+      "night_id": "2nd bingo",
+      "example": false,
+      "marked_text": "Bingo number TWO! <break time=\"0.3s\" /> Last I checked, second place goes to... <break time=\"0.3s\" /> {second_team}! Pending North Pole review. <break time=\"0.3s\" /> Blitzen just buzzed the roof! One podium spot left, and it wants a home!",
+      "status": "Wording APPROVED (Jeff t324u, Dec 15). All live, generated on the night, no pre-recorded tail. Template: tools/bingo_templates.json."
     }
   ]
 }
