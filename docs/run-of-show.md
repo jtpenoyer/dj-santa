@@ -1117,3 +1117,4 @@ Dated history of older script versions.
 - Dec 15: **Dry run ends after S-JB again (decision: option 1).** `tools/build_dryrun_list.py` now leaves the overtime items OT1-OT4 out of the generated dry-run list even though they are recorded, so the dry run stops with "Run of show complete" after S-JB as before. Optional opt-in: `"DryRunIncludeOvertime": true` in `helper/config.dryrun.json` (default false). The night list is unchanged and keeps OT1-OT4 wired. The dry-run list was regenerated (items 01-14, stingers through S-JB).
 
 - Dec 15: Jeff (t320u) marked OT1, OT2, OT3 and OT4 FINAL.
+- Dec 15: Jeff (t321u) approved the spot 13 roof-bumps remix and spot 14 crowbar-wood (-12 dB) remix ("good for now").
