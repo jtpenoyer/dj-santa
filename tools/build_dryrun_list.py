@@ -14,7 +14,7 @@ Rule:
   - stop_after_last_item: the helper stops once every item AND every listed stinger has
     played or been passed (a stinger due after the last spot still fires).
   - Items are copied verbatim from the night list, so live boards keep their
-    leadin/standin/missing/bed keys and pinned breaks.
+    leadin/bed keys and pinned breaks; each live board gets standin = clips/dryrun/live-update-inserted-here.mp3, missing = standin.
   - Overtime items (OT1-OT4) are left out even when recorded (Dec 15 decision, option 1):
     the dry run ends right after S-JB with "Run of show complete". Overtime spots only
     make sense while the final segment loops, and OT2-OT4 cannot fire once the playlist
@@ -33,6 +33,7 @@ NIGHT = os.path.join(REPO, 'helper', 'run-of-show.json')
 OUT = os.path.join(REPO, 'helper', 'run-of-show.dryrun.json')
 CFG = os.path.join(REPO, 'helper', 'config.dryrun.json')
 DUR = os.path.join(REPO, 'helper', 'track-durations.json')
+GENERIC_DRYRUN = 'clips/dryrun/live-update-inserted-here.mp3'  # espeak-ng "Live update inserted here." (Jeff t342u)
 
 
 def exists(rel):
@@ -96,6 +97,11 @@ def build():
     dropped_ot = [it['id'] for it in night['items'] if not keep_ot and is_overtime(it)]
     for it in night_items:
         if item_ready(it):
+            it = dict(it)
+            # Jeff t342u: every live board in the DRY-RUN list uses the one generic clip when no live clip arrives.
+            if it.get('kind') == 'live':
+                it['standin'] = GENERIC_DRYRUN
+                it['missing'] = 'standin'
             items.append(it)
         else:
             stopped_at = it
@@ -124,12 +130,12 @@ def build():
                      + ot_txt + (' ' if ot_txt else '')
                      + (f"Stingers before the stop with no file (left out): {', '.join(skipped_stingers)}. " if skipped_stingers else '')
                      + "Used only by config.dryrun.json / Start-DryRun.bat (EventKey clb-dryrun-*), so nothing here can play on Dec 18. "
-                     "Live boards keep their night leadin/standin/missing/bed behavior. After the last item the autopilot stops; the music keeps playing."),
+                     "Live boards use the generic dry-run stand-in clips/dryrun/live-update-inserted-here.mp3 when no live clip arrives (Jeff t342u; the night list has no stand-ins). After the last item the autopilot stops; the music keeps playing."),
         'name': f"Dry run: full show through the last recorded clip ({ids.split(', ')[-1] if ids else 'none'})",
         'stop_after_last_item': True,
         'items': items,
     }
-    for k in ('finale', 'bingo_tails', 'spares'):
+    for k in ('finale', 'bingo_tails', 'awards', 'spares'):
         if k in night:
             out[k] = night[k]
     out['stingers'] = stingers

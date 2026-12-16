@@ -16,7 +16,7 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 5. **Order.** The spots follow `helper\run-of-show.json`, which mirrors `docs/run-of-show.md`: spots 01 to 14, then OT1 to OT4. The finale (live slot 15 plus the sign-off) is triggered by the final flag, not by position.
 6. **Live slots** (03, 05, 07, 09, 11, 13, 14, OT2, OT4) play the newest verified live clip. **If none is ready, the helper plays the next canned spot instead and holds the live slot** for the next gap. A held slot doesn't block anything, and the music never stops for it.
 7. **Newest live clip wins.** At a live slot it plays the newest eligible clip and marks every live slot up to that clip's slot as done. Older clips, and clips for slots that have already passed, are skipped. A clip with slot `next` (a podium jump-in) plays at the very next gap, whatever was next.
-8. **Final.** When the manifest has `"final": true` (or a live entry has `"final": true`), the helper at the next song boundary pauses, plays the newest final/slot-15 live clip then the sign-off, fades the music back in, and stops itself. The music keeps playing.
+8. **Final = 3rd bingo / game over (changed Dec 15, Jeff t330u).** When the manifest has `"final": true` (or a live entry has `"final": true`), the helper pauses and plays the newest final/slot-15 live clip, 400 ms, then the 3rd-bingo tail, and fades the music back in. Nothing finale-related plays here. It then runs the awards, closing and encore by itself, with no hotkeys (see "Awards, closing and encore" below). (The old behaviour, chimney reaction + sign-off right after the final clip and then stopping, only remains if `awards.enabled` is false.)
 9. **Run out of canned spots before the game ends?** Every gap plays the newest unplayed live clip if there is one (OT5, OT6...). Otherwise it plays a spare (`spares` in run-of-show.json: intro-classic, evergreen-snowmen, intro-cookies), round-robin, never the same file twice in a row. If the box keeps an OT board coming every ~12 min, the night alternates live boards and spares, as run-of-show.md describes.
 10. **Never dead air, never a crash.** Every loop iteration is wrapped in a try/catch. A broken clip is logged and skipped. A failed sync keeps whatever is already verified.
 11. **Quit:** press **Q** in the helper window. No other keys. (The jump hotkeys and kill switch are gone.)
@@ -34,23 +34,23 @@ Jeff is in a car playing bingo for the whole event, so the Windows helper runs t
 | Sync fails (Wi-Fi drop) | Keeps the clips it has already verified, retries every 60 s, and canned spots continue. |
 | A manifest copy omits a clip that was already verified (stale raw CDN copy after an API rate limit) | The verified clip stays playable ("sticky"); logged once as "Keeping verified live clip". |
 | Split live board (slot has a `leadin`), live clip ready | Pause, confirm paused, update bed on, lead-in, newest verified live clip for that slot, bed off, resume. See **Split live boards** below. |
-| Split live board, no live clip ready at its boundary | Lead-in + the slot's `standin` under the bed (slot consumed; a late clip for that slot is ignored). No stand-in: the lead-in alone, logged "A stand-in clip needs to be recorded". `"missing": "next-canned"` on the item restores the old hold-the-slot / play-the-next-canned behavior. |
+| Split live board, no live clip ready at its boundary (LIVE night list) | **No stand-ins (Jeff t342u).** The board plays its own pre-recorded lead-in alone (logged `NO LIVE CLIP for slot NN; playing its lead-in ... alone (no substitute audio)`); the slot is consumed and a late clip for it is ignored. A live slot with no lead-in is skipped: the music keeps playing, logged. The DRY-RUN list gives each live board `standin` = `clips/dryrun/live-update-inserted-here.mp3` (generic, espeak-ng), so a dry-run board with no live clip plays lead-in + that generic clip. |
 | Apple Music still reports Playing after the pause | The bed does **not** start (it never overlaps music); the board still plays. |
 | Opener marker (`trigger`) never seen | After `OpenerMaxWaitMinutes` (12) from the moment music first played, spot 1 falls back to the normal first-spot rule (next song boundary). |
 | Live clip fails its size/sha256 check | Deletes the bad download, never plays it, retries the next sync (it is logged up to 3 times). |
 | Live clip from another night or a desk test | Ignored. Its `event_key` doesn't match `EventKey`. |
 | Live clip older than `LiveMaxAgeMinutes` (25) | Skipped as stale standings. |
-| A canned file is missing | Downloads it from GitHub at startup if possible. Otherwise uses the stand-in in `fallback`, otherwise skips the spot (logged). |
+| A canned file is missing | Downloads it from GitHub at startup if possible. Otherwise skips the spot (logged). The live night list has no `fallback` keys (Jeff t342u). |
 | Browser audio session can't be found or set (duck) | First the helper retries with official `svcl.exe` if `helper\vendor\svcl.exe` is installed (`Install-SoundVolumeView.bat`). If that is missing or also fails, that spot falls back to a full pause. The log says `falling back to a full pause for this spot`, plus a one-time dump with raw HRESULTs and device counts. Run `helper\List-AudioSessions.bat` while music plays and send the log or a screenshot. You can also set `AudioSessionMatch` in config.json to a regex from that dump. |
 | Helper crashes mid-duck (window closed, power loss) | Next start reads `cache\duck-state.json`, sets the browser session back to the saved original volume, and deletes the file. |
 | `Start-DeskTest.bat -ResetState` | Safe. The bat already passes `-ResetState`; a second one is stripped so PowerShell does not error. |
 
 ## Split live boards, update bed, opener marker (built Dec 6, 2026)
 
-**Split live board.** A live item in the run of show can carry `"leadin"` (pre-recorded lead-in, SFX baked in), `"standin"` (a generic Tyler Cruz clip played after the lead-in when no live clip is ready), `"missing"` (`standin`, the default, or `next-canned`) and `"bed"` (default `true` for live items). At that slot the helper:
+**Split live board.** **Since Jeff t342u the LIVE night list carries no `"standin"`/`"missing"`/`"fallback"` keys; only the generated dry-run list adds the generic stand-in.** A live item in the run of show can carry `"leadin"` (pre-recorded lead-in, SFX baked in), `"standin"` (dry run only:  (a generic Tyler Cruz clip played after the lead-in when no live clip is ready), `"missing"` (`standin`, the default, or `next-canned`) and `"bed"` (default `true` for live items). At that slot the helper:
 
 1. Opens every part first (an unreadable file never strands a pause), fades Apple Music to silence (`PauseFadeLeadMs`, ending at the predicted song end), pauses it and **confirms it is not Playing** (re-checked up to 4 × 150 ms).
-2. Starts the update bed (`helper/assets/update-bed.mp3`) on a second MediaPlayer at `Volume × 10^(UpdateBedGainDb/20)` = 0.85 × −22 dB ≈ **0.068**, fading in over `UpdateBedFadeInMs` (450 ms). The voice starts `UpdateBedLeadMs` (500 ms) after the bed.
+2. Starts the update bed (`helper/assets/update-bed.mp3`) on a second MediaPlayer at `Volume × 10^(UpdateBedGainDb/20)` = 0.85 × −22 dB ≈ **0.068**, fading in over `UpdateBedFadeInMs` (400 ms). The voice starts `UpdateBedLeadMs` (700 ms) after the bed (both set to the docs/run-of-show.md spec, Jeff t342u).
 3. Plays the lead-in, then immediately (`LiveJoinGapMs` 0; the lead-in's own 0.40 s tail is the seam) the newest verified live clip for that slot from the manifest, or the stand-in. The bed runs continuously under both. If a board ever runs past 87.5 s the bed crossfades (250 ms) back to 0.15 s (the source does not loop cleanly).
 4. **Dry run 5 (Jeff t193u, t194u), split live-update boards only:** on an early-start split board the bed starts **under the lead-in at the spot's early start**, while the outgoing song plays ducked (no bed-lead wait, so the pinned start is not pushed late), and runs continuously through the lead-in, the pause gap and the live middle / stand-in. At the end the music resumes at 0 and fades in over `PauseFadeInMs` (900 ms) while the bed fades out over the same 900 ms (crossfade). Otherwise (older path) the bed is stopped (`UpdateBedFadeOutMs` ≤ 150 ms) **before** Apple Music resumes, then resume + fade-in. Q / exit / errors stop the bed too.
 
@@ -157,7 +157,7 @@ Live clip names must start with `<slot>-` and sit under the event key. The helpe
 | `final` | no | `true` on the game-over clip. Same effect as the top-level `final`. |
 | `example` | no | `true` = made-up demo standings. Played only when `AllowExampleLeaderboard` is true. |
 | `mode` | no | `duck` or `pause`. Overrides the run-of-show default for this clip. Live clips default to pause. |
-| top-level `final` | no | Game over: finale at the next song boundary. Ignored if top-level `event_key` is a different night. |
+| top-level `final` | no | Game over (3rd bingo): prefix + 3rd-bingo tail, then the awards jump, at the next song boundary. Ignored if top-level `event_key` is a different night. |
 
 \* `file` or `url`. \*\* at least one of `size`/`sha256`; the publisher always writes both.
 
@@ -166,10 +166,25 @@ Live clip names must start with `<slot>-` and sit under the event key. The helpe
 The night-of clips for the 1st and 3rd bingo are only the live **prefix** (ending with the team name). The helper plays the prefix, waits `join_ms` (400 ms), then plays the matching pre-recorded tail:
 
 - **1st bingo:** the **first** slot `next` clip (podium jump-in) → prefix + 400 ms + `clips/final/bingo-1st-tail.mp3`. Later slot `next` clips (2nd bingo, all live) get no tail.
-- **3rd bingo:** the final clip (slot 15, final flag) → prefix + 400 ms + `clips/final/bingo-3rd-tail.mp3`, then the chimney reaction and sign-off.
+- **3rd bingo:** the final clip (slot 15, final flag) → prefix + 400 ms + `clips/final/bingo-3rd-tail.mp3`, then the automatic jump to the awards (Santa Tell Me). The chimney reaction and sign-off wait for the closing song.
 - Files and join: `bingo_tails` in `helper\run-of-show.json`. A missing tail: the prefix plays alone, log `BINGO TAIL missing`. Splice log: `bingo splice: 400 ms join before the tail`.
 - Publish only the live part; never splice a tail into the published MP3. Don't publish an unverified claim as slot `next` before the 1st bingo (it would get the 1st-bingo tail).
 - Night-of texts and steps: `tools/bingo_templates.json`. Simulation: `tools/sim_bingo_tails.ps1 [-Case third] [-NoTails]`.
+
+## Awards, closing and encore (built Dec 15, 2026, Jeff t330u: no hotkeys)
+
+"There can't be any hotkey. The helper just needs to run through all 13.5 minutes and then run the finale."
+
+1. **Game over.** The 3rd-bingo final clip plays as prefix + 400 ms + `clips/final/bingo-3rd-tail.mp3`. No chimney reaction, sign-off or Santa clip here.
+2. **Awards jump.** Right after the tail, the helper mutes Apple Music, presses Next until **Santa Tell Me** by Ariana Grande (title AND artist; cap `jump_max_skips`, 40), resumes it if paused, and unmutes. Log: `AWARDS JUMP: reached ...`.
+3. **Awards block.** Santa Tell Me, Feliz Navidad, Mele Kalikimaka and Pass Me A Pint play straight through, then Santa Baby. No spots, live clips, spares or beds.
+4. **Santa cue (Jeff t336u).** When **Santa Baby** by Galactic Groove (slot 40) is playing and the song clock reaches `awards.santa_cue.at_seconds` (69 s = 1:09; the track clock from the detected start, or the player timeline when reported), the helper ducks the music slightly to `duck_level` (0.47; spots duck to 0.40), plays `santa_file` (`clips/final/santa-chimney.mp3`, Jeff's Santa v4 clip with a distance effect), waits `gap_ms` (400 ms), and plays the chimney reaction (`finale.reaction`) with the music still ducked. The music stays ducked afterwards. If Santa Baby ends before the cue fired, the sequence runs at the next boundary instead. Logs: `SANTA CUE armed`, `SANTA CUE: 69.x s into Santa Baby`.
+5. **Sincere sign-off (Jeff t336u/t338u).** After the reaction the helper fades the ducked music to silence and pauses it, then plays `finale.signoff` (`clips/final/signoff-sincere.mp3`, Jeff's recording, FINAL t338u; no fallback, Jeff t342u). The goodbye bed (`finale.goodbye_bed` = `helper/assets/goodbye-bed.mp3`, Jeff's separate softer goodbye bed, gain `finale.goodbye_bed_gain_db`, −22) plays under it; it starts only after Apple Music is confirmed not Playing, fades in over 400 ms, the sign-off starts 700 ms after the bed, and the bed fades out (120 ms) and stops before Silent Night is resumed. If the file were missing the sign-off plays over the paused music (logged). Then the helper presses Next while muted until **Silent Night** by Josh Garrels (title AND artist) and resumes it, so Silent Night plays normally. The old "pause at the start of Garrels and play the sign-off there" trigger is removed, so the sign-off cannot play twice.
+6. **Encore (Jeff t341u).** When **Hosanna** by Josh Garrels ends (it stops, or the next item starts), the helper plays `finale.encore` (`clips/final/encore.mp3`, Jeff's recording, FINAL t341u) once, over the update bed (−22 dB) only if the update bed is enabled and Apple Music is confirmed stopped; then the autopilot stops. If Apple Music is playing after the encore it is paused again, so it stays stopped.
+- Settings: the `awards` block (including `santa_cue`) and `finale.santa_clip`, `finale.reaction`, `finale.signoff`, `finale.encore`, `finale.goodbye_bed`, `finale.goodbye_bed_gain_db` in `helper\run-of-show.json`.
+- **Keys:** the helper reads only **Q** (quit). No awards or finale hotkey is bound.
+- Simulation: `tools/sim_awards_finale.ps1 [-Encore] [-GoodbyeBed]` (third-bingo path end to end; `-Encore` swaps in a dummy encore, `-GoodbyeBed` adds a dummy goodbye bed).
+- **Beds (Jeff t342u):** there is exactly ONE music bed, `helper/assets/update-bed.mp3` (built earlier: `Start-UpdateBed`, live boards, paused talk, SN bit, encore when Apple Music is stopped), and ONE separate goodbye bed, `helper/assets/goodbye-bed.mp3` (Jeff's file from `/workspace/dj-santa-work/audio/`, copied into the repo), used ONLY under the sincere sign-off (`Start-GoodbyeBed`, built Dec 15). Both use −22 dB, fade-in 400 ms, voice delay 700 ms, fade-out 120 ms, the loop crossfade engine (0.15 to 87.5 s, 250 ms), are stopped before Apple Music resumes, and are killed on Q, an error or exit.
 
 ## Publishing a live clip (box side)
 
@@ -190,7 +205,7 @@ The script copies the MP3 to `live/<event_key>/<slot>-<UTC stamp>.mp3` and write
 - **Expected slot times are approximate.** Spots are song-driven, every 5 to 10 min (about 6 to 7.5 min with typical songs), so live slots land about every 12 to 15 min. Spot k ≈ start + (k-1) × 6-7.5 min. The box cannot see the helper's progress. Label each standings clip with the next nominal live slot and publish on a ~12-minute rhythm. Newest-wins absorbs drift: if the helper is behind, the newer clip replaces the older one; if it's ahead, the held slot gets the clip at the next gap.
 - **A late clip is not lost.** It plays at the next gap (6 to 10 min later), unless a newer clip supersedes it or it passes 25 minutes old.
 - **Podium jump-ins** (`--slot next`) play at the next gap after they sync: within about 2 min plus up to 10 min to the next boundary.
-- **Game over:** publish **one** clip with `--slot 15 --final` that contains the 3rd-place line and the final-standings tease. The finale plays only the newest final clip, then the sign-off. An unplayed `next` clip is dropped when the final arrives. The finale plays at the next song boundary (at least 30 s after the previous spot, and at most 4 min of waiting for a boundary).
+- **Game over:** publish **one** clip with `--slot 15 --final` that contains the 3rd-place line and the final-standings tease. The helper plays only the newest final clip, then the 3rd-bingo tail, then jumps to the awards; the closing finale comes later (Jeff t330u). An unplayed `next` clip is dropped when the final arrives. The game-over clip plays at the next song boundary (at least 30 s after the previous spot, and at most 4 min of waiting for a boundary).
 - Standings wording rules stay the same: "last I checked", never declare a winner, finals "pending North Pole review".
 
 ## Desk test (about 40 min)
@@ -223,3 +238,14 @@ Use a **short test playlist** (4 to 6 songs, or skip tracks by hand) in the same
 - The media-key fallback toggles play/pause blindly. It is only used when the session API fails, and in that mode the helper can't tell whether music was playing.
 - Live clip timing depends on GitHub: about 2 min worst case through the API, about 6 min in the raw fallback.
 - If the PC sleeps, locks with media suspended, or loses Discord's screen share, the helper can't fix it.
+
+## Beds, no placeholders on the live night, generic dry-run clip (Dec 15, 2026, Jeff t342u)
+
+- **Beds:** one update bed `helper/assets/update-bed.mp3` for every bed use (live boards, paused talk, SN bit, encore); one separate goodbye bed `helper/assets/goodbye-bed.mp3` only under the sincere sign-off. Timings now match the spec: gain −22 dB, fade-in 400 ms (was 450), voice delay 700 ms (was 500), fade-out 120 ms, loop 0.15–87.5 s with a 250 ms crossfade.
+- **Live night list:** removed `standin` + `missing` from live boards 03, 05, 07, 09, 11, 13, 14, OT2, OT4 (all `clips/evergreen-snowmen.mp3`); removed canned `fallback` on 02 (`clips/intro-classic.mp3`), 04 (`clips/intro-cookies.mp3`), 06 (`clips/evergreen-rudolph.mp3`); removed `finale.signoff.fallback` (`clips/signoff.mp3`) and the three spare `fallback` keys. No live clip on the night: the board's own lead-in plays alone (spot 14 still precedes S-JB); no substitute audio.
+- **Dry-run list:** every live board gets `standin` = `clips/dryrun/live-update-inserted-here.mp3` ("Live update inserted here.", espeak-ng, 0 credits).
+
+## Track lengths confirmed; sub-second overruns (Dec 15, 2026, Jeff t343u)
+
+- `helper/track-durations.json`: slots 10 (AFROPIANO Santa Claus Is Comin to Town 3:36), 15 (Basshunter Jingle Bells 2:45), 20 (Music Now trap You're A Mean One Mr. Grinch! 1:59) and 26 (Music Now trap Here Comes Santa Claus 2:26) set `confirmed: true` (Jeff t343u). All 48 tracks are now confirmed.
+- **Overrun tolerance:** Apple Music sometimes plays a track a split second longer than listed. Early starts (5 s before the end) are timed from the listed length, so a longer real track only makes the cue land slightly earlier than 5 s before the real end; it never lands late or after the song change. The track clock stays valid until `TrackOverrunSeconds` (3.0 s) past the listed length, so a sub-second overrun does not trip the boundary fallback. The Santa Baby 1:09 cue is counted from the song start, not the end, so the song length and any overrun do not affect it; if Santa Baby ever ended before the cue, the sequence runs at the next boundary (logged).

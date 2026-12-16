@@ -51,13 +51,14 @@
       },
       "tail": {
         "file": "clips/final/bingo-3rd-tail.mp3",
-        "text": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
-        "recorded": "take 2, revised text (Jeff t325u), pending Jeff FINAL; take 1 backed up as clips/raw/bingo-3rd-tail-v1.mp3",
+        "text": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.5s\" /> You guys better go get some prizes and take a picture or two. Let's circle back in 10 minutes or so. <break time=\"0.3s\" /> Stay tuned... one last announcement coming up.",
+        "recorded": "take 4 (Jeff t331u), FINAL (Jeff t332u). Whisper clean. Take 3 kept at clips/raw/bingo-3rd-tail-v3.mp3; take 2 (FINAL, Jeff t327u) backed up as clips/raw/bingo-3rd-tail-v2.mp3.",
         "sfx": "roof-bumps -10 dB, first strong bump on 'WAIT!'",
-        "previous_text_take1": "Pending North Pole review. <break time=\"0.4s\" /> That's the game, folks! <break time=\"0.3s\" /> Wait... that's not snow. Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement."
+        "previous_text_take1": "Pending North Pole review. <break time=\"0.4s\" /> That's the game, folks! <break time=\"0.3s\" /> Wait... that's not snow. Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
+        "previous_text_take2": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement."
       },
-      "helper": "Finale: plays the published prefix, 400 ms join, then clips/final/bingo-3rd-tail.mp3, then the chimney reaction and sign-off.",
-      "after": "Jump to Ariana Grande: Santa Tell Me (awards); stop the update bed before awards music.",
+      "helper": "Plays the published prefix, 400 ms join, then clips/final/bingo-3rd-tail.mp3. Nothing finale-related plays here.",
+      "after": "No hotkey (Jeff t330u). The helper jumps (muted Next presses) to Ariana Grande: Santa Tell Me; the awards songs play with no clips until Santa Baby (Galactic Groove). At 1:09 of Santa Baby the music ducks slightly and Jeff's Santa chimney clip plays, then the chimney reaction (Jeff t336u); then Apple Music is paused and Jeff's sincere sign-off plays over the goodbye bed; then muted Next to Josh Garrels: Silent Night and resume. The encore plays after Hosanna ends, then the autopilot stops.",
       "live_chars_with_placeholder": 127
     }
   },

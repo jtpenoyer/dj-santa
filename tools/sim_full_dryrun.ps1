@@ -411,7 +411,7 @@ $expect = New-Object System.Collections.Generic.List[object]
 # Master schedule (file, song the voice starts on, playlist slot of that song). Filtered by the start song.
 $master = New-Object System.Collections.Generic.List[object]
 function M([string]$f, [string]$song, [int]$slot) { $master.Add(@($f, $song, $slot)) }
-function Board([string]$id, [string]$f, [string]$song, [int]$slot) { M $f $song $slot; if ($liveList -contains $id) { M "$id-*" '' $slot } else { M 'evergreen-snowmen.mp3' '' $slot } }
+function Board([string]$id, [string]$f, [string]$song, [int]$slot) { M $f $song $slot; if ($liveList -contains $id) { M "$id-*" '' $slot } else { M 'live-update-inserted-here.mp3' '' $slot } }
 M 'santa-handoff.mp3' 'Somewhere in My Memory*' 2; M 'spot-01-opener.mp3' 'The Christmas Song*' 3; M 'stinger-faith-noel.mp3' 'Faith Noel*' 4
 M 'spot-02-santa-back.mp3' 'We Wish You a Merry Christmas*' 5; M 'stinger-run-run-rudolph.mp3' 'Jingle Bell Rock*' 6
 Board '03' 'spot-03-leadin.mp3' 'Run Run Rudolph*' 7; M 'stinger-afropiano.mp3' 'Deck The Halls*' 9; M '04-intro-door-code.mp3' 'Santa Claus Is Comin to Town*' 10
@@ -466,7 +466,7 @@ if ($startSlot -le 20) {
     }
 }
 # Spot 9 (Jeff t287u): Apple Music must be paused while spot 9's live/stand-in part plays.
-$s9 = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and ($_.Name -eq 'evergreen-snowmen.mp3' -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
+$s9 = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and (($_.Name -eq 'live-update-inserted-here.mp3' -or $_.Name -eq 'evergreen-snowmen.mp3') -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
 $s9lead = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq 'spot-09-leadin.mp3' })
 if ($s9lead.Count -ge 1) {
     if ($s9.Count -lt 1) { $fails.Add("spot 9: no live/stand-in part found on It's The Most Wonderful Time") }
@@ -474,7 +474,7 @@ if ($s9lead.Count -ge 1) {
         "  spot 9 board part: {0} starts {1:n2}s into '{2}', music {3}" -f $v.Name, $v.Pos, $v.Song, $v.Music
         if ($v.Music -ne 'Paused') { $fails.Add("spot 9 board part played with music $($v.Music) (want Paused)") }
     }
-    $s9end = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and ($_.Name -eq 'evergreen-snowmen.mp3' -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
+    $s9end = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and (($_.Name -eq 'live-update-inserted-here.mp3' -or $_.Name -eq 'evergreen-snowmen.mp3') -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
     foreach ($v in $s9end) { if ($v.Music -ne 'Paused') { $fails.Add("spot 9 board part ended with music $($v.Music) (want Paused)") } }
     $after = @($log | Where-Object { $_ -match "Status: It's The Most Wonderful Time.*\[Playing\]" })
     if ($after.Count -lt 1) { $fails.Add('spot 9: music never reported Playing again after the board (resume failed)') } else { '  spot 9: music playing again after the board' }

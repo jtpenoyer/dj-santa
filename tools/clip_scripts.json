@@ -259,7 +259,7 @@
       "example": false,
       "text": "Wait... the booth has a CHIMNEY? Of course it does. It's the North Pole. EVERYTHING has a chimney. Honestly... not sure how I didn't see that coming.",
       "marked_text": "Wait... the booth has a CHIMNEY? <break time=\"0.5s\" /> Of course it does. It's the North Pole. EVERYTHING has a chimney. <break time=\"0.5s\" /> Honestly... not sure how I didn't see that coming.",
-      "status": "FINAL (Jeff t280u/t281u, Dec 11). Recorded Dec 11 (Jeff pt277u, one take, 86 billed). Dry master 9.53 s, -16.3 LUFS, TP -1.7. Plays after Jeff's Santa chimney clip (not made yet), before the sincere sign-off: run-of-show finale 'reaction' key."
+      "status": "FINAL (Jeff t280u/t281u, Dec 11). Recorded Dec 11 (Jeff pt277u, one take, 86 billed). Dry master 9.53 s, -16.3 LUFS, TP -1.7. Plays after Jeff's Santa chimney clip (clips/final/santa-chimney.mp3, Jeff t336u) at 1:09 of Santa Baby, before the sincere sign-off: run-of-show finale 'reaction' key."
     },
     {
       "id": "spot-12-pattern-full",
@@ -430,19 +430,32 @@
       "type": "bingo-tail",
       "night_id": "3rd bingo tail",
       "output": "clips/final/bingo-3rd-tail.mp3",
-      "raw": "clips/raw/bingo-3rd-tail-take2.mp3",
-      "dry_master": "clips/raw/bingo-3rd-tail-take2-dry.mp3",
+      "raw": "clips/raw/bingo-3rd-tail-take4.mp3",
+      "dry_master": "clips/raw/bingo-3rd-tail-take4-dry.mp3",
       "example": false,
-      "marked_text": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
-      "text": "Pending North Pole review. THAT'S THE GAME FOLKS! WAIT!... That's not snow. Something BIG is on the roof! Stay tuned... one last announcement.",
-      "sfx": "clips/sfx/roof-bumps.mp3 starts 4.09 s into the tail; first strong bump at 4.51 s on the 'WAIT!' onset (4.51 s). -10 dB, static gain, highpass 70, no limiter.",
-      "status": "Take 2, revised text (Jeff t325u, Dec 15; one take, 93 billed; preview 93.0). FINAL (Jeff t327u, Dec 15). Mixed 12.70 s mono, -16.5 LUFS, TP -1.8. Whisper: all words present, no extra 'Hey,'. Take 1 backed up with -v1 suffix. Played by the helper right after the night-of 3rd-bingo prefix (400 ms join).",
+      "marked_text": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.5s\" /> You guys better go get some prizes and take a picture or two. Let's circle back in 10 minutes or so. <break time=\"0.3s\" /> Stay tuned... one last announcement coming up.",
+      "text": "Pending North Pole review. THAT'S THE GAME FOLKS! WAIT!... That's not snow. Something BIG is on the roof! You guys better go get some prizes and take a picture or two. Let's circle back in 10 minutes or so. Stay tuned... one last announcement coming up.",
+      "sfx": "clips/sfx/roof-bumps.mp3 starts 4.33 s into the tail; first strong bump at 4.755 s on the 'WAIT!' onset (4.755 s by waveform). -10 dB, static gain, highpass 70, no limiter, no reverb.",
+      "status": "Take 4, same revised text (Jeff t331u, one take; preview 154.0, 154 billed). FINAL (Jeff t332u, Dec 15: \"Take 4 is perfect and final.\"). Mixed 19.20 s mono, -16.4 LUFS, TP -1.7. Whisper (medium.en and small.en, raw, dry and mix): every scripted word, nothing extra; the gap after 'review.' is silent (about 2.04-2.86 s). Take 3 mix kept at clips/raw/bingo-3rd-tail-v3.mp3; take 2 (FINAL, Jeff t327u) backed up with -v2. Played by the helper right after the night-of 3rd-bingo prefix (400 ms join).",
       "earlier_take1": {
         "marked_text": "Pending North Pole review. <break time=\"0.4s\" /> That's the game, folks! <break time=\"0.3s\" /> Wait... that's not snow. Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
         "raw": "clips/raw/bingo-3rd-tail-take1-v1.mp3",
         "dry_master": "clips/raw/bingo-3rd-tail-dry-v1.mp3",
         "mixed": "clips/raw/bingo-3rd-tail-v1.mp3",
         "note": "Take 1 (Jeff t324u), 88 billed. Superseded by the revised text (Jeff t325u). Whisper heard an extra 'Hey,' before \"that's the game, folks!\"."
+      },
+      "earlier_take2": {
+        "marked_text": "Pending North Pole review. <break time=\"0.6s\" /> THAT'S THE GAME FOLKS! <break time=\"0.5s\" /> WAIT!... That's not snow. <break time=\"0.5s\" /> Something BIG is on the roof! <break time=\"0.3s\" /> Stay tuned... one last announcement.",
+        "raw": "clips/raw/bingo-3rd-tail-take2-v2.mp3",
+        "dry_master": "clips/raw/bingo-3rd-tail-take2-dry-v2.mp3",
+        "mixed": "clips/raw/bingo-3rd-tail-v2.mp3",
+        "note": "Take 2 (Jeff t325u), 93 billed, FINAL (Jeff t327u). Superseded by the revised text (Jeff t329u)."
+      },
+      "earlier_take3": {
+        "raw": "clips/raw/bingo-3rd-tail-take3-v3.mp3",
+        "dry_master": "clips/raw/bingo-3rd-tail-take3-dry-v3.mp3",
+        "mixed": "clips/raw/bingo-3rd-tail-v3.mp3",
+        "note": "Take 3 (Jeff t329u, approved at 154 credits t329s1501), 154 billed, 19.02 s, -16.3 LUFS, TP -1.7. Whisper heard extra syllables between 'review.' and 'THAT'S THE GAME FOLKS!'. Superseded by take 4 (FINAL, Jeff t332u). Kept for comparison."
       }
     },
     {
@@ -452,6 +465,50 @@
       "example": false,
       "marked_text": "Bingo number TWO! <break time=\"0.3s\" /> Last I checked, second place goes to... <break time=\"0.3s\" /> {second_team}! Pending North Pole review. <break time=\"0.3s\" /> Blitzen just buzzed the roof! One podium spot left, and it wants a home!",
       "status": "Wording APPROVED (Jeff t324u, Dec 15). All live, generated on the night, no pre-recorded tail. Template: tools/bingo_templates.json."
+    },
+    {
+      "id": "santa-chimney",
+      "type": "finale-santa",
+      "output": "clips/final/santa-chimney.mp3",
+      "source": "clips/raw/santa-chimney-jeff.mp3",
+      "example": false,
+      "text": "Ho ho ho! A locked door? A crowbar? Elf, I come down chimneys for a living! Now, I believe you have my microphone.",
+      "text_source": "Whisper transcript (medium.en and small.en agree); Jeff did not provide a transcript.",
+      "voice": "Santa (Jeff-provided), ElevenLabs v4 model",
+      "mix": "Distance effect (Jeff asked for it, t336u): dry path highpass 150 Hz + lowpass 6 kHz; wet path the same plus a small-room echo (aecho 0.8:0.6, delays 23/37/53/71 ms, decays 0.30/0.22/0.15/0.10); 75% dry / 25% wet (wet matched to dry energy). No limiter, no extra gain. Energy above 4 kHz about 1.7 dB lower relative to the full band than the dry original.",
+      "status": "Jeff-provided (Jeff t336u, Dec 15; 0 credits). Pending Jeff FINAL. Dry original 12.43 s, -19.7 LUFS, TP -1.4 kept at clips/raw/santa-chimney-jeff.mp3. Mix 12.54 s, -20.3 LUFS, TP -1.5 (about 0.7 dB under the dry original). Whisper on the mix: every word intelligible. Plays at 1:09 of Santa Baby (Galactic Groove), music ducked to 47%, then the chimney reaction 0.4 s later (awards.santa_cue)."
+    },
+    {
+      "id": "signoff-sincere",
+      "type": "signoff",
+      "output": "clips/final/signoff-sincere.mp3",
+      "source": "clips/raw/signoff-sincere-jeff.mp3",
+      "example": false,
+      "text": "Well, turns out you can't stay in the booth forever. Believe me, I tried. Santa, I'm sorry. Not for the music, though. That was all fire, and I stand by every banger. But I didn't have to lock the door. And Mrs. Claus, you can put the crowbar down now. Families, last I checked, we've got our podium, and every one of you drove like a legend tonight. Elf Code, final rule. Even legends know when to step aside. This next song is bigger than any DJ, even me. Santa, this Silent Night is yours. Elf King, out for now.",
+      "text_source": "Whisper transcript (medium.en).",
+      "status": "Jeff-provided (Jeff t338u, Dec 15; 0 credits). FINAL (Jeff t338u). Source 37.49 s, -21.9 LUFS, TP -0.9. Master: highpass 70, static gain -1.19 dB, 0.3 s tail, 0.15 s fade, no limiter, no reverb. Two-pass linear loudnorm could not reach -16 LUFS without passing TP -1.5 (source TP -0.3 after highpass, so -16 would need about +5.9 dB); loudnorm fell back to dynamic mode (-17.2 LUFS, set aside at /workspace/signoff-t338/dynamic-first-pass.mp3). Static gain sets TP to -1.5: result 37.83 s, -23.3 LUFS, TP -1.75. Wired as finale.signoff in helper/run-of-show.json (fallback clips/signoff.mp3); plays paused after the chimney reaction, over the goodbye bed at -22 dB when one exists."
+    },
+    {
+      "id": "encore",
+      "type": "finale-encore",
+      "output": "clips/final/encore.mp3",
+      "source": "clips/raw/encore-jeff.mp3",
+      "example": false,
+      "text": "Hello? Is this thing still on? Surprise! I hid behind the cocoa machine. One last hello from the greatest DJ the North Pole has ever had. Pending North Pole review of that claim. The Elf King will return. Jingle out!",
+      "text_source": "Whisper transcript (medium.en and small.en agree).",
+      "status": "Jeff-provided (Jeff t341u, Dec 15; 0 credits). FINAL (Jeff t341u). Source 16.43 s. Master: highpass 70, static gain -1.01 dB, 0.3 s tail, 0.15 s fade, no limiter, no reverb. Two-pass linear loudnorm could not reach -16 LUFS without passing TP -1.5 (after highpass -19.35 LUFS, TP -0.49); loudnorm fell back to dynamic mode (-16.7 LUFS, TP -1.7, kept at /workspace/encore-t341/std-master.mp3). Static gain sets TP to -1.5: result 16.77 s, -20.6 LUFS, TP -1.8. Wired as finale.encore in helper/run-of-show.json: plays once after Hosanna ends, over the update bed (-22 dB) when Apple Music is stopped; then the autopilot stops and Apple Music stays stopped."
+    },
+    {
+      "id": "dryrun-live-update-inserted-here",
+      "file": "clips/dryrun/live-update-inserted-here.mp3",
+      "text": "Live update inserted here.",
+      "voice": "espeak-ng en-us (local, free; speed 140, pitch 40), deliberately robotic so it is obviously not show audio",
+      "credits": 0,
+      "mix": "highpass 70, static gain +0.4 dB to TP about -1.6, no limiter, 0.3 s tail, 0.15 s fade",
+      "measured": "2.77 s, -20.9 LUFS, TP -1.9. -16 LUFS is not reachable without a limiter: the robotic voice has a crest factor of about 19.5 dB.",
+      "whisper": "Live update inserted here.",
+      "use": "DRY-RUN list only (Jeff t342u): stand-in for every live board in helper/run-of-show.dryrun.json when no live clip arrives. Never used on the live night.",
+      "status": "Dry-run only generic clip (Jeff t342u)"
     }
   ]
 }

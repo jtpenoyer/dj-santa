@@ -89,9 +89,9 @@ Copy-Item (Join-Path $repoSrc 'helper/track-durations.json') "$work/repo/helper/
 
 function Probe([string]$f) { return [double]((& ffprobe -v error -show_entries format=duration -of csv=p=0 $f) | Select-Object -First 1) }
 $script:ClipLen = @{}
-$rels = @('clips/final/spot-01-opener.mp3', 'clips/final/spot-02-santa-back.mp3', 'clips/final/spot-03-leadin.mp3', 'clips/evergreen-snowmen.mp3', 'helper/assets/update-bed.mp3')
+$rels = @('clips/final/spot-01-opener.mp3', 'clips/final/spot-02-santa-back.mp3', 'clips/final/spot-03-leadin.mp3', 'clips/evergreen-snowmen.mp3', 'clips/dryrun/live-update-inserted-here.mp3', 'helper/assets/update-bed.mp3')
 foreach ($r in $rels) {
-    if ($Scenario -eq 'nostandin' -and $r -eq 'clips/evergreen-snowmen.mp3') { continue }
+    if ($Scenario -eq 'nostandin' -and ($r -eq 'clips/evergreen-snowmen.mp3' -or $r -eq 'clips/dryrun/live-update-inserted-here.mp3')) { continue }
     $dest = Join-Path "$work/repo" $r
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
     Copy-Item (Join-Path $repoSrc $r) $dest

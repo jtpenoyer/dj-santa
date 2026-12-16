@@ -250,8 +250,8 @@ function Get-DefaultConfig {
         UpdateBedFile             = 'helper/assets/update-bed.mp3'
         UpdateBedEnabled          = $true
         UpdateBedGainDb           = -22.0
-        UpdateBedFadeInMs         = 450
-        UpdateBedLeadMs           = 500
+        UpdateBedFadeInMs         = 400
+        UpdateBedLeadMs           = 700
         UpdateBedFadeOutMs        = 120
         UpdateBedLoopStartSec     = 0.15
         UpdateBedLoopEndSec       = 87.5
@@ -1199,7 +1199,41 @@ function Read-RunOfShow {
         SignoffFallback = [string](Get-Prop (Get-Prop (Get-Prop $ros 'finale' $null) 'signoff' $null) 'fallback' '')
         Reaction        = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'reaction' '')   # Elf King chimney reaction, played right before the sign-off (Jeff t280u)
         Mode            = (Normalize-PlayMode ([string](Get-Prop (Get-Prop $ros 'finale' $null) 'mode' '')) (Get-DefaultPlayMode 'finale'))
+        SantaClip       = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'santa_clip' '')   # Jeff's Santa v4 chimney clip, before the reaction (optional)
+        Encore          = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'encore' '')        # easter-egg encore after Hosanna (optional)
+        GoodbyeBed      = [string](Get-Prop (Get-Prop $ros 'finale' $null) 'goodbye_bed' '')
+        GoodbyeBedGainDb = [double](Get-Prop (Get-Prop $ros 'finale' $null) 'goodbye_bed_gain_db' -22.0)
     }
+    # Awards and closing (Jeff t330u, Dec 15): no hotkeys. After the 3rd-bingo prefix + tail the helper jumps to the
+    # awards song; the awards block plays straight through with no clips; the closing finale (Santa clip, chimney
+    # reaction, sign-off) plays when the closing song starts; the encore plays when the last song ends.
+    $aw = Get-Prop $ros 'awards' $null
+    $script:Awards = New-Object psobject -Property @{
+        Enabled      = [bool](Get-Prop $aw 'enabled' $true)
+        JumpTitle    = [string](Get-Prop (Get-Prop $aw 'jump_to' $null) 'title' 'Santa Tell Me')
+        JumpArtist   = [string](Get-Prop (Get-Prop $aw 'jump_to' $null) 'artist' 'Ariana Grande')
+        CloseTitle   = [string](Get-Prop (Get-Prop $aw 'closing_song' $null) 'title' 'Silent Night')
+        CloseArtist  = [string](Get-Prop (Get-Prop $aw 'closing_song' $null) 'artist' 'Josh Garrels')
+        LastTitle    = [string](Get-Prop (Get-Prop $aw 'last_song' $null) 'title' 'Hosanna')
+        LastArtist   = [string](Get-Prop (Get-Prop $aw 'last_song' $null) 'artist' 'Josh Garrels')
+        MaxSkips     = [int](Get-Prop $aw 'jump_max_skips' 40)
+        # Jeff t336u: Santa chimney clip at 1:09 of Santa Baby (Galactic Groove), ducked slightly, then the reaction.
+        CueTitle     = [string](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'title' 'Santa Baby')
+        CueArtist    = [string](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'artist' 'Galactic Groove')
+        CueAtSec     = [double](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'at_seconds' 69.0)
+        CueDuck      = [double](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'duck_level' 0.47)
+        CueGapMs     = [int](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'gap_ms' 400)
+        CueSantaFile = [string](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'santa_file' 'clips/final/santa-chimney.mp3')
+    }
+    $script:SantaCueDone = $false      # Santa + reaction played in Santa Baby
+    $script:SantaBabySeen = $false
+    $script:SignoffPaused = $false     # music paused for the sincere sign-off (kept ducked until then)
+    $script:GoodbyeBedOn = $false
+    $script:GameOverDone = $false      # 3rd-bingo prefix + tail played
+    $script:AwardsJumpPending = $false
+    $script:ClosingDone = $false       # closing finale played
+    $script:EncoreDone = $false
+    $script:LastSongSeen = $false      # the last song (Hosanna) has been playing
     # Bingo tails (Jeff t324u, Dec 15): the 1st- and 3rd-bingo live clips are only the night-of PREFIX (ending with the
     # team name). The helper plays the matching pre-recorded tail right after the prefix, with BingoTailJoinMs of silence
     # between them (about the 0.4 s seam of a split live board). 2nd bingo is all live: no tail.
@@ -1288,6 +1322,10 @@ function Sync-MissingCanned {
     if ($script:Finale.Reaction) { $files += $script:Finale.Reaction }
     if ($script:BingoTails.First) { $files += $script:BingoTails.First }
     if ($script:BingoTails.Third) { $files += $script:BingoTails.Third }
+    if ($script:Finale.SantaClip) { $files += $script:Finale.SantaClip }
+    if ($script:Finale.Encore) { $files += $script:Finale.Encore }
+    if ($script:Finale.GoodbyeBed) { $files += $script:Finale.GoodbyeBed }
+    if ($script:Awards.CueSantaFile) { $files += $script:Awards.CueSantaFile }
     foreach ($sp in $script:Spares) { if ($sp.File) { $files += $sp.File } }
     $got = 0
     foreach ($rel in $files) {
@@ -2418,13 +2456,46 @@ function New-Plan {
     }
 }
 
+function Get-ClosingPlan {
+    # Sincere sign-off (Jeff t336u/t338u): plays alone over the paused music (goodbye bed under it when one is configured
+    # and built). Jeff's recorded sign-off: clips/final/signoff-sincere.mp3.
+    $files = @(); $label = 'SINCERE SIGN-OFF: '
+    $signoff = Get-CannedPath $script:Finale.SignoffFile $script:Finale.SignoffFallback
+    if ($signoff) {
+        $files += $signoff; $label += [IO.Path]::GetFileName($signoff)
+        if ($script:Finale.SignoffFile -and -not (Test-Path -LiteralPath (Resolve-RepoPath $script:Finale.SignoffFile))) { $label += ' (fallback)' }
+    } else {
+        Write-DjLog ("  sign-off file missing ({0}; fallback {1}); nothing to play." -f $script:Finale.SignoffFile, $script:Finale.SignoffFallback)
+    }
+    $plan = New-Plan -Files $files -Label $label -Action 'closing'
+    $plan.Mode = 'pause'
+    # Music is already paused and silent; keep it silent until the advance to Silent Night and the resume.
+    $plan | Add-Member -NotePropertyName HoldDuck -NotePropertyValue $true -Force
+    return $plan
+}
+
 function Get-SpotPlan {
-    if ($script:FinalFlag) {
+    if ($script:FinalFlag -and -not ($script:Awards.Enabled -and $script:GameOverDone)) {
         $files = @()
         $finalClip = $null
         foreach ($c in $script:LiveClips) {
             if (-not ($c.Final -or $c.Slot -eq $script:Finale.LiveSlot)) { continue }
             if ($null -eq $finalClip -or $c.Created -gt $finalClip.Created) { $finalClip = $c }
+        }
+        if ($script:Awards.Enabled) {
+            # 3rd bingo / game over (Jeff t330u): prefix + 3rd-bingo tail only. Nothing finale-related plays here;
+            # afterwards the helper jumps to the awards song and the Santa cue waits for 1:09 of Santa Baby.
+            $label = 'GAME OVER (3rd bingo): '
+            if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0}" -f $finalClip.Name) }
+            else { $label += '(no final live clip)' }
+            $plan = New-Plan -Files $files -Label $label -Action 'gameover'
+            $plan.Mode = 'pause'
+            if ($null -ne $finalClip) {
+                $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.Third -Which '3rd'
+                $plan.LiveName = $finalClip.Name
+                if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
+            }
+            return $plan
         }
         $label = 'FINALE: '
         if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0} + " -f $finalClip.Name) }
@@ -2437,12 +2508,15 @@ function Get-SpotPlan {
         $plan = New-Plan -Files $files -Label $label -Action 'finale'
         $plan.Mode = [string]$script:Finale.Mode
         if ($null -ne $finalClip) {
-            # 3rd bingo (game over): live prefix + pre-recorded 3rd-bingo tail, then reaction + sign-off.
             $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.Third -Which '3rd'
             $plan.LiveName = $finalClip.Name
             if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
         }
         return $plan
+    }
+    if ($script:FinalFlag -and $script:Awards.Enabled -and $script:GameOverDone) {
+        # Awards block and closing set: no spots, no live clips, no spares. Only the closing finale / encore (Step-Awards).
+        return $null
     }
 
     $live = Get-LiveCandidate
@@ -2482,7 +2556,33 @@ function Get-SpotPlan {
         return $plan
     }
 
-    # Split live board with no live clip ready: lead-in + stand-in (or the lead-in alone). Never dead air.
+    # LIVE night list (Jeff t342u): no stand-ins, no substitute audio. A split live board with no live clip ready plays
+    # its own pre-recorded lead-in alone (the board's own audio, not a substitute), so spot 14 still plays before S-JB.
+    # A live slot with no lead-in and no live clip is skipped: the talk break does not happen, the music keeps playing.
+    # (The dry-run list may still name the generic dry-run clip as a stand-in.)
+    # The dry-run list is the only list that names a stand-in (the generic clips/dryrun/live-update-inserted-here.mp3); when the
+    # slot names one, the older lead-in + stand-in branch below handles it.
+    if (-not $current -or -not $current.StandIn) {
+    if ($null -ne $current -and $current.Kind -eq 'live') {
+        $lead = $null
+        if ($current.LeadIn) { $lead = Get-CannedPath $current.LeadIn '' }
+        if ($lead) {
+            Write-DjLog ("NO LIVE CLIP for slot {0}; playing its lead-in {1} alone (no substitute audio)." -f $current.Id, [IO.Path]::GetFileName($lead))
+            $plan = New-Plan -Files @($lead) -Label ("split board {0}: lead-in {1} alone (no live clip)" -f $current.Id, [IO.Path]::GetFileName($lead)) -Action 'standin'
+            $plan.CannedId = $current.Id
+            $plan.Mode = $current.Mode
+            $plan.Bed = [bool]$current.Bed
+            $plan.Split = $true
+            return $plan
+        }
+        Write-DjLog ("NO LIVE CLIP for slot {0} and no lead-in; skipping this talk break (no substitute audio). The music keeps playing." -f $current.Id)
+        Set-Consumed $current.Id
+        Save-State
+        return $null
+    }
+    }
+
+    # Dry-run list only: split live board with no live clip ready: lead-in + generic stand-in (or the lead-in alone).
     if ($null -ne $current -and $current.Kind -eq 'live' -and $current.LeadIn -and $current.Missing -ne 'next-canned') {
         $lead = Get-CannedPath $current.LeadIn ''
         if ($lead) {
@@ -2566,6 +2666,12 @@ function Apply-SpotPlan {
             if ($Plan.LiveName) { $script:State.played_live = @($script:State.played_live) + $Plan.LiveName }
             $script:State.finale_done = $true
         }
+        'gameover' {
+            if ($Plan.LiveName) { $script:State.played_live = @($script:State.played_live) + $Plan.LiveName }
+            $script:GameOverDone = $true
+            $script:AwardsJumpPending = $true
+        }
+        'closing' { $script:ClosingDone = $true }
         'live' {
             $script:State.played_live = @($script:State.played_live) + $Plan.LiveName
             $script:State.last_live_created = $Plan.LiveCreated
@@ -3235,6 +3341,12 @@ function Invoke-Spot {
     if ($null -eq $plan) {
         try { $plan = Get-SpotPlan } catch { Write-DjLog ("Could not pick a spot: {0}" -f $_.Exception.Message) }
     }
+    if ($null -ne $plan -and $plan.Action -eq 'gameover' -and @($plan.Files).Count -eq 0) {
+        Write-DjLog "GAME OVER (3rd bingo): no final live clip; going on to the awards jump."
+        $script:GameOverDone = $true
+        $script:AwardsJumpPending = $true
+        return
+    }
     if ($null -eq $plan -or @($plan.Files).Count -eq 0) {
         Write-DjLog ("Spot due ({0}) but nothing is playable; letting the music run." -f $Reason)
         if ($null -eq $Plan) { Reset-Gap }
@@ -3408,6 +3520,11 @@ function Invoke-Spot {
             # the bed fades in (450 ms) under the start of the lead-in.
             if ($i -eq 0 -and $bedOn -and -not $earlySplit) { Wait-UpdateBedLead }
             if ($i -gt 0 -and -not ($earlySplit -and $i -eq 1) -and [int]$script:Config.LiveJoinGapMs -gt 0) { Wait-WithBed -Ms ([int]$script:Config.LiveJoinGapMs) }
+            $gapMs = Get-Prop $plan 'GapMs' $null
+            if ($i -gt 0 -and $null -ne $gapMs -and [int]$gapMs -gt 0) {
+                Write-DjLog ("  gap {0} ms before part {1}" -f [int]$gapMs, ($i + 1))
+                Start-Sleep -Milliseconds ([int]$gapMs)
+            }
             if ($i -gt 0 -and $i -eq [int]$plan.BingoTailAt -and [int]$script:BingoTails.JoinMs -gt 0) {
                 Write-DjLog ("  bingo splice: {0} ms join before the tail" -f [int]$script:BingoTails.JoinMs)
                 Start-Sleep -Milliseconds ([int]$script:BingoTails.JoinMs)   # plain sleep: sim clocks advance on Start-Sleep
@@ -3454,7 +3571,11 @@ function Invoke-Spot {
         if ($bedOn -and -not $how) { Stop-UpdateBed -Why 'board finished'; $bedOn = $false }
         $script:SpotTickBed = $false
 
-        if (-not $script:IsDryRun -and $script:Running -and $script:VolumeHeld -and -not $how -and -not $openerRestored) {
+        $holdDuck = [bool](Get-Prop $plan 'HoldDuck' $false)
+        if ($holdDuck -and -not $how) {
+            Write-DjLog ("  music stays ducked at {0:n0}% after this spot (the pause for the sign-off follows)." -f (100.0 * $duckLevel))
+        }
+        if (-not $holdDuck -and -not $script:IsDryRun -and $script:Running -and $script:VolumeHeld -and -not $how -and -not $openerRestored) {
             # Duck mode, still playing: short tail, then fade back up.
             if ([int]$script:Config.TailMs -gt 0) { Start-Sleep -Milliseconds ([int]$script:Config.TailMs) }
             if ($script:Running) {
@@ -3500,7 +3621,7 @@ function Invoke-Spot {
                 }
             }
         }
-        if ($script:VolumeHeld) { Restore-BrowserVolume }
+        if ($script:VolumeHeld -and -not ([bool](Get-Prop $plan 'HoldDuck' $false) -and -not $how)) { Restore-BrowserVolume }
         Stop-SpotWatch
     }
     Write-Telemetry -Kind 'spot_end' -Slot ([string]$(if ($plan.LiveSlot) { $plan.LiveSlot } elseif ($plan.CannedId -and -not $isStinger) { $plan.CannedId } else { '' })) -Detail (Limit-Text ("{0}: {1}; played={2}{3}" -f $spotKind, $plan.Label, $played, $(if (@($script:SpotClipLog).Count -gt 0) { '; clips=[' + (Get-ClipLogSummary) + ']' } else { '' })) 990)
@@ -3521,6 +3642,10 @@ function Invoke-Spot {
     if ($plan.IsFinale) {
         Write-DjLog "Finale done. Autopilot stopping; the music keeps playing."
         $script:Running = $false
+    } elseif ($plan.Action -eq 'gameover') {
+        Write-DjLog "3rd bingo done (prefix + tail). Next: jump to the awards song; the Santa cue waits for 1:09 of Santa Baby."
+    } elseif ($plan.Action -eq 'closing') {
+        Write-DjLog "Sincere sign-off done. Next: advance to Silent Night (muted) and resume."
     } elseif ([bool]$plan.ChainNext -and $script:Running) {
         # Spot 10 guarantee (Jeff t279u): the 1st-bingo clip follows right away, then the normal 1st-bingo flow.
         Invoke-Spot -Reason '1st bingo, right after the guaranteed spot'
@@ -3941,6 +4066,277 @@ function Test-SpotDueAtNextBoundary {
     try { return (Test-SpotDue -AheadSeconds $AheadSeconds) } finally { $script:SongsSinceSpot = $saved }
 }
 
+function Test-SnapSongIs {
+    param($Snap, [string]$Title, [string]$Artist)
+    if ($null -eq $Snap -or -not $Snap.Title) { return $false }
+    # Test-TrackMatch reads the trigger with Get-Prop, which only sees PSCustomObject properties (not hashtable keys).
+    return (Test-TrackMatch -Snap $Snap -Trigger ([pscustomobject]@{ title = $Title; artist = $Artist }))
+}
+
+function Invoke-AwardsJump {
+    # After the 3rd-bingo prefix + tail: mute, press Next until the awards song (Santa Tell Me, title AND artist),
+    # then unmute. No hotkey (Jeff t330u).
+    $a = $script:Awards
+    $script:AwardsJumpPending = $false
+    $snap = $null
+    try { $snap = Get-SessionSnapshot } catch { $snap = $null }
+    if ($null -eq $snap -or -not $snap.Present) { Write-DjLog "AWARDS JUMP: no browser session; not jumping."; return }
+    if (Test-SnapSongIs $snap $a.JumpTitle $a.JumpArtist) { Write-DjLog ("AWARDS JUMP: already on {0} -- {1}." -f $snap.Title, $snap.Artist); return }
+    $held = $false
+    if (-not $script:IsDryRun) {
+        try { $held = [bool](Enter-BrowserVolume) } catch { $held = $false }
+        if ($held) { try { Invoke-VolumeFade -FromFactor 1.0 -TargetFactor 0.0 -Ms 0 -Label 'mute for the awards jump' } catch { } }
+    }
+    Write-DjLog ("AWARDS JUMP: from {0} -- {1} to {2} -- {3} with Next presses (muted)." -f $snap.Title, $snap.Artist, $a.JumpTitle, $a.JumpArtist)
+    $key = [string]$snap.Key
+    $reached = $false
+    for ($n = 1; $n -le [int]$a.MaxSkips -and $script:Running; $n++) {
+        [void](Skip-BrowserTrack)
+        $t0 = Get-Date; $s2 = $null
+        $triesA = 0
+        while (((Get-Date) - $t0).TotalSeconds -lt 6 -and $triesA -lt 60) {   # try cap: a clock that does not advance cannot hang the jump
+            $triesA++
+            Start-Sleep -Milliseconds 100
+            try { $s2 = Get-SessionSnapshot } catch { $s2 = $null }
+            if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $key) { break }
+        }
+        if ($null -eq $s2 -or $s2.Key -eq $key) { Write-DjLog "AWARDS JUMP: no title change after Next; giving up the jump."; break }
+        $key = [string]$s2.Key
+        # Detection lag: the session can still show the previous title for a moment; give it a few seconds.
+        $tl = Get-Date
+        $triesB = 0
+        while (((Get-Date) - $tl).TotalSeconds -lt 4 -and $triesB -lt 16 -and -not (Test-SnapSongIs $s2 $a.JumpTitle $a.JumpArtist)) {
+            $triesB++
+            $slLag = Get-TrackSlot -Title $s2.Title -Artist $s2.Artist
+            if ($slLag -gt 0 -and $slLag -le 36) { break }
+            Start-Sleep -Milliseconds 250
+            try { $s3l = Get-SessionSnapshot } catch { $s3l = $null }
+            if ($null -ne $s3l -and $s3l.Key) { $s2 = $s3l }
+        }
+        $key = [string]$s2.Key
+        if (Test-SnapSongIs $s2 $a.JumpTitle $a.JumpArtist) { Write-DjLog ("AWARDS JUMP: reached {0} -- {1} after {2} Next press(es)." -f $s2.Title, $s2.Artist, $n); $reached = $true; break }
+        $sl = Get-TrackSlot -Title $s2.Title -Artist $s2.Artist
+        if ($sl -gt 0 -and $sl -gt 36 -and -not (Test-SnapSongIs $s2 $a.JumpTitle $a.JumpArtist)) {
+            # passed the awards start (unknown target match): stop so we do not run into the closing set
+            Write-DjLog ("AWARDS JUMP: now on slot {0} ({1} -- {2}) without matching the awards song; stopping the jump." -f $sl, $s2.Title, $s2.Artist); break
+        }
+    }
+    if (-not $reached) { Write-DjLog "AWARDS JUMP: awards song not reached; the run continues from the current song." }
+    try { $s3 = Get-SessionSnapshot } catch { $s3 = $null }
+    if ($null -ne $s3 -and $s3.Present -and $s3.Status -ne 'Playing') {
+        Write-DjLog "AWARDS JUMP: music is not playing after the jump; resuming."
+        try { Resume-BrowserMusic -How 'session' } catch { }
+    }
+    if ($held) {
+        try { Invoke-VolumeFade -FromFactor 0.0 -TargetFactor 1.0 -Ms ([int]$script:Config.PauseFadeInMs) -Label 'unmute after the awards jump' } catch { }
+        try { Restore-BrowserVolume } catch { }
+    }
+    if ($null -ne $s3 -and $s3.Key) { $script:LastTrackKey = $s3.Key }
+    $script:SkipChangeUntil = $null
+    Write-DjLog "AWARDS: the five awards songs play straight through with no clips; the Santa cue waits for 1:09 of Santa Baby."
+}
+
+function Invoke-Encore {
+    $script:EncoreDone = $true
+    $f = $null
+    if ($script:Finale.Encore) { $f = Get-CannedPath $script:Finale.Encore '' }
+    if ($f) {
+        Write-DjLog ("ENCORE: {0} ended; playing the encore {1}." -f $script:Awards.LastTitle, [IO.Path]::GetFileName($f))
+        $plan = New-Plan -Files @($f) -Label ("ENCORE: {0}" -f [IO.Path]::GetFileName($f)) -Action 'encore'
+        $plan.Mode = 'pause'
+        # Jeff t341u: over the update bed only if that bed is built and Apple Music is stopped (never over playing music).
+        if ([bool]$script:Config.UpdateBedEnabled -and (Test-MusicConfirmedStopped)) {
+            $plan.Bed = $true
+            Write-DjLog "  Apple Music is stopped; the encore plays over the update bed."
+        } else {
+            Write-DjLog "  encore without the update bed (bed disabled, or Apple Music not confirmed stopped)."
+        }
+        Invoke-Spot -Reason 'encore, after the last song' -Plan $plan
+        # Leave Apple Music stopped: if the encore pause/resume left it playing, pause it again.
+        if (-not $script:IsDryRun -and -not (Test-MusicConfirmedStopped)) {
+            Write-DjLog "  Apple Music is playing after the encore; pausing it so it stays stopped."
+            try { [void](Pause-BrowserMusic) } catch { }
+        }
+    } else {
+        Write-DjLog ("ENCORE: {0} ended; no encore clip is configured/recorded ({1}); nothing played." -f $script:Awards.LastTitle, $(if ($script:Finale.Encore) { $script:Finale.Encore } else { 'none' }))
+    }
+    Write-DjLog "Encore done. Autopilot stopping; Apple Music is not resumed."
+    $script:Running = $false
+}
+
+function Get-SongPlayedSec {
+    # Seconds played of the current song: the media timeline position when the session reports one, else the track clock.
+    param($Snap)
+    if ($null -ne $Snap -and $Snap.HasTimeline -and [double]$Snap.PositionSec -ge 0) { return [double]$Snap.PositionSec }
+    if ($null -ne $script:Track -and $null -ne $Snap -and $script:Track.Key -eq $Snap.Key) { return [double]$script:Track.PlayedSec }
+    return -1.0
+}
+
+function Step-Awards {
+    # Awards / closing / encore stage after the 3rd bingo (Jeff t330u, t336u). Returns $true when it handled this iteration.
+    # No hotkeys. After the awards jump: Santa Baby 1:09 -> Santa + reaction (ducked) -> pause -> sincere sign-off ->
+    # advance to Josh Garrels Silent Night -> resume; encore after Hosanna.
+    param($Snap, [bool]$Boundary)
+    if (-not $script:Awards.Enabled -or -not $script:GameOverDone) { return $false }
+    $a = $script:Awards
+    if ($script:AwardsJumpPending) { Invoke-AwardsJump; return $true }
+    if ($null -eq $Snap -or -not $Snap.Key) { return $true }
+    if (-not $script:ClosingDone) {
+        $onCue = (Test-SnapSongIs $Snap $a.CueTitle $a.CueArtist)
+        if ($onCue) {
+            if (-not $script:SantaBabySeen) {
+                $script:SantaBabySeen = $true
+                Write-DjLog ("SANTA CUE armed: {0} -- {1}; Santa's chimney clip at {2:n0} s into the song." -f $Snap.Title, $Snap.Artist, [double]$a.CueAtSec)
+            }
+            $played = Get-SongPlayedSec -Snap $Snap
+            if ($played -ge 0 -and $played -ge ([double]$a.CueAtSec - 8.0)) { $script:FineWait = $true }
+            if ($Snap.Status -eq 'Playing' -and $played -ge [double]$a.CueAtSec) {
+                Invoke-SantaCue -Why ("{0:n1} s into {1}" -f $played, $Snap.Title)
+            }
+            return $true
+        }
+        if ($script:SantaBabySeen -and $Boundary) {
+            # Santa Baby ended before the cue fired (clock problem or a skip): run the sequence now, late.
+            Invoke-SantaCue -Why ("{0} ended before the {1:n0} s cue; running it now" -f $a.CueTitle, [double]$a.CueAtSec)
+            return $true
+        }
+        $sl = Get-TrackSlot -Title $Snap.Title -Artist $Snap.Artist
+        if (-not $script:SantaBabySeen -and $sl -gt 40 -and $Boundary) {
+            Invoke-SantaCue -Why ("now on slot {0} ({1}) without seeing {2}; running the Santa cue now" -f $sl, $Snap.Title, $a.CueTitle)
+        }
+        return $true
+    }
+    if (-not $script:EncoreDone) {
+        if (Test-SnapSongIs $Snap $a.LastTitle $a.LastArtist) {
+            if ($Snap.Status -eq 'Playing') { $script:LastSongSeen = $true }
+            elseif ($script:LastSongSeen) { Invoke-Encore; return $true }
+        } elseif ($script:LastSongSeen -and $Boundary) {
+            Invoke-Encore; return $true
+        }
+    }
+    return $true
+}
+
+function Get-SantaCuePlan {
+    # Jeff t336u: Santa's chimney clip, then (about 0.4 s later) Elf King's chimney reaction, both over Santa Baby ducked slightly.
+    $a = $script:Awards
+    $files = @(); $label = 'SANTA CUE (Santa Baby): '
+    $sc = Get-CannedPath $a.CueSantaFile ''
+    if ($sc) { $files += $sc; $label += 'Santa chimney clip' } else { Write-DjLog ("  Santa chimney clip missing ({0}); skipped." -f $a.CueSantaFile) }
+    $reaction = $null
+    if ($script:Finale.Reaction) { $reaction = Get-CannedPath $script:Finale.Reaction '' }
+    if ($reaction) { $files += $reaction; $label += $(if ($sc) { ' + ' } else { '' }) + 'chimney reaction' }
+    $plan = New-Plan -Files $files -Label $label -Action 'santacue'
+    $plan.Mode = 'duck'
+    $plan | Add-Member -NotePropertyName DuckLevel -NotePropertyValue ([double]$a.CueDuck) -Force
+    $plan | Add-Member -NotePropertyName HoldDuck -NotePropertyValue $true -Force
+    $plan | Add-Member -NotePropertyName GapMs -NotePropertyValue ([int]$a.CueGapMs) -Force
+    return $plan
+}
+
+function Start-GoodbyeBed {
+    # Goodbye bed under the sincere sign-off (SignoffBedGainDb, default -22). Only when finale.goodbye_bed names a file that exists.
+    $f = $script:Finale.GoodbyeBed
+    if (-not $f) { Write-DjLog "  no goodbye bed configured; the sign-off plays over the paused music."; return $false }
+    $path = Get-CannedPath $f ''
+    if (-not $path) { Write-DjLog ("  goodbye bed file missing ({0}); the sign-off plays over the paused music." -f $f); return $false }
+    if ($null -ne $script:Bed) { return $true }
+    try {
+        $a = New-BedPlayer ((Resolve-Path -LiteralPath $path).ProviderPath)
+        $b = $null; try { $b = New-BedPlayer ((Resolve-Path -LiteralPath $path).ProviderPath) } catch { $b = $null }
+    } catch { Write-DjLog ("  goodbye bed could not open ({0}); the sign-off plays without it." -f $_.Exception.Message); return $false }
+    # Never start while Apple Music is playing (same guard as the update bed).
+    if (-not (Test-MusicConfirmedStopped)) { Write-DjLog "  Apple Music still reports Playing; NOT starting the goodbye bed."; return $false }
+    $g = [double]$script:Finale.GoodbyeBedGainDb
+    $target = [double]$script:Config.Volume * [Math]::Pow(10.0, $g / 20.0)
+    $script:Bed = New-Object psobject -Property @{ Active = $a; Spare = $b; Next = $null; XStartMs = 0.0; Target = $target; Loops = 0; StartedAt = (Get-Date); OutGain = 1.0 }
+    $a.Volume = 0
+    $a.Play()
+    $script:GoodbyeBedOn = $true
+    Write-DjLog ("  goodbye bed ON: {0} at volume {1:n3} ({2:n0} dB re voice {3:n2})" -f [IO.Path]::GetFileName($path), $target, $g, [double]$script:Config.Volume)
+    return $true
+}
+
+function Invoke-SantaCue {
+    # Santa Baby 1:09: duck slightly, Santa, gap, reaction; music stays ducked. Then fade to silence, pause, sincere sign-off
+    # (goodbye bed under it if available), then muted Next to Josh Garrels: Silent Night and resume.
+    param([string]$Why)
+    $a = $script:Awards
+    $script:SantaCueDone = $true
+    Write-DjLog ("SANTA CUE: {0}; ducking {1} slightly to {2:n0}% for Santa's chimney clip and the chimney reaction." -f $Why, $a.CueTitle, (100.0 * [double]$a.CueDuck))
+    $plan = Get-SantaCuePlan
+    if (@($plan.Files).Count -gt 0) { Invoke-Spot -Reason $Why -Plan $plan }
+    else { Write-DjLog "  neither Santa clip nor reaction is playable; going on to the sign-off." }
+
+    # Fade the ducked music to silence and pause it.
+    $held = [bool]$script:VolumeHeld
+    if (-not $script:IsDryRun) {
+        if (-not $held) { try { $held = [bool](Enter-BrowserVolume) } catch { $held = $false } }
+        if ($held) { try { Invoke-VolumeFade -FromFactor ([double]$a.CueDuck) -TargetFactor 0.0 -Ms ([int]$script:Config.PauseFadeDownMs) -Label 'ducked music to silence before the sign-off pause' } catch { } }
+    }
+    $how = ''
+    try { $how = [string](Pause-BrowserMusic) } catch { $how = '' }
+    $script:SignoffPaused = $true
+    Write-DjLog "SIGNOFF: Apple Music paused for the sincere sign-off."
+
+    $bedOn = $false
+    if (-not $script:IsDryRun) { try { $bedOn = [bool](Start-GoodbyeBed) } catch { $bedOn = $false } }
+    elseif ($script:Finale.GoodbyeBed -and (Get-CannedPath $script:Finale.GoodbyeBed '')) { $bedOn = $true; Write-DjLog ("  DRY RUN: would start the goodbye bed {0} under the sign-off ({1:n0} dB, fade-in {2} ms, voice in {3} ms)." -f $script:Finale.GoodbyeBed, [double]$script:Finale.GoodbyeBedGainDb, [int]$script:Config.UpdateBedFadeInMs, [int]$script:Config.UpdateBedLeadMs) }
+    else { Write-DjLog "  DRY RUN: no goodbye bed file; the sign-off would play over the paused music." }
+    $sp = Get-ClosingPlan
+    # The goodbye bed is already running (Start-GoodbyeBed); the spot must not start the update bed on top of it.
+    # Only the dry run (which starts no bed) marks the spot as a bed spot, so it logs the bed voice lead.
+    if ($bedOn -and $script:IsDryRun) { $sp.Bed = $true }
+    # Jeff t342u bed spec: the goodbye bed fades in over 400 ms and the sign-off voice starts 700 ms after the bed.
+    if ($bedOn -and -not $script:IsDryRun) { Wait-UpdateBedLead }
+    $prevTick = $script:SpotTickBed
+    if ($bedOn -and -not $script:IsDryRun) { $script:SpotTickBed = $true }   # keep the goodbye bed's fade-in/loop moving while the sign-off plays
+    try { if (@($sp.Files).Count -gt 0) { Invoke-Spot -Reason 'after Santa and the reaction' -Plan $sp } }
+    finally { $script:SpotTickBed = $prevTick }
+    $script:ClosingDone = $true
+    if ($bedOn -or $null -ne $script:Bed) { try { Stop-UpdateBed -Why 'sign-off finished' } catch { } ; $script:GoodbyeBedOn = $false }
+
+    # Advance (still muted/paused) to Josh Garrels: Silent Night, then resume so it plays normally.
+    Invoke-ClosingAdvance
+    if ($how -or $script:SignoffPaused) {
+        try { Resume-BrowserMusic -How $(if ($how) { $how } else { 'session' }) } catch { Write-DjLog ("Resume failed: {0}" -f $_.Exception.Message) }
+    }
+    $script:SignoffPaused = $false
+    if ($held -and $script:VolumeHeld) {
+        try { Invoke-VolumeFade -FromFactor 0.0 -TargetFactor 1.0 -Ms ([int]$script:Config.PauseFadeInMs) -Label 'in after resume' } catch { }
+        try { Restore-BrowserVolume } catch { }
+    } elseif ($script:VolumeHeld) { try { Restore-BrowserVolume } catch { } }
+    Write-DjLog "CLOSING: sign-off done; Silent Night plays on to the encore after Hosanna."
+}
+
+function Invoke-ClosingAdvance {
+    # Muted Next presses until the closing song (Josh Garrels: Silent Night, title AND artist).
+    $a = $script:Awards
+    $snap = $null
+    try { $snap = Get-SessionSnapshot } catch { $snap = $null }
+    if ($null -eq $snap -or -not $snap.Present) { Write-DjLog "ADVANCE: no browser session; not advancing."; return }
+    if (Test-SnapSongIs $snap $a.CloseTitle $a.CloseArtist) { Write-DjLog ("ADVANCE: already on {0} -- {1}." -f $snap.Title, $snap.Artist); return }
+    Write-DjLog ("ADVANCE: from {0} -- {1} to {2} -- {3} with muted Next presses." -f $snap.Title, $snap.Artist, $a.CloseTitle, $a.CloseArtist)
+    $key = [string]$snap.Key
+    for ($n = 1; $n -le [int]$a.MaxSkips -and $script:Running; $n++) {
+        [void](Skip-BrowserTrack)
+        $t0 = Get-Date; $s2 = $null; $tries = 0
+        while (((Get-Date) - $t0).TotalSeconds -lt 6 -and $tries -lt 60) {
+            $tries++
+            Start-Sleep -Milliseconds 100
+            try { $s2 = Get-SessionSnapshot } catch { $s2 = $null }
+            if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $key) { break }
+        }
+        if ($null -eq $s2 -or $s2.Key -eq $key) { Write-DjLog "ADVANCE: no title change after Next; giving up."; break }
+        $key = [string]$s2.Key
+        if (Test-SnapSongIs $s2 $a.CloseTitle $a.CloseArtist) { Write-DjLog ("ADVANCE: reached {0} -- {1} after {2} Next press(es)." -f $s2.Title, $s2.Artist, $n); break }
+    }
+    try { $s3 = Get-SessionSnapshot } catch { $s3 = $null }
+    if ($null -ne $s3 -and $s3.Key) { $script:LastTrackKey = $s3.Key }
+    $script:SkipChangeUntil = $null
+}
+
+
 function Step-Autopilot {
     if (-not $script:SessionApiOk) {
         # TIME-ONLY: no track info at all. Space spots by the assumed song length.
@@ -3963,6 +4359,8 @@ function Step-Autopilot {
         Invoke-StartJump -Snap $snap
         return
     }
+
+    if ($script:Awards.Enabled -and $script:GameOverDone -and $script:AwardsJumpPending) { [void](Step-Awards -Snap $snap -Boundary $false); return }
 
     # 1. Track change detection (title/artist change, or the same song restarting).
     if ($snap.Key) {
@@ -4015,6 +4413,10 @@ function Step-Autopilot {
     }
     $boundarySeen = $boundary -or ($null -ne $script:Track -and $snap.Key -and $snap.Key -ne $script:Track.Key -and $null -ne $script:LastTrackChangeAt -and ($now - $script:LastTrackChangeAt).TotalSeconds -lt 2)
     Update-TrackClock -Snap $snap -Boundary $boundarySeen -Now $now
+    if ($script:Awards.Enabled -and $script:GameOverDone) {
+        [void](Step-Awards -Snap $snap -Boundary $boundary)
+        return
+    }
 
     # Opener marker: the first item waits for its song (title AND artist). Pre-show songs get nothing.
     $openerItem = Get-PendingOpener

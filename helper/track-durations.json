@@ -106,8 +106,8 @@
    "artist": "AFROPIANO",
    "screenshot": "3:36",
    "seconds": 216.0,
-   "confirmed": false,
-   "source": "Jeff screenshot only (no catalog match found)"
+   "confirmed": true,
+   "source": "Jeff screenshot only (no catalog match found); confirmed by Jeff against Apple Music (Jeff t343u)"
   },
   {
    "slot": 11,
@@ -159,8 +159,8 @@
    "artist": "Basshunter",
    "screenshot": "2:45",
    "seconds": 165.0,
-   "confirmed": false,
-   "source": "Jeff screenshot only (no catalog match found)"
+   "confirmed": true,
+   "source": "Jeff screenshot only (no catalog match found); confirmed by Jeff against Apple Music (Jeff t343u)"
   },
   {
    "slot": 16,
@@ -212,8 +212,8 @@
    "artist": "Music Now (trap)",
    "screenshot": "1:59",
    "seconds": 119.0,
-   "confirmed": false,
-   "source": "Jeff screenshot only (no catalog match found)"
+   "confirmed": true,
+   "source": "Jeff screenshot only (no catalog match found); confirmed by Jeff against Apple Music (Jeff t343u)"
   },
   {
    "slot": 21,
@@ -276,8 +276,8 @@
    "artist": "Music Now (trap)",
    "screenshot": "2:26",
    "seconds": 146.0,
-   "confirmed": false,
-   "source": "Jeff screenshot only (no catalog match found)"
+   "confirmed": true,
+   "source": "Jeff screenshot only (no catalog match found); confirmed by Jeff against Apple Music (Jeff t343u)"
   },
   {
    "slot": 27,

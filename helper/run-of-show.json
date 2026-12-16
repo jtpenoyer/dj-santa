@@ -23,7 +23,6 @@
       "kind": "canned",
       "type": "intro",
       "file": "clips/final/spot-02-santa-back.mp3",
-      "fallback": "clips/intro-classic.mp3",
       "mode": "duck",
       "breaks": [
         {
@@ -44,8 +43,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/spot-03-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "breaks": [
         {
@@ -65,7 +62,6 @@
       "kind": "canned",
       "type": "intro",
       "file": "clips/show/04-intro-door-code.mp3",
-      "fallback": "clips/intro-cookies.mp3",
       "mode": "duck",
       "breaks": [
         {
@@ -86,8 +82,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/spot-05-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "breaks": [
         {
@@ -107,7 +101,6 @@
       "kind": "canned",
       "type": "evergreen",
       "file": "clips/show/06-evergreen-rudolph.mp3",
-      "fallback": "clips/evergreen-rudolph.mp3",
       "mode": "duck",
       "breaks": [
         {
@@ -128,8 +121,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/spot-07-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "breaks": [
         {
@@ -186,8 +177,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/spot-09-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "breaks": [
         {
@@ -228,8 +217,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/spot-11-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "breaks": [
         {
@@ -279,8 +266,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/spot-13-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "breaks": [
         {
@@ -303,8 +288,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/spot-14-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "breaks": [
         {
@@ -336,8 +319,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/OT2-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "any_break": true,
       "min_songs": 2
@@ -357,8 +338,6 @@
       "type": "leaderboard",
       "mode": "pause",
       "leadin": "clips/final/OT4-leadin.mp3",
-      "standin": "clips/evergreen-snowmen.mp3",
-      "missing": "standin",
       "bed": true,
       "any_break": true,
       "min_songs": 2
@@ -368,10 +347,15 @@
     "live_slot": "15",
     "reaction": "clips/final/signoff-chimney-reaction.mp3",
     "signoff": {
-      "file": "clips/show/15-signoff.mp3",
-      "fallback": "clips/signoff.mp3"
+      "file": "clips/final/signoff-sincere.mp3",
+      "_note": "Jeff's own recording of the sincere sign-off (Jeff t338u, 0 credits), FINAL (Jeff t338u). Mastered from clips/raw/signoff-sincere-jeff.mp3. No fallback (Jeff t342u: no placeholders in the live list)."
     },
-    "mode": "pause"
+    "mode": "pause",
+    "santa_clip": "clips/final/santa-chimney.mp3",
+    "goodbye_bed_gain_db": -22,
+    "_note": "Closing (Jeff t336u/t338u): Santa's chimney clip (santa_clip) and the chimney reaction play ducked at 1:09 of Santa Baby (awards.santa_cue); then Apple Music is paused and the sincere sign-off plays over the goodbye bed (goodbye_bed, goodbye_bed_gain_db -22; goodbye bed = helper/assets/goodbye-bed.mp3, Jeff's separate softer goodbye bed, used ONLY under the sign-off (Jeff t342u)); then muted Next to Josh Garrels Silent Night and resume. encore plays after Hosanna. encore = Jeff's recorded Easter-egg encore (clips/final/encore.mp3, FINAL Jeff t341u), played once after Hosanna ends, over the update bed only if Apple Music is stopped; then the autopilot stops and Apple Music stays stopped.",
+    "encore": "clips/final/encore.mp3",
+    "goodbye_bed": "helper/assets/goodbye-bed.mp3"
   },
   "bingo_tails": {
     "_comment": "Jeff t324u (Dec 15): pre-recorded tails played right after the night-of live PREFIX of the 1st bingo (first slot 'next' clip) and the 3rd bingo (final clip, slot 15). join_ms = silence between prefix and tail. 2nd bingo is all live (no tail). Texts: tools/bingo_templates.json.",
@@ -382,17 +366,14 @@
   "spares": [
     {
       "file": "clips/show/spare-01-intro-classic.mp3",
-      "fallback": "clips/intro-classic.mp3",
       "mode": "duck"
     },
     {
       "file": "clips/show/spare-02-evergreen-snowmen.mp3",
-      "fallback": "clips/evergreen-snowmen.mp3",
       "mode": "duck"
     },
     {
       "file": "clips/show/spare-03-intro-cookies.mp3",
-      "fallback": "clips/intro-cookies.mp3",
       "mode": "duck"
     }
   ],
@@ -535,5 +516,30 @@
       "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix). PAIR (Jeff t296u): plays only directly after spot 14 ('after': '14'), never alone; spot 14 (on_miss 'wait') fires only at the cyberpunk Carol into Sugar Plum break, so the pair is always back to back. If either break is missed the pair waits (not consumed) and fires on the next pass of the final segment. Take 5 (no-LIVE text) FINAL (Jeff t302u); takes 1-4 are backups in clips/raw/.",
       "after": "14"
     }
-  ]
+  ],
+  "awards": {
+    "_comment": "Jeff t330u (Dec 15): no hotkeys. After the 3rd-bingo prefix + recorded tail the helper jumps (muted Next presses) to jump_to; the awards songs play with no clips. Jeff t336u: santa_cue fires at at_seconds into Santa Baby (Galactic Groove): duck to duck_level, santa_file, gap_ms, then finale.reaction; then fade and pause, sincere sign-off (finale.signoff) over the goodbye bed, muted Next to closing_song (Josh Garrels Silent Night), resume. When last_song ends the encore (finale.encore, if recorded) plays and the autopilot stops.",
+    "enabled": true,
+    "jump_to": {
+      "title": "Santa Tell Me",
+      "artist": "Ariana Grande"
+    },
+    "closing_song": {
+      "title": "Silent Night",
+      "artist": "Josh Garrels"
+    },
+    "last_song": {
+      "title": "Hosanna",
+      "artist": "Josh Garrels"
+    },
+    "jump_max_skips": 40,
+    "santa_cue": {
+      "title": "Santa Baby",
+      "artist": "Galactic Groove",
+      "at_seconds": 69,
+      "duck_level": 0.47,
+      "gap_ms": 400,
+      "santa_file": "clips/final/santa-chimney.mp3"
+    }
+  }
 }
