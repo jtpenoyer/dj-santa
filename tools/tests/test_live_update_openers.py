@@ -13,16 +13,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import live_update as L  # noqa: E402
 
 APPROVED = {
-    "A1-1": "Bingo update! On the latest board, {leader_team} leads with {leader_marked}. {open_spots} still up for grabs. I smell competition... smells like cookies.",
-    "A1-2": "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down. Just {gap} back, last I peeked. Drama!",
-    "A1-3": "Checking the board... as of my last peek, {leader_team} and {runner_up} are {gap} apart. {open_spots} still up for grabs. I LOVE it here.",
-    "A1-4": "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}. {open_spots} still up for grabs. Pending North Pole review!",
-    "A1-5": "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}. They're hitched up like reindeer... Even Rudolph can't see who's winning.",
-    "A1-6": "Bingo update! {close_team} is {needed_to_win} from bingo on the latest board! {open_spots} still up for grabs. No celebrating YET!",
-    "A1-7": "Big mover: {big_mover} just jumped {big_mover_gain} squares. That's not a comeback... that's a sequel.",
+    "A1-1": "Bingo update! On the latest board, {leader_team} leads with {leader_marked}. {open_spots} still up for grabs. I smell competition... [mischievously] smells like cookies.",
+    "A1-2": "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down. Just {gap} back, last I peeked. [excited] Drama!",
+    "A1-3": "Checking the board... as of my last peek, {leader_team} and {runner_up} are {gap} apart. {open_spots} still up for grabs. [excited] I LOVE it here.",
+    "A1-4": "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}. {open_spots} still up for grabs. [mischievously] Pending North Pole review!",
+    "A1-5": "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}. They're hitched up like reindeer... [mischievously] Even Rudolph can't see who's winning.",
+    "A1-6": "Bingo update! {close_team} is {needed_to_win} from bingo on the latest board! {open_spots} still up for grabs. [excited] No celebrating YET!",
+    "A1-7": "Big mover: {big_mover} just jumped {big_mover_gain} squares. That's not a comeback... [excited] that's a sequel.",
 }
 JEFF_OPENERS = ["Bingo update!", "Checking the board...", "Let's check our leaderboard!",
-                "It's a sprint to the podium", "Lights must be bright out there!"]
+                "It's a sprint to the podium", "Lights must be bright out there!", "CODE RED!"]
 
 
 def card(team, needed, marked, cid=None):
@@ -35,8 +35,15 @@ class TemplateTextTests(unittest.TestCase):
             self.assertEqual(L.T[k], v, k)
 
     def test_a2_a3_unchanged(self):
-        self.assertTrue(L.T["A2-1"].startswith("Last I checked,"))
-        self.assertTrue(L.T["A3-2"].startswith("Last I checked,"))
+        self.assertEqual(L.T["A2-1"], "Bingo update! Last I checked, {leader_team} has {leader_marked}. {open_spots} still up for grabs. The mix is rising... [excited] and so is this race!")
+        self.assertEqual(L.T["A2-2"], "Lights must be bright out there! Last I checked, {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs. [excited] Heat's going UP!")
+        self.assertEqual(L.T["A2-3"], "It's a sprint to the podium! Last I checked, {leader_team} is way out front with {leader_marked}. {open_spots} still up for grabs. Pending North Pole review... [excited] and the heat is ON!")
+        self.assertEqual(L.T["A3-1"], "Checking the board... {leader_team} has {leader_marked}, and {runner_up} is {gap} back! {open_spots} still up for grabs! [excited] Roof's SHAKING!")
+        self.assertEqual(L.T["A3-2"], "Let's check our leaderboard! {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs! Cards up... [nervous] do NOT blink!")
+        self.assertEqual(L.T["A3-3"], "CODE RED! {close_team} needs just {needed_to_win}! {open_spots} still up for grabs! [nervous] Is it as tense out there as it is in here?")
+        self.assertEqual(L.T["A3-4"], "Lights must be bright out there! {leader_team} is way out front with {leader_marked}! {open_spots} still up for grabs. Pending North Pole review... [excited] and the workshop is ROARING!")
+        self.assertEqual(L.T["A3-5"], "It's a sprint to the podium! {tied_teams} are tied at {tied_marked}! {open_spots} still up for grabs. Elf Code, rule nine: a tie is double the awesome... now somebody BREAK it!")
+        self.assertEqual(L.T["A3-6"], "Big mover: {big_mover} just jumped {big_mover_gain} squares! That's not a comeback... [excited] that's a LAUNCH!")
 
     def test_variant_pools_use_only_jeff_openers_and_keep_a_hedge(self):
         for tid, variants in L.OPENER_VARIANTS.items():
@@ -46,6 +53,8 @@ class TemplateTextTests(unittest.TestCase):
                 self.assertIn(L.opener_of(v), JEFF_OPENERS, f"{tid}: {v}")
         for tid in L.OPENER_VARIANTS:
             low = L.T[tid].lower()
+            if tid.startswith("A3-") and tid != "A3-4":
+                continue   # Jeff t359u-t364u: "Last I checked" dropped from the approved A3 lines
             self.assertTrue(any(h in low for h in L.HEDGES), tid)
 
 
@@ -71,7 +80,8 @@ class OpenerTests(unittest.TestCase):
             self.assertNotEqual(new, text, tid)
             self.assertNotEqual(L.opener_of(new), L.opener_of(prev), tid)
             self.assertIn("opener rotated", note)
-            self.assertTrue(any(h in new.lower() for h in L.HEDGES), f"{tid}: hedge lost: {new}")
+            if not (tid.startswith("A3-") and tid != "A3-4"):
+                self.assertTrue(any(h in new.lower() for h in L.HEDGES), f"{tid}: hedge lost: {new}")
 
     def test_different_previous_opener_keeps_primary(self):
         text = self._render("A1-6")   # primary "Bingo update!"
@@ -95,9 +105,13 @@ class OpenerTests(unittest.TestCase):
         self.assertTrue(new.endswith(addon), new)
         self.assertIn("opener rotated", note)
 
-    def test_a2_not_rotated(self):
+    def test_a2_rotated_since_t349u(self):
+        # Jeff t349u: the approved A2 lines carry baked-in openers, so A2 now rotates like Act 1.
         text = L.T["A2-1"].format(leader_team="A", leader_marked="ten squares", open_spots="All three spots")
-        self.assertEqual(L.choose_opener_variant("A2-1", text, text)[0], text)
+        new, note = L.choose_opener_variant("A2-1", text, text)
+        self.assertNotEqual(new, text)
+        self.assertIn("opener rotated", note)
+        self.assertTrue(new.endswith("All three spots still up for grabs. The mix is rising... [excited] and so is this race!"), new)
 
 
 TEAMS = ["Team Jingle Jammers", "The Penoyers", "Team Sleigh Bells"]
@@ -125,7 +139,13 @@ class BudgetAndSingleOpenerTests(unittest.TestCase):
                     for t2 in TEAMS:
                         if t1 == t2:
                             continue
-                        live = render_variant(tid, head, t1, t2) + " " + L.OUTROS["03"]
+                        mid = render_variant(tid, head, t1, t2)
+                        live = mid + " " + L.OUTROS["03"]
+                        if tid == "A3-5":
+                            # Jeff t359u: the approved A3-5 tie line is long; with long team names + outro it can pass 220,
+                            # and prepare then drops the outro (existing fallback). The line itself must fit.
+                            self.assertLessEqual(len(mid), L.MAX_LIVE_CHARS, mid)
+                            continue
                         self.assertLessEqual(len(live), L.MAX_LIVE_CHARS, live)
                         checks = L.freshness_checks(live, None, L.LEADINS["03"])
                         self.assertTrue(any(c.startswith("OK: live piece") for c in checks), checks)

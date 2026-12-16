@@ -77,7 +77,7 @@ DEFAULT_EVENT_NAME = "2026 Penoyer Family Christmas Lights"
 GITHUB_REPO = "jtpenoyer/dj-santa"
 BRANCH = "main"
 VOICE_ID = "SA7eD52NRr8WAehitVt1"   # Tyler Cruz
-MODEL_ID = "eleven_multilingual_v2"
+MODEL_ID = "eleven_v4"   # Jeff t365u: bingo-night live spots use eleven_v4 (same voice, generations_count 1)
 EXCLUDED_CARD_IDS = {"B5SUM", "YJQUF"}
 EXCLUDED_TEAMS = {"jeff test", "kat test"}
 MAX_LIVE_CHARS = 220
@@ -95,22 +95,22 @@ LEADIN_FILES = {"03": REPO / "clips/final/spot-03-leadin.mp3"}
 # Marked-up middles (docs/run-of-show.md, Live middle templates).
 T = {
     # Act 1 (spots 3 and 5): approved Dec 7, 2026 (Jeff t207u-t209u), not recorded. No "Last I checked" opener.
-    "A1-1": "Bingo update! On the latest board, {leader_team} leads with {leader_marked}. {open_spots} still up for grabs. I smell competition... smells like cookies.",
-    "A1-2": "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down. Just {gap} back, last I peeked. Drama!",
-    "A1-3": "Checking the board... as of my last peek, {leader_team} and {runner_up} are {gap} apart. {open_spots} still up for grabs. I LOVE it here.",
-    "A1-4": "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}. {open_spots} still up for grabs. Pending North Pole review!",
-    "A1-5": "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}. They're hitched up like reindeer... Even Rudolph can't see who's winning.",
-    "A1-6": "Bingo update! {close_team} is {needed_to_win} from bingo on the latest board! {open_spots} still up for grabs. No celebrating YET!",
-    "A1-7": "Big mover: {big_mover} just jumped {big_mover_gain} squares. That's not a comeback... that's a sequel.",
-    "A2-1": "Last I checked, {leader_team} has {leader_marked}. {open_spots} still up for grabs. The mix is rising... and so is this race!",
-    "A2-2": "Last I checked, {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs. Heat's going UP!",
-    "A2-3": "Last I checked, {leader_team} is way out front with {leader_marked}. {open_spots} still up for grabs. Pending North Pole review — and the heat is ON!",
-    "A3-1": "Last I checked, {leader_team} has {leader_marked}, and {runner_up} is {gap} back! {open_spots} still up for grabs! Roof's SHAKING!",
-    "A3-2": "Last I checked, {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs! Cards up — do NOT blink!",
-    "A3-3": "CODE RED! Last I checked, {close_team} needs just {needed_to_win}. {open_spots} still up for grabs! I can hear her boots!",
-    "A3-4": "Last I checked, {leader_team} is way out front with {leader_marked}. {open_spots} still up for grabs. Pending North Pole review — and the workshop is ROARING!",
-    "A3-5": "Last I checked, {tied_teams} are tied at {tied_marked}. {open_spots} still open. Elf Code, rule nine: a tie is double the awesome. Somebody BREAK this!",
-    "A3-6": "Big mover: {big_mover} just jumped {big_mover_gain} squares! That's a LAUNCH — not a comeback!",
+    "A1-1": "Bingo update! On the latest board, {leader_team} leads with {leader_marked}. {open_spots} still up for grabs. I smell competition... [mischievously] smells like cookies.",
+    "A1-2": "Lights must be bright out there! {leader_team} is posting some big numbers, but {runner_up} isn't taking it sitting down. Just {gap} back, last I peeked. [excited] Drama!",
+    "A1-3": "Checking the board... as of my last peek, {leader_team} and {runner_up} are {gap} apart. {open_spots} still up for grabs. [excited] I LOVE it here.",
+    "A1-4": "It's a sprint to the podium, with {leader_team} way out front at {leader_marked}. {open_spots} still up for grabs. [mischievously] Pending North Pole review!",
+    "A1-5": "Let's check our leaderboard! Last I checked, {tied_teams} are tied at {tied_marked}. They're hitched up like reindeer... [mischievously] Even Rudolph can't see who's winning.",
+    "A1-6": "Bingo update! {close_team} is {needed_to_win} from bingo on the latest board! {open_spots} still up for grabs. [excited] No celebrating YET!",
+    "A1-7": "Big mover: {big_mover} just jumped {big_mover_gain} squares. That's not a comeback... [excited] that's a sequel.",
+    "A2-1": "Bingo update! Last I checked, {leader_team} has {leader_marked}. {open_spots} still up for grabs. The mix is rising... [excited] and so is this race!",
+    "A2-2": "Lights must be bright out there! Last I checked, {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs. [excited] Heat's going UP!",
+    "A2-3": "It's a sprint to the podium! Last I checked, {leader_team} is way out front with {leader_marked}. {open_spots} still up for grabs. Pending North Pole review... [excited] and the heat is ON!",
+    "A3-1": "Checking the board... {leader_team} has {leader_marked}, and {runner_up} is {gap} back! {open_spots} still up for grabs! [excited] Roof's SHAKING!",
+    "A3-2": "Let's check our leaderboard! {close_team} is {needed_to_win} from bingo! {open_spots} still up for grabs! Cards up... [nervous] do NOT blink!",
+    "A3-3": "CODE RED! {close_team} needs just {needed_to_win}! {open_spots} still up for grabs! [nervous] Is it as tense out there as it is in here?",
+    "A3-4": "Lights must be bright out there! {leader_team} is way out front with {leader_marked}! {open_spots} still up for grabs. Pending North Pole review... [excited] and the workshop is ROARING!",
+    "A3-5": "It's a sprint to the podium! {tied_teams} are tied at {tied_marked}! {open_spots} still up for grabs. Elf Code, rule nine: a tie is double the awesome... now somebody BREAK it!",
+    "A3-6": "Big mover: {big_mover} just jumped {big_mover_gain} squares! That's not a comeback... [excited] that's a LAUNCH!",
 }
 
 ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
@@ -285,12 +285,33 @@ def quote_team_values(v: dict) -> dict:
     return out
 
 
+BREAK_TAG_RE = re.compile(r"\s*<\s*break\b[^>]*>\s*", re.I)
+PAUSE_TAG_RE = re.compile(r"\s*\[\s*pause\s*\]\s*", re.I)
+
+
+def v4_live_text(text: str) -> str:
+    """Jeff t365u/t366u: bingo-night live spots use eleven_v4, which ignores <break> tags, and live v4 text carries no
+    pause markers at all (no <break>, no [pause]). Drop them; keep the punctuation the templates already have."""
+    if not text:
+        return text
+    out = text
+    for rx in (BREAK_TAG_RE, PAUSE_TAG_RE):
+        def rep(m):
+            before = out[:m.start()].rstrip()
+            after = out[m.end():].lstrip()
+            if not before or not after:
+                return ""
+            return " "
+        out = rx.sub(rep, out)
+    return re.sub(r"[ \t]{2,}", " ", out).strip()
+
+
 def bingo_text(which: str, team: str) -> str:
     """Bingo live text (1st/2nd/3rd) from tools/bingo_templates.json with the team name quoted (Jeff t347u)."""
     tpl = json.loads((REPO / "tools" / "bingo_templates.json").read_text(encoding="utf-8"))
     b = tpl["bingo"][which]
     key = b["live_placeholder"].strip("{}")
-    return b["live_text"].replace("{" + key + "}", quote_team(team))
+    return v4_live_text(b["live_text"].replace("{" + key + "}", quote_team(team)))
 
 
 def quote_names_in_text(text: str, names) -> str:
@@ -376,7 +397,7 @@ def pick_middle(rows: list[dict], slot: str, prev: dict | None) -> tuple[str, st
 # freshness hedge ("on the latest board", "last I peeked", "as of my last peek", "last I checked",
 # "Pending North Pole review") stay as approved.
 OPENERS = ["Bingo update!", "Checking the board...", "Let's check our leaderboard!",
-           "It's a sprint to the podium", "Lights must be bright out there!"]
+           "It's a sprint to the podium", "Lights must be bright out there!", "CODE RED!"]
 # The legacy "Last I checked," start (A2/A3, older clips) counts as an opener for the comparison.
 LEGACY_OPENERS = ["Last I checked,"]
 OPENER_VARIANTS = {
@@ -427,6 +448,71 @@ OPENER_VARIANTS = {
         "Lights must be bright out there! {close_team} is {needed_to_win} from bingo on the latest board!",
     ],
 }
+# Jeff t349u: the approved A2 lines now carry their own openers. Alternates only swap that opener for another opener
+# Jeff already wrote (same rule as Act 1, Jeff t213u); "Last I checked," inside the line is the freshness hedge.
+OPENER_VARIANTS.update({
+    "A2-1": [
+        "Bingo update! Last I checked, {leader_team} has {leader_marked}.",
+        "Checking the board... Last I checked, {leader_team} has {leader_marked}.",
+        "Let's check our leaderboard! Last I checked, {leader_team} has {leader_marked}.",
+        "Lights must be bright out there! Last I checked, {leader_team} has {leader_marked}.",
+    ],
+    "A2-2": [
+        "Lights must be bright out there! Last I checked, {close_team} is {needed_to_win} from bingo!",
+        "Bingo update! Last I checked, {close_team} is {needed_to_win} from bingo!",
+        "Checking the board... Last I checked, {close_team} is {needed_to_win} from bingo!",
+        "Let's check our leaderboard! Last I checked, {close_team} is {needed_to_win} from bingo!",
+    ],
+    "A2-3": [
+        "It's a sprint to the podium! Last I checked, {leader_team} is way out front with {leader_marked}.",
+        "Bingo update! Last I checked, {leader_team} is way out front with {leader_marked}.",
+        "Checking the board... Last I checked, {leader_team} is way out front with {leader_marked}.",
+        "Let's check our leaderboard! Last I checked, {leader_team} is way out front with {leader_marked}.",
+        "Lights must be bright out there! Last I checked, {leader_team} is way out front with {leader_marked}.",
+    ],
+})
+# Jeff t359u-t364u: the approved A3 lines carry their own openers ("Last I checked" dropped); "CODE RED!" (A3-3) is that
+# line's opener. Alternates only swap the opener for another of Jeff's openers; the rest of the line stays as approved.
+OPENER_VARIANTS.update({
+    "A3-1": [
+        "Checking the board... {leader_team} has {leader_marked}, and {runner_up} is {gap} back!",
+        "Bingo update! {leader_team} has {leader_marked}, and {runner_up} is {gap} back!",
+        "Let's check our leaderboard! {leader_team} has {leader_marked}, and {runner_up} is {gap} back!",
+        "Lights must be bright out there! {leader_team} has {leader_marked}, and {runner_up} is {gap} back!",
+        "CODE RED! {leader_team} has {leader_marked}, and {runner_up} is {gap} back!",
+    ],
+    "A3-2": [
+        "Let's check our leaderboard! {close_team} is {needed_to_win} from bingo!",
+        "Bingo update! {close_team} is {needed_to_win} from bingo!",
+        "Checking the board... {close_team} is {needed_to_win} from bingo!",
+        "Lights must be bright out there! {close_team} is {needed_to_win} from bingo!",
+        "CODE RED! {close_team} is {needed_to_win} from bingo!",
+    ],
+    "A3-3": [
+        "CODE RED! {close_team} needs just {needed_to_win}!",
+        "Bingo update! {close_team} needs just {needed_to_win}!",
+        "Checking the board... {close_team} needs just {needed_to_win}!",
+        "Let's check our leaderboard! {close_team} needs just {needed_to_win}!",
+        "It's a sprint to the podium! {close_team} needs just {needed_to_win}!",
+        "Lights must be bright out there! {close_team} needs just {needed_to_win}!",
+    ],
+    "A3-4": [
+        "Lights must be bright out there! {leader_team} is way out front with {leader_marked}!",
+        "Bingo update! {leader_team} is way out front with {leader_marked}!",
+        "Checking the board... {leader_team} is way out front with {leader_marked}!",
+        "Let's check our leaderboard! {leader_team} is way out front with {leader_marked}!",
+        "It's a sprint to the podium! {leader_team} is way out front with {leader_marked}!",
+        "CODE RED! {leader_team} is way out front with {leader_marked}!",
+    ],
+    "A3-5": [
+        "It's a sprint to the podium! {tied_teams} are tied at {tied_marked}!",
+        "Bingo update! {tied_teams} are tied at {tied_marked}!",
+        "Checking the board... {tied_teams} are tied at {tied_marked}!",
+        "Let's check our leaderboard! {tied_teams} are tied at {tied_marked}!",
+        "Lights must be bright out there! {tied_teams} are tied at {tied_marked}!",
+        "CODE RED! {tied_teams} are tied at {tied_marked}!",
+    ],
+})
 HEDGES = ["on the latest board", "last i peeked", "as of my last peek", "last i checked", "pending north pole review"]
 MAX_CAPPED_WORDS = 3
 
@@ -453,12 +539,14 @@ def pool_openers_in(text: str) -> list[str]:
 def opener_of(text: str) -> str:
     """The known opener a live text starts with ('' if none)."""
     t = (text or "").strip()
+    t = LEADING_TAG_RE.sub("", t).strip()   # Jeff t366u: a leading v4 vocal tag does not hide the opener
     for o in sorted(OPENERS + LEGACY_OPENERS, key=len, reverse=True):
         if t.lower().startswith(o.lower()):
             return o
     return ""
 
 
+LEADING_TAG_RE = re.compile(r"^\s*\[[^\]\n]{1,40}\]\s*")
 PH_RE = re.compile(r"\{(\w+)\}")
 
 
@@ -471,7 +559,7 @@ def head_prefix_regex(head_tmpl: str) -> re.Pattern:
 
 
 def choose_opener_variant(tid: str, text: str, prev_text: str | None) -> tuple[str, str]:
-    """Act 1 only. If the previous live clip of the same event started with the same opener as `text`, replace the
+    """Act 1, (Jeff t349u) Act 2 and (Jeff t359u) Act 3. If the previous live clip of the same event started with the same opener as `text`, replace the
     head of this line (its approved first sentence) with the first approved alternate head whose opener differs.
     Returns (text, note)."""
     base = tid.split("+")[0]
@@ -679,6 +767,10 @@ def cmd_prepare(a) -> int:
     if custom and outro and middle.endswith(outro):
         outro = ""   # the riff already ends with the outro
     text = f"{middle} {outro}".strip() if outro else middle
+    v4 = v4_live_text(text)   # Jeff t365u: eleven_v4 ignores <break> tags; emit ellipses instead
+    if v4 != text:
+        print(f"<break> tags converted to ellipses for eleven_v4 (Jeff t365u): {v4}")
+        text = v4
     lead = LEADINS.get(a.slot, "")
     dropped = ""
     # Jeff t213u: the 220-character budget counts only the live piece (middle + outro); the pre-recorded lead-in

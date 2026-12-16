@@ -24,8 +24,9 @@
     pwsh -NoProfile -File tools/sim_pair.ps1 -Case late -Live14
 #>
 param(
-    [ValidateSet('third')]
+    [ValidateSet('third', 'afterpair')]
     [string]$Case = 'third',
+    [switch]$DryRunList,          # Jeff t357u: run the DRY-RUN list (helper/run-of-show.dryrun.json), e.g. to test the pair catch-up in the dry run
     [switch]$Encore,              # add a dummy encore clip (the real encore is not recorded)
     [switch]$GoodbyeBed,          # add a dummy goodbye bed (the real goodbye bed is not recorded)
     [switch]$NoTails,             # hide the tail files: prefixes play alone (missing-tail fallback)
@@ -42,10 +43,12 @@ $HelperPath = ''; $src = Join-Path $repoSrc 'helper/DJSanta.ps1'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("djpair-" + $Case + "-" + [guid]::NewGuid().ToString('N').Substring(0, 6))
 New-Item -ItemType Directory -Force -Path "$work/repo/helper/assets", "$work/repo/clips/final", "$work/live", "$work/cache", "$work/logs" | Out-Null
 Copy-Item (Join-Path $repoSrc 'helper/run-of-show.json') "$work/repo/helper/"
+if ($DryRunList) { Copy-Item (Join-Path $repoSrc 'helper/run-of-show.dryrun.json') "$work/repo/helper/run-of-show.json" -Force }
 Copy-Item (Join-Path $repoSrc 'helper/track-durations.json') "$work/repo/helper/"
 function Probe([string]$f) { return [double]((& ffprobe -v error -show_entries format=duration -of csv=p=0 $f) | Select-Object -First 1) }
 $script:ClipLen = @{}
-$dry = Get-Content (Join-Path $repoSrc 'helper/run-of-show.json') -Raw | ConvertFrom-Json
+$rosSrc = if ($DryRunList) { 'helper/run-of-show.dryrun.json' } else { 'helper/run-of-show.json' }
+$dry = Get-Content (Join-Path $repoSrc $rosSrc) -Raw | ConvertFrom-Json
 $rels = New-Object System.Collections.Generic.List[string]
 foreach ($r in @('clips/evergreen-snowmen.mp3', 'helper/assets/update-bed.mp3')) { $rels.Add($r) }
 foreach ($it in @($dry.items)) { foreach ($k in 'file', 'fallback', 'leadin', 'standin', 'sn_a', 'sn_b') { if (($it.PSObject.Properties.Name -contains $k) -and $it.$k) { $rels.Add([string]$it.$k) } } }
@@ -442,6 +445,8 @@ while ($script:Now -lt $end) {
         if (-not $published.ContainsKey($k) -and $cur.T -like $liveAt[$k][0] -and $script:Pos -ge $liveAt[$k][1] -and $cur.Pass -eq 1) { Publish-FakeLive $k; $published[$k] = $true; if ($k -eq 'next') { $published['nextAt'] = $script:Now } }
     }
     if ($Case -eq 'third' -and -not $published.ContainsKey('final') -and $cur.T -like 'Dance of the Sugar Plum*' -and $cur.Pass -eq 1 -and $script:Pos -ge 5) { Publish-FakeLive '15' $true; $published['final'] = $true }
+    # Jeff t357u 'afterpair': the 3rd bingo lands on the Deep House Jingle Bell Rock AFTER the pair played on the repeat pass.
+    if ($Case -eq 'afterpair' -and -not $published.ContainsKey('final') -and $cur.T -like 'Jingle Bell Rock (Deep House*' -and $cur.Pass -ge 2 -and $script:Pos -ge 20) { Publish-FakeLive '15' $true; $published['final'] = $true }
     # 2nd bingo: a second slot 'next' clip, published about 150 s after the 1st-bingo clip. It must play with NO tail.
     if ($published.ContainsKey('next') -and -not $published.ContainsKey('second') -and ($script:Now - $published['nextAt']).TotalSeconds -ge 150) { Publish-FakeLive 'next'; $published['second'] = $true }
 }
@@ -460,6 +465,13 @@ else {
     $finNames = @($after | ForEach-Object { $_.Name })
     "  voices after the 3rd tail: " + (($after | ForEach-Object { '{0} @{1} ({2:n1}s in, music {3}, vol {4:n2})' -f $_.Name, $_.Song, $_.Pos, $_.Music, $_.Duck }) -join ' > ')
     $wantV = @('santa-chimney.mp3', 'signoff-chimney-reaction.mp3', 'signoff-sincere.mp3')
+    $lgAll = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue)
+    $catchup = [bool](@($lgAll | Where-Object { $_ -match '3RD BINGO before the spot 14 \+ S-JB pair' }).Count)
+    if ($catchup) {
+        # Jeff t357u: 3rd bingo before the pair -> 3rd tail, spot 14 lead-in only, S-JB, then the awards
+        $wantV = @('spot-14-leadin.mp3', 'stinger-jingle-bell-rock.mp3') + $wantV
+        "  PAIR CATCH-UP (Jeff t357u): the 3rd bingo landed before the pair; expecting tail -> spot 14 lead-in -> S-JB -> awards"
+    }
     $wantV += $(if ($Encore) { 'encore-SIM-DUMMY.mp3' } else { 'encore.mp3' })   # Jeff's encore (t341u); -Encore swaps in a dummy
     if (($finNames -join '>') -ne ($wantV -join '>')) { $fail += ("voices after the 3rd tail are [{0}], want [{1}]" -f ($finNames -join ' > '), ($wantV -join ' > ')) }
     $santa = @($after | Where-Object { $_.Name -eq 'santa-chimney.mp3' })
@@ -484,28 +496,76 @@ else {
         $re = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and $_.Name -eq 'signoff-chimney-reaction.mp3' })
         if ($re.Count -ge 1) { "  reaction ends {0:n1} s into Santa Baby ({1:n1} s before the 2:09 end)" -f ($re[0].Pos), (129.0 - $re[0].Pos) }
     }
-    foreach ($v in $sign) { if ($v.Music -eq 'Playing') { $fail += 'sign-off played while music was playing (should be paused)' } }
-    # events order: tail end < jump < Santa < reaction < pause < sign-off < Next to Silent Night < resume < encore
-    function EvIx([string]$pat, [int]$from) { for ($k = [Math]::Max(0, $from); $k -lt $ev.Count; $k++) { if ($ev[$k] -match $pat) { return $k } }; return -1 }
-    $iTail = EvIx 'VOICE END\s+bingo-3rd-tail' 0
-    $iJump = if ($iTail -ge 0) { EvIx 'Next -> Santa Tell Me' $iTail } else { -1 }
-    $iSanta = if ($iJump -ge 0) { EvIx 'VOICE START santa-chimney' $iJump } else { -1 }
-    $iReact = if ($iSanta -ge 0) { EvIx 'VOICE START signoff-chimney-reaction' $iSanta } else { -1 }
-    $iPause = if ($iReact -ge 0) { EvIx '\[music\] PAUSED' $iReact } else { -1 }
-    $iSign = if ($iPause -ge 0) { EvIx 'VOICE START signoff-sincere' $iPause } else { -1 }
-    $iAdv = if ($iSign -ge 0) { EvIx 'Next -> Silent Night' $iSign } else { -1 }
-    $iRes = if ($iAdv -ge 0) { EvIx '\[music\] RESUMED' $iAdv } else { -1 }
-    $iEnc = if ($iRes -ge 0) { EvIx 'VOICE START encore' $iRes } else { -1 }
-    $order = [ordered]@{ 'jump to Santa Tell Me after the 3rd tail' = $iJump; 'Santa clip after the jump' = $iSanta; 'reaction after Santa' = $iReact; 'pause after the reaction' = $iPause; 'sign-off after the pause' = $iSign; 'advance to Silent Night after the sign-off' = $iAdv; 'resume after the advance' = $iRes }
-    foreach ($k in $order.Keys) { if ($order[$k] -lt 0) { $fail += "order: no $k" } }
-    if ($iEnc -lt 0) { $fail += 'order: no encore after the resume' }
-    if ($iSign -ge 0 -and $iAdv -ge 0) {
-        $mid = @($ev[($iSign)..($iAdv)] | Where-Object { $_ -match '\[music\] RESUMED' })
-        if ($mid.Count -gt 0) { $fail += 'music resumed between the sign-off and the advance to Silent Night' }
+    # Jeff t349u crossfades: the sign-off starts 1.5 s into crossfade 1, while the ducked Santa Baby is still fading out.
+    foreach ($v in $sign) { if ($v.Music -ne 'Playing') { $fail += 'sign-off did not start over the fading Santa Baby (crossfade 1)' } }
+    # Order (Jeff t349u): tail end < [pair catch-up] < jump < Santa < reaction < crossfade 1 (bed in) < sign-off < Santa Baby paused
+    # < advance to Silent Night < crossfade 2 (Silent Night up, bed out) < sign-off end < encore
+    function LgT([string]$line) { if ($line -match '^\S+ \[(\d\d:\d\d:\d\d\.\d+)\]') { return [datetime]::ParseExact($Matches[1], 'HH:mm:ss.fff', $null) } ; return $null }
+    function LgIx([string]$pat) { for ($k = 0; $k -lt $lgAll.Count; $k++) { if ($lgAll[$k] -match $pat) { return $k } }; return -1 }
+    $iTailL = LgIx 'clip done: bingo-3rd-tail'
+    if ($NoTails) { $iTailL = LgIx 'SPOT .*GAME OVER' }
+    $seq = [ordered]@{}
+    $seq['3rd tail end'] = $iTailL
+    if ($catchup) {
+        $seq['spot 14 lead-in after the 3rd tail'] = LgIx 'playing spot-14-leadin\.mp3'
+        $seq['S-JB after the spot 14 lead-in'] = LgIx 'playing stinger-jingle-bell-rock\.mp3'
     }
+    $seq['awards jump'] = LgIx 'AWARDS JUMP: (from|already on)'
+    $seq['Santa clip'] = LgIx 'clip start: santa-chimney'
+    $seq['reaction'] = LgIx 'clip start: signoff-chimney-reaction'
+    $seq['crossfade 1 start (goodbye bed in)'] = LgIx 'CROSSFADE 1: starts'
+    $seq['sign-off'] = LgIx 'clip start: signoff-sincere'
+    $seq['Santa Baby paused (crossfade 1 done)'] = LgIx 'CROSSFADE 1 done'
+    $seq['advance to Silent Night'] = LgIx 'ADVANCE: from Santa Baby'
+    $seq['crossfade 2 (Silent Night up, bed out)'] = LgIx 'CROSSFADE 2: '
+    $seq['sign-off end'] = LgIx 'clip done: signoff-sincere'
+    $seq['encore'] = LgIx 'SPOT \(encore'
+    $prevK = $null; $prevV = -1
+    foreach ($k in $seq.Keys) {
+        $v = $seq[$k]
+        if ($v -lt 0) { $fail += "order: no $k"; continue }
+        if ($v -le $prevV) { $fail += "order: $k is not after $prevK" }
+        $prevV = $v; $prevK = $k
+    }
+    "  order: " + (($seq.Keys | ForEach-Object { $_ }) -join ' < ')
+    # crossfade timing
+    $reE = LgIx 'clip done: signoff-chimney-reaction'
+    $x1 = $seq['crossfade 1 start (goodbye bed in)']
+    if ($reE -ge 0 -and $x1 -ge 0) { $d = ((LgT $lgAll[$reE]) - (LgT $lgAll[$x1])).TotalSeconds; if ($d -lt 0) { $d += 86400 }
+        "  crossfade 1 starts {0:n2} s before the reaction ends (want about 0.4)" -f $d
+        if ($d -lt 0.1 -or $d -gt 0.8) { $fail += ("crossfade 1 starts {0:n2} s before the reaction end" -f $d) } }
+    $sgS = $seq['sign-off']
+    if ($x1 -ge 0 -and $sgS -ge 0) { $d = ((LgT $lgAll[$sgS]) - (LgT $lgAll[$x1])).TotalSeconds; if ($d -lt 0) { $d += 86400 }
+        "  sign-off starts {0:n2} s after crossfade 1 starts (want about 1.5)" -f $d
+        if ($d -lt 1.2 -or $d -gt 2.0) { $fail += ("sign-off starts {0:n2} s into crossfade 1" -f $d) } }
+    $x2 = $seq['crossfade 2 (Silent Night up, bed out)']; $sgE = $seq['sign-off end']
+    if ($x2 -ge 0 -and $sgE -ge 0) { $d = ((LgT $lgAll[$sgE]) - (LgT $lgAll[$x2])).TotalSeconds; if ($d -lt 0) { $d += 86400 }
+        "  Silent Night comes up {0:n2} s before the sign-off ends (want about 5.5)" -f $d
+        if ($d -lt 4.8 -or $d -gt 6.2) { $fail += ("crossfade 2 starts {0:n2} s before the sign-off end" -f $d) } }
+    if ($catchup) {
+        $l14 = @($starts | Where-Object { $_.Name -eq 'spot-14-leadin.mp3' })
+        $jb = @($starts | Where-Object { $_.Name -eq 'stinger-jingle-bell-rock.mp3' })
+        if ($l14.Count -ne 1) { $fail += "spot 14 lead-in played $($l14.Count) times (want 1)" }
+        elseif ($l14[0].Song -notlike 'Carol Of The Bells*') { $fail += "spot 14 lead-in on '$($l14[0].Song)'" }
+        if ($jb.Count -ne 1) { $fail += "S-JB played $($jb.Count) times (want 1)" }
+        elseif ($jb[0].Song -notlike 'Dance of the Sugar Plum*') { $fail += "S-JB on '$($jb[0].Song)'" }
+        $between = @($after | Where-Object { $_.Name -ne 'spot-14-leadin.mp3' -and $_.Name -ne 'stinger-jingle-bell-rock.mp3' -and $_.Name -notlike 'santa-*' -and $_.Name -notlike 'signoff-*' -and $_.Name -notlike 'encore*' })
+        if ($between.Count) { $fail += ("unexpected voices after the 3rd tail: {0}" -f (($between | ForEach-Object { $_.Name }) -join ', ')) }
+        if (@($starts | Where-Object { $_.Name -like 'missed-update-*' }).Count) { $fail += 'a missed-update stand-in played after the game was over' }
+        if (-not (@($lgAll | Where-Object { $_ -match 'PAIR AFTER 3RD BINGO: spot 14 lead-in only' }).Count)) { $fail += 'no lead-in-only log for the catch-up spot 14' }
+    } elseif (@($starts | Where-Object { $_.Name -eq 'spot-14-leadin.mp3' }).Count -ne 1) { $fail += 'spot 14 lead-in did not play exactly once' }
     # songs from the awards jump to Hosanna
     $aw = @(); $seenJump = $false
-    foreach ($e in $ev) {
+    $evAw = @($ev)
+    if (@($lgAll | Where-Object { $_ -match 'AWARDS JUMP: already on Santa Tell Me' }).Count) {
+        # Jeff t357u: after the pair catch-up (or when the 3rd bingo lands on the Deep House Jingle Bell Rock) Santa Tell Me follows
+        # naturally; build the song list from the helper log instead of the Next events.
+        $aw += 'Santa Tell Me'; $seenJump = $true
+        $evAw = @($lgAll | Where-Object { $_ -match 'AWARDS JUMP: already on' } | Select-Object -First 1)
+        $ix = [array]::IndexOf($lgAll, $evAw[0])
+        $evAw = @($lgAll[$ix..($lgAll.Count - 1)] | ForEach-Object { if ($_ -match 'Track change \(\d+ since last spot\): (.+?) --') { 'song starts: ' + $Matches[1] + ' --' } elseif ($_ -match 'ADVANCE: reached (.+?) --') { 'song starts: ' + $Matches[1] + ' --' } else { '' } })
+    }
+    foreach ($e in $evAw) {
         if (-not $seenJump -and $e -match 'Next -> Santa Tell Me') { $seenJump = $true; $aw += 'Santa Tell Me'; continue }
         if ($seenJump -and $e -match '(song starts|Next ->):? (.+?) --') { $aw += $Matches[2]; if ($Matches[2] -like 'Hosanna*') { break } }
         elseif ($seenJump -and $e -match 'Next -> (.+?) --') { $aw += $Matches[1] }
@@ -524,7 +584,7 @@ else {
 }
 $lg = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue)
 $lg | Where-Object { $_ -match 'AWARDS|CLOSING|ENCORE|GAME OVER|bingo splice|Encore done' } | ForEach-Object { '  log: ' + ($_ -replace '^\S+ \S+ ', '') }
-if (-not ($lg | Where-Object { $_ -match 'AWARDS JUMP: reached' })) { $fail += 'no awards jump to Santa Tell Me logged' }
+if (-not ($lg | Where-Object { $_ -match 'AWARDS JUMP: (reached|already on)' })) { $fail += 'no awards jump to Santa Tell Me logged' }
 $songs = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'song starts|Next ->' })
 if ($script:Running) { $fail += 'autopilot still running at the end (should stop after the encore)' }
 "  events:"; $script:Events | Select-Object -Last 60 | ForEach-Object { "    " + $_ }
@@ -542,31 +602,35 @@ $ve = @($script:Voice | Where-Object { $_.Kind -eq 'end' })
 $soS = @($vs | Where-Object { $_.Name -eq 'signoff-sincere.mp3' }) | Select-Object -First 1
 $soE = @($ve | Where-Object { $_.Name -eq 'signoff-sincere.mp3' }) | Select-Object -First 1
 $enS = @($vs | Where-Object { $_.Name -like 'encore*' }) | Select-Object -First 1
-# goodbye bed: exactly one start, only around the sign-off, only while music is not Playing
+# goodbye bed (Jeff t349u): exactly one start, at the start of crossfade 1 (under the ducked, fading Santa Baby), -17 dB
 if ($gbPlays.Count -ne 1) { $fail += "goodbye bed started $($gbPlays.Count) times (want 1)" }
 else {
     $g = $gbPlays[0]
-    if ($g.Music -eq 'Playing') { $fail += 'goodbye bed started while Apple Music was Playing' }
+    if ($g.Music -ne 'Playing') { $fail += 'goodbye bed did not start under the playing (ducked) Santa Baby at crossfade 1' }
     if ($null -eq $soS) { $fail += 'no sign-off voice' }
     else {
         $lead = ($soS.At - $g.At).TotalSeconds
-        "  goodbye bed: started {0:n2}s before the sign-off voice (want about 0.7)" -f $lead
-        if ($lead -lt 0.5 -or $lead -gt 1.0) { $fail += ("goodbye bed lead before the sign-off {0:n2}s (want 0.5-1.0)" -f $lead) }
-        # fade-in: volume reaches its target about 400 ms after the start
-        $tgt = [double]$script:Config.Volume * [Math]::Pow(10.0, -22.0 / 20.0)
+        $lead = ($soS.At - $g.At).TotalSeconds
+        "  goodbye bed: started {0:n2}s before the sign-off voice (want about 1.5, crossfade 1)" -f $lead
+        if ($lead -lt 1.2 -or $lead -gt 2.0) { $fail += ("goodbye bed lead before the sign-off {0:n2}s (want 1.2-2.0)" -f $lead) }
+        # fade-in: smoothstep over santa_to_bed_ms (3500 ms)
+        $gbDb = [double](Get-Content "$work/repo/helper/run-of-show.json" -Raw | ConvertFrom-Json).finale.goodbye_bed_gain_db
+        $tgt = [double]$script:Config.Volume * [Math]::Pow(10.0, $gbDb / 20.0)
         $full = @($script:BedVol | Where-Object { $_.File -like 'goodbye-bed*' -and $_.At -ge $g.At -and $_.Vol -ge 0.98 * $tgt }) | Select-Object -First 1
-        if ($full) { $fi = ($full.At - $g.At).TotalMilliseconds; "  goodbye bed: fade-in reached full level after {0:n0} ms (want about 400)" -f $fi; if ($fi -lt 300 -or $fi -gt 520) { $fail += ("goodbye bed fade-in {0:n0} ms" -f $fi) } }
-        else { $fail += 'goodbye bed never reached its -22 dB level' }
+        if ($full) { $fi = ($full.At - $g.At).TotalMilliseconds; "  goodbye bed: fade-in reached full level after {0:n0} ms (want about 3500)" -f $fi; if ($fi -lt 3200 -or $fi -gt 3800) { $fail += ("goodbye bed fade-in {0:n0} ms" -f $fi) } }
+        else { $fail += ("goodbye bed never reached its {0} dB level" -f $gbDb) }
         $pk = ($script:BedVol | Where-Object { $_.File -like 'goodbye-bed*' } | Measure-Object -Property Vol -Maximum).Maximum
-        "  goodbye bed: peak volume {0:n3} (target {1:n3} = -22 dB re voice)" -f $pk, $tgt
-        if ([Math]::Abs($pk - $tgt) -gt 0.003) { $fail += 'goodbye bed level is not -22 dB' }
+        "  goodbye bed: peak volume {0:n3} (target {1:n3} = {2} dB re voice)" -f $pk, $tgt, $gbDb
+        if ([Math]::Abs($pk - $tgt) -gt 0.003) { $fail += ("goodbye bed level is not {0} dB" -f $gbDb) }
+        if ($gbDb -ne -17) { $fail += ("goodbye_bed_gain_db is {0}, want -17 (Jeff t349u)" -f $gbDb) }
     }
     # stopped before the music resumes into Silent Night
     $gStop = @($script:BedLog | Where-Object { $_.What -eq 'stop' -and $_.File -like 'goodbye-bed*' -and $_.At -ge $g.At }) | Select-Object -First 1
     $res = @($script:Events | Where-Object { $_ -match '\[music\] RESUMED' })
     if ($null -eq $gStop) { $fail += 'goodbye bed never stopped' }
     else {
-        if ($soE -and $gStop.At -lt $soE.At.AddSeconds(-0.05)) { $fail += 'goodbye bed stopped before the sign-off ended' }
+        if ($soE -and $gStop.At -gt $soE.At.AddSeconds(0.05)) { $fail += 'goodbye bed stopped after the sign-off ended' }
+        if ($soE -and $gStop.At -lt $soE.At.AddSeconds(-3.0)) { $fail += 'goodbye bed stopped more than 3 s before the sign-off ended' }
         $resAfter = @($script:Events | Where-Object { $_ -match '\[music\] RESUMED' -and $_ -match 'signoff' })
         if ($soE) { "  goodbye bed: stopped {0:n2}s after the sign-off ended" -f ($gStop.At - $soE.At).TotalSeconds }
     }

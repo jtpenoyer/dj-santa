@@ -329,10 +329,21 @@
     },
     "mode": "pause",
     "santa_clip": "clips/final/santa-chimney.mp3",
-    "goodbye_bed_gain_db": -22,
-    "_note": "Closing (Jeff t336u/t338u): Santa's chimney clip (santa_clip) and the chimney reaction play ducked at 1:09 of Santa Baby (awards.santa_cue); then Apple Music is paused and the sincere sign-off plays over the goodbye bed (goodbye_bed, goodbye_bed_gain_db -22; goodbye bed = helper/assets/goodbye-bed.mp3, Jeff's separate softer goodbye bed, used ONLY under the sign-off (Jeff t342u)); then muted Next to Josh Garrels Silent Night and resume. encore plays after Hosanna. encore = Jeff's recorded Easter-egg encore (clips/final/encore.mp3, FINAL Jeff t341u), played once after Hosanna ends, over the update bed only if Apple Music is stopped; then the autopilot stops and Apple Music stays stopped.",
+    "goodbye_bed_gain_db": -17,
+    "_note": "Closing (Jeff t336u/t338u): Santa's chimney clip (santa_clip) and the chimney reaction play ducked at 1:09 of Santa Baby (awards.santa_cue); then Apple Music is paused and the sincere sign-off plays over the goodbye bed (goodbye_bed, goodbye_bed_gain_db -17 (Jeff t349u; was -22); goodbye bed = helper/assets/goodbye-bed.mp3, Jeff's separate softer goodbye bed, used ONLY under the sign-off (Jeff t342u)); then muted Next to Josh Garrels Silent Night and resume. encore plays after Hosanna. encore = Jeff's recorded Easter-egg encore (clips/final/encore.mp3, FINAL Jeff t341u), played once after Hosanna ends, over the update bed only if Apple Music is stopped; then the autopilot stops and Apple Music stays stopped. Jeff t349u: Santa Baby -> goodbye bed -> Silent Night are crossfaded (see crossfade).",
     "encore": "clips/final/encore.mp3",
-    "goodbye_bed": "helper/assets/goodbye-bed.mp3"
+    "goodbye_bed": "helper/assets/goodbye-bed.mp3",
+    "crossfade": {
+      "_note": "Jeff t349u: crossfades around the goodbye bed, with Elf King's voice spanning each one. Crossfade 1: reaction_overlap_ms before the chimney reaction ends, the goodbye bed fades in over santa_to_bed_ms while the ducked Santa Baby fades out over the same time; Santa Baby is paused once silent. The sincere sign-off starts signoff_start_into_crossfade_ms into crossfade 1. Crossfade 2 starts silent_night_crossfade_before_signoff_end_ms before the sign-off ends: Silent Night (Josh Garrels) resumes at volume 0 and ramps up over bed_to_silent_night_ms while the goodbye bed fades out. Encore: the update bed fades in over encore_bed_fade_in_ms and, after the encore, out over encore_bed_fade_out_ms. enabled=false restores the old hard sequence.",
+      "enabled": true,
+      "santa_to_bed_ms": 3500,
+      "reaction_overlap_ms": 400,
+      "signoff_start_into_crossfade_ms": 1500,
+      "bed_to_silent_night_ms": 4000,
+      "silent_night_crossfade_before_signoff_end_ms": 5500,
+      "encore_bed_fade_in_ms": 2500,
+      "encore_bed_fade_out_ms": 3000
+    }
   },
   "bingo_tails": {
     "_comment": "Jeff t324u (Dec 15): pre-recorded tails played right after the night-of live PREFIX of the 1st bingo (first slot 'next' clip) and the 3rd bingo (final clip, slot 15). join_ms = silence between prefix and tail. 2nd bingo is all live (no tail). Texts: tools/bingo_templates.json.",
@@ -379,6 +390,12 @@
       "mode": "duck"
     }
   ],
+  "missed_update_standins": [
+    "clips/final/missed-update-1.mp3",
+    "clips/final/missed-update-3.mp3",
+    "clips/final/missed-update-2.mp3"
+  ],
+  "_missed_update_note": "Jeff t349u/t352u-t355u: when a live board's clip is not ready, the helper plays the board's lead-in and then the next recorded stand-in from this list, in THIS order: missed-update-1, missed-update-3, missed-update-2, back to 1 (Jeff t355u; filenames unchanged). The rotation state is kept in the helper's state file, and a stand-in never repeats back to back when another exists. Missing files are skipped; with none recorded the lead-in plays alone. All three are FINAL (Jeff t357u). They are softer than the -16 LUFS live clips (about -21.5, -22.8 and -20.3 LUFS), like the sign-off and encore; no limiter or other audio tweaks (Jeff t357u).",
   "stingers": [
     {
       "id": "S-SH",

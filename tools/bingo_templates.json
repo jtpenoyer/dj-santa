@@ -1,17 +1,17 @@
 {
-  "_comment": "Night-of bingo texts (Jeff t324u, Dec 15, 2026; structure locked Jeff t323u). No code builds these automatically: the agent fills in the team name and generates the text below with ElevenLabs on the night. See 'night_of' for the steps. Plain text with <break> tags (not SSML), so apostrophes in team names need no escaping. Insert team names exactly as typed, caps kept, WRAPPED IN DOUBLE QUOTES (standing rule, Jeff t347u, Dec 15 2026: the quoted test won). A name already in quotes is not quoted again. Build the text with: python3 tools/live_update.py bingo-text 1st|2nd|3rd --team \"<team name>\".",
+  "_comment": "Night-of bingo texts (Jeff t324u, Dec 15, 2026; structure locked Jeff t323u). No code builds these automatically: the agent fills in the team name and generates the text below with ElevenLabs on the night. See 'night_of' for the steps. Recorded with eleven_v4 (Jeff t365u/t366u), which ignores <break> tags: live text has NO pause markers (no <break>, no [pause]); the punctuation shown is what gets read. Light v4 vocal tags are allowed; one [excited] is used., so apostrophes in team names need no escaping. Insert team names exactly as typed, caps kept, WRAPPED IN DOUBLE QUOTES (standing rule, Jeff t347u, Dec 15 2026: the quoted test won). A name already in quotes is not quoted again. Build the text with: python3 tools/live_update.py bingo-text 1st|2nd|3rd --team \"<team name>\". Jeff t365u/t366u: live night-of spots use model eleven_v4 (same voice, generations_count 1); v4 ignores <break> tags, and live v4 text carries no pause markers (no <break>, no [pause]). Light v4 vocal tags are allowed; the bingo texts start with one [excited]. `live_update.py bingo-text` drops any <break>/[pause] left in a text.",
   "voice": {
     "voice_id": "SA7eD52NRr8WAehitVt1",
     "name": "Tyler Cruz - Cool Energetic DJ",
-    "model_id": "eleven_multilingual_v2",
+    "model_id": "eleven_v4",
     "generations_count": 1
   },
   "bingo": {
     "1st": {
-      "live_text": "We have a BINGO! <break time=\"0.3s\" /> Last I checked, first place goes to... <break time=\"0.3s\" /> {first_team}!",
+      "live_text": "[excited] We have a BINGO! Last I checked, first place goes to... {first_team}!",
       "live_placeholder": "{first_team}",
       "live_kind": "prefix",
-      "live_chars_without_name": 101,
+      "live_chars_without_name": 67,
       "publish": {
         "slot": "next",
         "final": false
@@ -24,13 +24,13 @@
       },
       "helper": "Plays the published prefix, 400 ms join, then clips/final/bingo-1st-tail.mp3. Only the FIRST slot 'next' clip gets this tail.",
       "after": "Jump to AFROPIANO: Last Christmas (slot 32).",
-      "live_chars_with_placeholder": 113
+      "live_chars_with_placeholder": 79
     },
     "2nd": {
-      "live_text": "Bingo number TWO! <break time=\"0.3s\" /> Last I checked, second place goes to... <break time=\"0.3s\" /> {second_team}! Pending North Pole review. <break time=\"0.3s\" /> Blitzen just buzzed the roof! One podium spot left, and it wants a home!",
+      "live_text": "[excited] Bingo number TWO! Last I checked, second place goes to... {second_team}! Pending North Pole review. Blitzen just buzzed the roof! One podium spot left, and it wants a home!",
       "live_placeholder": "{second_team}",
       "live_kind": "full (all live, no tail)",
-      "live_chars_without_name": 225,
+      "live_chars_without_name": 169,
       "publish": {
         "slot": "next",
         "final": false
@@ -38,13 +38,13 @@
       "tail": null,
       "helper": "Plays the published clip as-is (a later slot 'next' clip gets no tail).",
       "after": "No playlist jump; the current song resumes.",
-      "live_chars_with_placeholder": 238
+      "live_chars_with_placeholder": 182
     },
     "3rd": {
-      "live_text": "And that's bingo number THREE! <break time=\"0.3s\" /> Last I checked, third place goes to... <break time=\"0.3s\" /> {third_team}!",
+      "live_text": "[excited] And that's bingo number THREE! Last I checked, third place goes to... {third_team}!",
       "live_placeholder": "{third_team}",
       "live_kind": "prefix",
-      "live_chars_without_name": 115,
+      "live_chars_without_name": 81,
       "publish": {
         "slot": "15",
         "final": true
@@ -59,7 +59,7 @@
       },
       "helper": "Plays the published prefix, 400 ms join, then clips/final/bingo-3rd-tail.mp3. Nothing finale-related plays here.",
       "after": "No hotkey (Jeff t330u). The helper jumps (muted Next presses) to Ariana Grande: Santa Tell Me; the awards songs play with no clips until Santa Baby (Galactic Groove). At 1:09 of Santa Baby the music ducks slightly and Jeff's Santa chimney clip plays, then the chimney reaction (Jeff t336u); then Apple Music is paused and Jeff's sincere sign-off plays over the goodbye bed; then muted Next to Josh Garrels: Silent Night and resume. The encore plays after Hosanna ends, then the autopilot stops.",
-      "live_chars_with_placeholder": 127
+      "live_chars_with_placeholder": 93
     }
   },
   "retired": {
@@ -67,7 +67,8 @@
   },
   "night_of": [
     "1. Pick the bingo (1st, 2nd or 3rd). Get the text with the team name in double quotes (Jeff t347u): python3 tools/live_update.py bingo-text 1st|2nd|3rd --team \"<team name exactly as typed, caps kept>\". Send no [SFX] markers.",
-    "2. Price preview: creative_generate_speech with estimate_only, voice SA7eD52NRr8WAehitVt1, model eleven_multilingual_v2, generations_count 1. Generate only if Jeff has approved the night-of live generations; one take.",
+    "1b. Model (Jeff t365u/t366u): eleven_v4 for every bingo-night live spot (live middles, bingo texts). Send no <break> tags and no [pause]; keep the approved punctuation. Billing is unchanged (about 87 credits per typical A3 line in both models).",
+    "2. Price preview: creative_generate_speech with estimate_only, voice SA7eD52NRr8WAehitVt1, model eleven_v4, generations_count 1. Generate only if Jeff has approved the night-of live generations; one take.",
     "3. Generate (same call without estimate_only), poll creative_get_flow_run_status, download the MP3 to out/bingo-<n>.mp3.",
     "4. Level and publish ONLY the live part (prefix for 1st/3rd, full text for 2nd), never the tail. 1st and 2nd bingo: python3 tools/live_update.py publish --mp3 out/bingo-<n>.mp3 --slot next --event-key <night key> (levels: highpass 70 + loudnorm -16 LUFS, then publishes). 3rd bingo: level with python3 tools/live_update.py publish --mp3 out/bingo-3rd.mp3 --slot 15 --event-key <night key> --no-publish, then publish the leveled file with tools/publish_live_clip.py <leveled.mp3> --slot 15 --final --event-key <night key> (live_update publish has no --final flag).",
     "5. The helper adds the pre-recorded tail itself: 1st bingo = first slot 'next' clip -> prefix + 400 ms + clips/final/bingo-1st-tail.mp3; 3rd bingo = final clip -> prefix + 400 ms + clips/final/bingo-3rd-tail.mp3 (+ chimney reaction + sign-off); 2nd bingo = later slot 'next' clip, played as-is. Never splice the tail into the published MP3, or it would play twice.",
