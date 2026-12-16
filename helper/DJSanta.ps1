@@ -2424,11 +2424,48 @@ function Get-FirstUnconsumed {
     return $null
 }
 
-function Get-CombinedSuperseded {
-    # 'next-c12-<superseded>.mp3' -> '<superseded>.mp3' (the waiting 1st-bingo clip a combined 1st+2nd bingo clip replaces); '' otherwise.
+function Get-CombinedInfo {
+    # Combined bingo clip names (Jeff pt376u, t377u): next-c12-<superseded>--<stamp>.mp3, next-c23-<superseded>--<stamp>.mp3,
+    # next-c123-<superseded>--<stamp>.mp3. Returns @{ Kind = '12'|'23'|'123'; Superseded = '<clip>.mp3' } or $null.
+    # The superseded clip may itself be a combined 1st+2nd clip (c123 replacing a waiting c12).
     param([string]$Name)
-    if ([string]$Name -match '^next-c12-(next-\d{8}T\d{6}Z(?:-\d+)?)--\d{8}T\d{6}Z(?:-\d+)?\.mp3$') { return ($Matches[1] + '.mp3') }
-    return ''
+    $rx = '^next-c(123|23|12)-(next-\d{8}T\d{6}Z(?:-\d+)?|next-c12-next-\d{8}T\d{6}Z(?:-\d+)?--\d{8}T\d{6}Z(?:-\d+)?)--\d{8}T\d{6}Z(?:-\d+)?\.mp3$'
+    if ([string]$Name -match $rx) { return @{ Kind = $Matches[1]; Superseded = ($Matches[2] + '.mp3') } }
+    return $null
+}
+
+function Get-CombinedSuperseded {
+    # Combined clip -> the waiting clip it replaces; '' otherwise.
+    param([string]$Name)
+    $i = Get-CombinedInfo $Name
+    if ($null -eq $i) { return '' }
+    return [string]$i.Superseded
+}
+
+function Test-CombinedDropped {
+    # Race guard: a combined clip whose superseded clip already played (it started after the box checked) is dropped.
+    param([string]$Name)
+    $sup = Get-CombinedSuperseded $Name
+    return [bool]($sup -and (@($script:State.played_live) -contains $sup))
+}
+
+function Test-CombinedFinal {
+    # Combined clips that include the 3rd bingo (c23, c123) are played as the 3rd bingo (game over), like a slot 15 final clip.
+    param([string]$Name)
+    $i = Get-CombinedInfo $Name
+    return [bool]($null -ne $i -and ($i.Kind -eq '23' -or $i.Kind -eq '123') -and -not (Test-CombinedDropped $Name))
+}
+
+function Get-PlayedBingoCount {
+    # Bingos announced so far: each played slot 'next' / final clip counts the bingos it covers (combined c12 = 2, c123 = 3).
+    $n = 0
+    foreach ($x in @($script:State.played_live)) {
+        $nm = [string]$x
+        if ($nm -match '^next-c123-') { $n += 3 }
+        elseif ($nm -match '^next-c(12|23)-') { $n += 2 }
+        elseif ($nm.StartsWith('next-') -or $nm -match '^15-') { $n += 1 }
+    }
+    return $n
 }
 
 function Get-LiveCandidate {
@@ -2441,17 +2478,19 @@ function Get-LiveCandidate {
     $best = $null
     foreach ($c in $script:LiveClips) {
         if ($c.Final) { continue }                                  # finals wait for the finale
-        # Combined 1st+2nd bingo clip (Jeff pt376u, Dec 16): named next-c12-<superseded 1st-bingo clip>. If that 1st-bingo clip
-        # already played (it started after the box checked), the combined clip is dropped; a normal 2nd bingo is published instead.
-        $sup = Get-CombinedSuperseded $c.Name
-        if ($sup -and (@($script:State.played_live) -contains $sup)) {
+        # Combined bingo clips (Jeff pt376u, t377u): the clip named in the file name already played (it started after the
+        # box checked) -> the combined clip is dropped; the normal single clip is published instead.
+        $ci = Get-CombinedInfo $c.Name
+        if ($null -ne $ci -and (Test-CombinedDropped $c.Name)) {
             $dk = 'combodrop:' + $c.Name
             if (-not $script:RejectedLogged.ContainsKey($dk)) {
                 $script:RejectedLogged[$dk] = $true
-                Write-DjLog ("COMBINED bingo clip {0} DROPPED: the 1st-bingo clip it replaces ({1}) already played. A normal 2nd-bingo clip (slot next) is needed." -f $c.Name, $sup)
+                $need = if ($ci.Kind -eq '12') { "A normal 2nd-bingo clip (slot next) is needed." } else { "A normal 3rd-bingo clip (slot 15, final) is needed." }
+                Write-DjLog ("COMBINED bingo clip {0} DROPPED: the clip it replaces ({1}) already played. {2}" -f $c.Name, $ci.Superseded, $need)
             }
             continue
         }
+        if ($null -ne $ci -and ($ci.Kind -eq '23' -or $ci.Kind -eq '123')) { continue }   # played as the 3rd bingo (game over)
         if ($c.Slot -eq $script:Finale.LiveSlot) { continue }
         if (@($script:State.played_live) -contains $c.Name) { continue }
         if ($null -ne $lastCreated -and $c.Created -le $lastCreated) { continue }   # superseded
@@ -2525,12 +2564,27 @@ function Get-ClosingPlan {
 }
 
 function Get-SpotPlan {
-    if ($script:FinalFlag -and -not ($script:Awards.Enabled -and $script:GameOverDone)) {
+    $comboFinal = @($script:LiveClips | Where-Object { Test-CombinedFinal $_.Name })
+    if (-not $script:FinalFlag -and $comboFinal.Count -gt 0 -and -not $script:GameOverDone) {
+        # Spot 10 guarantee (Jeff t279u) also applies when a combined 1st+2nd+3rd clip is the 1st bingo.
+        $cf = $comboFinal | Where-Object { (Get-CombinedInfo $_.Name).Kind -eq '123' } | Select-Object -First 1
+        if ($null -ne $cf) {
+            $g0 = Get-GuaranteePlan -Live ([pscustomobject]@{ Slot = 'next'; Name = $cf.Name })
+            if ($null -ne $g0) { return $g0 }
+        }
+    }
+    if (($script:FinalFlag -or $comboFinal.Count -gt 0) -and -not ($script:Awards.Enabled -and $script:GameOverDone)) {
         $files = @()
         $finalClip = $null
         foreach ($c in $script:LiveClips) {
-            if (-not ($c.Final -or $c.Slot -eq $script:Finale.LiveSlot)) { continue }
+            $isComboFinal = Test-CombinedFinal $c.Name
+            if (-not ($c.Final -or $c.Slot -eq $script:Finale.LiveSlot -or $isComboFinal)) { continue }
+            if ($isComboFinal -and (@($script:State.played_live) -contains $c.Name)) { continue }
             if ($null -eq $finalClip -or $c.Created -gt $finalClip.Created) { $finalClip = $c }
+        }
+        if ($null -ne $finalClip -and (Test-CombinedFinal $finalClip.Name) -and -not $script:FinalFlag) {
+            $script:FinalFlag = $true
+            Write-DjLog ("COMBINED bingo clip {0} includes the 3rd bingo: game over at the next song boundary." -f $finalClip.Name)
         }
         if ($script:Awards.Enabled) {
             # 3rd bingo / game over (Jeff t330u): prefix + 3rd-bingo tail only. Nothing finale-related plays here;
@@ -2578,7 +2632,11 @@ function Get-SpotPlan {
         $plan.LiveName = $live.Name
         if ($live.Slot -eq 'next') {
             $priorNext = @(@($script:State.played_live) | Where-Object { ([string]$_).StartsWith('next-') }).Count
-            if ($priorNext -eq 0) {
+            $ciNow = Get-CombinedInfo $live.Name
+            if ($priorNext -eq 0 -and $null -ne $ciNow -and $ciNow.Kind -eq '12') {
+                # Combined 1st+2nd bingo (Jeff t377u): the approved line closes on its own ("... Jingle UP!"); no 1st-bingo tail.
+                Write-DjLog ("COMBINED 1st+2nd bingo clip {0}: no 1st-bingo tail (the combined line closes on its own)." -f $live.Name)
+            } elseif ($priorNext -eq 0) {
                 # 1st bingo: first podium jump-in (slot 'next'), live prefix + pre-recorded 1st-bingo tail.
                 $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.First -Which '1st'
             }

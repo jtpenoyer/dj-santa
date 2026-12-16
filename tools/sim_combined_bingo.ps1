@@ -24,8 +24,11 @@ param(
     [ValidateSet('nominal', 'late', 'early', 'skipcarol', 'third')]
     [string]$Case = 'late',
     [switch]$NoTails,             # hide the tail files: prefixes play alone (missing-tail fallback)
-    [ValidateSet('combined', 'race', 'spaced')]
+    [ValidateSet('combined', 'race', 'spaced', 'c23', 'c23race', 'c123', 'c123race', 'c123viac12', 'c123viac12race')]
     [string]$Scenario2 = 'combined',  # combined: 2nd bingo while the 1st waits -> combined clip; race: combined lands after the 1st started; spaced: normal 2nd bingo
+                                      # c23 / c23race: 3rd bingo while the normal 2nd waits -> combined 2nd+3rd (race: it lands after the 2nd started)
+                                      # c123 / c123race: 2nd and 3rd bingo while the 1st waits -> combined 1st+2nd+3rd (race: after the 1st started)
+                                      # c123viac12 / c123viac12race: combined 1st+2nd waiting, then the 3rd -> combined 1st+2nd+3rd replacing the c12 clip
     [switch]$DryRunList,           # use helper/run-of-show.dryrun.json (the dry-run list) instead of the night list
     [switch]$ThirdAfter,            # also publish the 3rd-bingo final clip in the Sugar Plum Fairy (first pass),
     [double]$PollMs = 500,
@@ -402,6 +405,10 @@ function Publish-FakeLive([string]$Slot = '03', [bool]$Final = $false, [string]$
 #   combined: the combined clip is published 150 s after the 1st (while the 1st still waits).
 #   race:     the combined clip is published 3 s after the 1st-bingo spot starts; a normal 2nd bingo follows 60 s later.
 #   spaced:   a normal 2nd bingo is published 150 s after the 1st (after the 1st played), as in sim_bingo_tails.
+function Stamp { return $script:Now.ToUniversalTime().ToString('yyyyMMddTHHmmssZ') }
+function ComboName([string]$Variant, [string]$Sup) { return ("next-c{0}-" -f $Variant) + ($Sup -replace '\.mp3$', '') + "--" + (Stamp) + ".mp3" }
+function Started([string]$n) { return [bool](@($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq $n }).Count) }
+function Since([string]$k) { return ($script:Now - $published[$k]).TotalSeconds }
 $script:PublishedNames = @()
 $published = @{}
 Sync-LiveClips
@@ -436,6 +443,48 @@ while ($script:Now -lt $end) {
             if ($published.ContainsKey('comboAt') -and -not $published.ContainsKey('second') -and ($script:Now - $published['comboAt']).TotalSeconds -ge 60) { $published['secondName'] = Publish-FakeLive 'next'; $published['second'] = $true }
         }
     }
+    # ---- combined 2nd+3rd / 1st+2nd+3rd (Jeff t377u)
+    if ($Scenario2 -like 'c23*' -and $published.ContainsKey('next')) {
+        $since = ($script:Now - $published['nextAt']).TotalSeconds
+        if (-not $published.ContainsKey('second') -and $since -ge 230) { $published['secondName'] = Publish-FakeLive 'next'; $published['second'] = $true; $published['secondAt'] = $script:Now }
+        if ($published.ContainsKey('secondAt')) {
+            if ($Scenario2 -eq 'c23' -and -not $published.ContainsKey('combo') -and (Since 'secondAt') -ge 30) {
+                $published['combo'] = Publish-FakeLive 'next' $false (ComboName '23' $published['secondName'])
+            }
+            if ($Scenario2 -eq 'c23race') {
+                if ((Started $published['secondName']) -and -not $published.ContainsKey('combo')) {
+                    if (-not $published.ContainsKey('secondStart')) { $published['secondStart'] = $script:Now }
+                    elseif ((Since 'secondStart') -ge 3) { $published['combo'] = Publish-FakeLive 'next' $false (ComboName '23' $published['secondName']); $published['comboAt'] = $script:Now }
+                }
+                if ($published.ContainsKey('comboAt') -and -not $published.ContainsKey('final') -and (Since 'comboAt') -ge 60) { $published['finalName'] = Publish-FakeLive '15' $true; $published['final'] = $true }
+            }
+        }
+        if ($ThirdAfter -and $Scenario2 -eq 'c23' -and $published.ContainsKey('combo') -and -not $published.ContainsKey('final') -and $cur.T -like 'Dance of the Sugar Plum*' -and $cur.Pass -eq 1 -and $script:Pos -ge 5) { $published['extra15'] = Publish-FakeLive '15' $true; $published['final'] = $true }
+    }
+    if ($Scenario2 -like 'c123*' -and $published.ContainsKey('next')) {
+        $since = ($script:Now - $published['nextAt']).TotalSeconds
+        $target = [string]$published['first']
+        if ($Scenario2 -like 'c123viac12*') {
+            if (-not $published.ContainsKey('c12') -and $since -ge 100) { $published['c12'] = Publish-FakeLive 'next' $false (ComboName '12' $published['first']); $published['c12At'] = $script:Now }
+            if ($published.ContainsKey('c12')) { $target = [string]$published['c12'] }
+        }
+        if ($Scenario2 -eq 'c123' -or $Scenario2 -eq 'c123viac12') {
+            $ready = ($Scenario2 -eq 'c123' -and $since -ge 150) -or ($Scenario2 -eq 'c123viac12' -and $published.ContainsKey('c12At') -and (Since 'c12At') -ge 50)
+            if ($ready -and -not $published.ContainsKey('combo')) { $published['combo'] = Publish-FakeLive 'next' $false (ComboName '123' $target) }
+        } else {
+            $raceOn = if ($Scenario2 -eq 'c123race') { [string]$published['first'] } else { [string]$published['c12'] }
+            if ($raceOn -and (Started $raceOn) -and -not $published.ContainsKey('combo')) {
+                if (-not $published.ContainsKey('raceStart')) { $published['raceStart'] = $script:Now }
+                elseif ((Since 'raceStart') -ge 3) { $published['combo'] = Publish-FakeLive 'next' $false (ComboName '123' $raceOn); $published['comboAt'] = $script:Now }
+            }
+            if ($published.ContainsKey('comboAt') -and -not $published.ContainsKey('fallback') -and (Since 'comboAt') -ge 40) {
+                if ($Scenario2 -eq 'c123race') { $published['fallback2'] = Publish-FakeLive 'next' }   # normal 2nd bingo
+                $published['fallback'] = $true; $published['fallbackAt'] = $script:Now
+            }
+            if ($Scenario2 -eq 'c123race' -and $published.ContainsKey('fallbackAt') -and -not $published.ContainsKey('fallbackAt2') -and (Since 'fallbackAt') -ge 250) { $published['fallbackAt2'] = $true }
+            if ($published.ContainsKey('fallback') -and -not $published.ContainsKey('final') -and (Since 'fallbackAt') -ge $(if ($Scenario2 -eq 'c123race') { 300 } else { 60 })) { $published['finalName'] = Publish-FakeLive '15' $true; $published['final'] = $true }
+        }
+    }
     if ($ThirdAfter -and -not $published.ContainsKey('final') -and $cur.T -like 'Dance of the Sugar Plum*' -and $cur.Pass -eq 1 -and $script:Pos -ge 5) { Publish-FakeLive '15' $true | Out-Null; $published['final'] = $true }
 }
 $stoppedAt = $script:Now
@@ -455,7 +504,7 @@ $bingoStarts = @($starts | Where-Object { $_.Name -like 'next-*' })
 if ($Scenario2 -eq 'combined') {
     if ((CountName $combo) -ne 1) { $fail += "combined clip played $(CountName $combo) times (want 1)" }
     if ((CountName $first) -ne 0) { $fail += "waiting 1st-bingo clip played $(CountName $first) times (want 0)" }
-    if ((NextAfter $combo) -ne 'bingo-1st-tail.mp3') { $fail += "combined clip was not followed by the 1st-bingo tail (next voice: $(NextAfter $combo))" }
+    if ((NextAfter $combo) -like 'bingo-*') { $fail += "combined 1st+2nd clip got a tail ($(NextAfter $combo)); Jeff t377u: it closes on its own" }
     if ($bingoStarts.Count -ne 1) { $fail += "slot next clips played: $($bingoStarts.Count) (want 1)" }
     if ($bingoStarts.Count -ge 1 -and $bingoStarts[0].Slot -ne 32) { $fail += "combined clip played on slot $($bingoStarts[0].Slot) (want 32, Last Christmas: same spot as the 1st bingo)" }
 }
@@ -475,7 +524,55 @@ if ($Scenario2 -eq 'spaced') {
     if ((CountName $sec) -ne 1) { $fail += "normal 2nd bingo played $(CountName $sec) times (want 1)" }
     elseif ((NextAfter $sec) -like 'bingo-*') { $fail += "normal 2nd bingo got a tail" }
 }
-if ($ThirdAfter) {
+$aw = @($names | Where-Object { $_ -match 'santa-baby|awards|santa-cue' })
+if ($Scenario2 -like 'c*') {
+    $combo = [string]$published['combo']
+    $gameOver = @($log | Where-Object { $_ -match 'GAME OVER|game over' })
+    "  awards-related voices: " + ($aw -join ', ')
+    $log | Where-Object { $_ -match 'awards|Awards|PAIR AFTER|jump' } | Select-Object -First 12 | ForEach-Object { '  log: ' + ($_ -replace '^\S+ \S+ ', '') }
+}
+function CheckFinalCombo([string]$combo, [string[]]$MustNotPlay) {
+    $f = @()
+    if ((CountName $combo) -ne 1) { $f += "combined clip $combo played $(CountName $combo) times (want 1)" }
+    elseif ((NextAfter $combo) -ne 'bingo-3rd-tail.mp3') { $f += "combined clip was not followed by the 3rd-bingo tail (next voice: $(NextAfter $combo))" }
+    foreach ($n in $MustNotPlay) { if ($n -and (CountName $n) -ne 0) { $f += "$n played $(CountName $n) times (want 0: replaced by the combined clip)" } }
+    if (-not ($log | Where-Object { $_ -match 'AwardsJump|awards jump|jump to the awards' }) -and -not (@($names | Where-Object { $_ -like 'santa*' }).Count)) { $f += 'no sign of the awards jump after the combined 3rd bingo' }
+    return $f
+}
+if ($Scenario2 -eq 'c23') {
+    $fail += CheckFinalCombo $combo @([string]$published['secondName'])
+    if ((CountName $first) -ne 1) { $fail += "1st-bingo clip played $(CountName $first) times (want 1)" }
+    if ($ThirdAfter -and (CountName ([string]$published['extra15'])) -ne 0) { $fail += 'a later slot 15 clip played after the combined 2nd+3rd (double 3rd bingo)' }
+}
+if ($Scenario2 -eq 'c23race') {
+    if ((CountName $combo) -ne 0) { $fail += "combined 2nd+3rd clip played after the race (want 0, dropped)" }
+    if (-not ($log | Where-Object { $_ -match 'COMBINED bingo clip .* DROPPED.*normal 3rd-bingo' })) { $fail += 'no DROPPED log line asking for a normal 3rd bingo' }
+    if ((CountName ([string]$published['secondName'])) -ne 1) { $fail += "normal 2nd bingo did not play once" }
+    $fn = [string]$published['finalName']
+    if ((CountName $fn) -ne 1) { $fail += "normal 3rd bingo played $(CountName $fn) times (want 1)" }
+    elseif ((NextAfter $fn) -ne 'bingo-3rd-tail.mp3') { $fail += "normal 3rd bingo was not followed by the 3rd-bingo tail" }
+}
+if ($Scenario2 -eq 'c123') {
+    $fail += CheckFinalCombo $combo @($first)
+    if (@($names | Where-Object { $_ -eq 'bingo-1st-tail.mp3' }).Count) { $fail += 'the 1st-bingo tail played (want none)' }
+}
+if ($Scenario2 -eq 'c123viac12') {
+    $fail += CheckFinalCombo $combo @($first, [string]$published['c12'])
+}
+if ($Scenario2 -eq 'c123race' -or $Scenario2 -eq 'c123viac12race') {
+    if ((CountName $combo) -ne 0) { $fail += "combined 1st+2nd+3rd clip played after the race (want 0, dropped)" }
+    if (-not ($log | Where-Object { $_ -match 'COMBINED bingo clip .* DROPPED' })) { $fail += 'no DROPPED log line for the combined clip' }
+    $fn = [string]$published['finalName']
+    if ((CountName $fn) -ne 1) { $fail += "normal 3rd bingo played $(CountName $fn) times (want 1)" }
+    if ($Scenario2 -eq 'c123race') {
+        if ((CountName $first) -ne 1) { $fail += "1st-bingo clip played $(CountName $first) times (want 1)" }
+        $fb = [string]$published['fallback2']
+        if ((CountName $fb) -ne 1) { $fail += "normal 2nd bingo played $(CountName $fb) times (want 1)" }
+    } else {
+        if ((CountName ([string]$published['c12'])) -ne 1) { $fail += "combined 1st+2nd clip did not play once" }
+    }
+}
+if ($ThirdAfter -and $Scenario2 -notlike 'c2*') {
     $fin = @($names | Where-Object { $_ -like '15-*' })
     if ($fin.Count -ne 1) { $fail += "3rd-bingo final clip played $($fin.Count) times (want 1)" }
     elseif ((NextAfter $fin[0]) -ne 'bingo-3rd-tail.mp3') { $fail += "3rd bingo was not followed by the 3rd-bingo tail (next voice: $(NextAfter $fin[0]))" }
