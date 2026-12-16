@@ -198,7 +198,7 @@ class PrepareTests(unittest.TestCase):
     def test_prepare_rotates_opener(self):
         rc, out, st = self.run_prepare()
         self.assertEqual(rc, 0)
-        self.assertTrue(st["text"].startswith("Checking the board... Team Jingle Jammers is one square from bingo on the latest board!"), st["text"])
+        self.assertTrue(st["text"].startswith('Checking the board... "Team Jingle Jammers" is one square from bingo on the latest board!'), st["text"])
         # Jeff t213u: the budget counts only the live piece (middle + outro), so the outro is kept
         self.assertTrue(st["text"].endswith("Jingle UP!"), st["text"])
         self.assertIn("opener rotated", out)
@@ -221,7 +221,7 @@ class PrepareTests(unittest.TestCase):
     def test_prepare_without_previous_clip_uses_primary(self):
         (L.REPO / "manifest.json").write_text(json.dumps({"live": []}))
         rc, out, st = self.run_prepare()
-        self.assertTrue(st["text"].startswith("Bingo update! Team Jingle Jammers"), st["text"])
+        self.assertTrue(st["text"].startswith('Bingo update! "Team Jingle Jammers"'), st["text"])
         self.assertNotIn("opener rotated", out)
 
     def test_prepare_custom_text_stacked_openers_warns(self):

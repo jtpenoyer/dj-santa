@@ -254,6 +254,52 @@ def act_for_slot(slot: str) -> int:
     return 3
 
 
+
+# ---------------------------------------------------------------------------- team-name quoting (Jeff t347u, Dec 15 2026)
+# Standing rule: every team name sent to ElevenLabs is wrapped in double quotes (the quoted test won).
+TEAM_KEYS = ("leader_team", "runner_up", "close_team", "big_mover", "first_team", "second_team", "third_team")
+_QUOTE_CHARS = '"\u201c\u201d'
+
+
+def quote_team(name: str) -> str:
+    """Wrap a team name in straight double quotes unless it is already quoted."""
+    n = str(name).strip()
+    if len(n) >= 2 and n[0] in _QUOTE_CHARS and n[-1] in _QUOTE_CHARS:
+        return n
+    return f'"{n}"'
+
+
+def quote_team_values(v: dict) -> dict:
+    """Copy of the template values with every team name quoted. tied_teams ("A and B") quotes each name."""
+    out = dict(v)
+    for k in TEAM_KEYS:
+        if k in out and out[k] is not None:
+            out[k] = quote_team(out[k])
+    if out.get("tied_teams"):
+        t = str(out["tied_teams"]).strip()
+        parts = t.split(" and ")
+        if len(parts) == 2:   # "A and B": quote each name on its own
+            out["tied_teams"] = f"{quote_team(parts[0])} and {quote_team(parts[1])}"
+        else:
+            out["tied_teams"] = quote_team(t)
+    return out
+
+
+def bingo_text(which: str, team: str) -> str:
+    """Bingo live text (1st/2nd/3rd) from tools/bingo_templates.json with the team name quoted (Jeff t347u)."""
+    tpl = json.loads((REPO / "tools" / "bingo_templates.json").read_text(encoding="utf-8"))
+    b = tpl["bingo"][which]
+    key = b["live_placeholder"].strip("{}")
+    return b["live_text"].replace("{" + key + "}", quote_team(team))
+
+
+def quote_names_in_text(text: str, names) -> str:
+    """Custom middle (prepare --text): wrap each board team name in double quotes, unless already quoted."""
+    for n in sorted({str(x).strip() for x in names if x and str(x).strip()}, key=len, reverse=True):
+        pat = re.compile(r'(?<![\w"])' + re.escape(n) + r'(?![\w"])')
+        text = pat.sub(lambda m: quote_team(m.group(0)), text)
+    return text
+
 def pick_middle(rows: list[dict], slot: str, prev: dict | None) -> tuple[str, str, dict]:
     ranked = rank(rows)
     locked = [r for r in ranked if r.get("locked")]
@@ -308,6 +354,7 @@ def pick_middle(rows: list[dict], slot: str, prev: dict | None) -> tuple[str, st
             tid = "A3-1"
         else:
             tid = "A3-4"
+    v = quote_team_values(v)   # Jeff t347u: team names in double quotes
     text = T[tid].format(**v)
     # Optional big-mover add-on (needs the previous snapshot of this run/event).
     if prev:
@@ -315,7 +362,7 @@ def pick_middle(rows: list[dict], slot: str, prev: dict | None) -> tuple[str, st
         movers = sorted(((int(r.get("marked") or 0) - before.get(r["card_id"], 0), r["team"]) for r in live if r["card_id"] in before), reverse=True)
         if movers and movers[0][0] >= 3:
             add_id = "A1-7" if a < 3 else "A3-6"
-            add = T[add_id].format(big_mover=movers[0][1], big_mover_gain=words(movers[0][0]))
+            add = T[add_id].format(big_mover=quote_team(movers[0][1]), big_mover_gain=words(movers[0][0]))
             if len(text) + 1 + len(add) <= MAX_LIVE_CHARS - 12:
                 text = f"{text} {add}"
                 tid += "+" + add_id
@@ -622,7 +669,10 @@ def cmd_prepare(a) -> int:
     custom = (getattr(a, "text", None) or "").strip()
     if custom:
         # Jeff t210u: a riffed live middle instead of a template. Templates stay the default and the fallback.
-        middle, tid = custom, f"custom (template would be {tid})"
+        middle = quote_names_in_text(custom, [r["team"] for r in rows])   # Jeff t347u
+        if middle != custom:
+            print(f"Team names quoted for TTS (Jeff t347u): {middle}")
+        tid = f"custom (template would be {tid})"
     else:
         middle, rot_note = choose_opener_variant(tid, middle, prev_text)
     outro = a.outro if a.outro is not None else OUTROS.get(a.slot, "Jingle UP!")
@@ -1273,6 +1323,10 @@ def main() -> int:
     sp.add_argument("--outro", default=None)
     sp.add_argument("--fresh", action="store_true")
     sp.set_defaults(fn=cmd_wait_until)
+    sp = sub.add_parser("bingo-text", help="print the bingo live text with the team name in double quotes (Jeff t347u)")
+    sp.add_argument("which", choices=["1st", "2nd", "3rd"])
+    sp.add_argument("--team", required=True)
+    sp.set_defaults(fn=lambda a: (print(bingo_text(a.which, a.team)), 0)[1])
     sp = sub.add_parser("totals"); common(sp)
     sp.set_defaults(fn=lambda a: (totals(a.run, a.log, write=False), 0)[1])
     a = p.parse_args()

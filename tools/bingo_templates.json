@@ -1,5 +1,5 @@
 {
-  "_comment": "Night-of bingo texts (Jeff t324u, Dec 15, 2026; structure locked Jeff t323u). No code builds these automatically: the agent fills in the team name and generates the text below with ElevenLabs on the night. See 'night_of' for the steps. Plain text with <break> tags (not SSML), so apostrophes in team names need no escaping. Insert team names exactly as typed, caps kept.",
+  "_comment": "Night-of bingo texts (Jeff t324u, Dec 15, 2026; structure locked Jeff t323u). No code builds these automatically: the agent fills in the team name and generates the text below with ElevenLabs on the night. See 'night_of' for the steps. Plain text with <break> tags (not SSML), so apostrophes in team names need no escaping. Insert team names exactly as typed, caps kept, WRAPPED IN DOUBLE QUOTES (standing rule, Jeff t347u, Dec 15 2026: the quoted test won). A name already in quotes is not quoted again. Build the text with: python3 tools/live_update.py bingo-text 1st|2nd|3rd --team \"<team name>\".",
   "voice": {
     "voice_id": "SA7eD52NRr8WAehitVt1",
     "name": "Tyler Cruz - Cool Energetic DJ",
@@ -66,7 +66,7 @@
     "1st bingo, alternate (rule twelve)": "RETIRED (not in play, Dec 15, 2026). Text kept for history: \"First bingo of the night goes to {first_team}, pending North Pole review! <break time=\\\"0.3s\\\" /> Elf Code, rule twelve: the podium has three steps. Two are still empty. Go get them!\""
   },
   "night_of": [
-    "1. Pick the bingo (1st, 2nd or 3rd) and take bingo.<n>.live_text from this file. Replace the placeholder with the team name exactly as typed (caps kept). Send no [SFX] markers.",
+    "1. Pick the bingo (1st, 2nd or 3rd). Get the text with the team name in double quotes (Jeff t347u): python3 tools/live_update.py bingo-text 1st|2nd|3rd --team \"<team name exactly as typed, caps kept>\". Send no [SFX] markers.",
     "2. Price preview: creative_generate_speech with estimate_only, voice SA7eD52NRr8WAehitVt1, model eleven_multilingual_v2, generations_count 1. Generate only if Jeff has approved the night-of live generations; one take.",
     "3. Generate (same call without estimate_only), poll creative_get_flow_run_status, download the MP3 to out/bingo-<n>.mp3.",
     "4. Level and publish ONLY the live part (prefix for 1st/3rd, full text for 2nd), never the tail. 1st and 2nd bingo: python3 tools/live_update.py publish --mp3 out/bingo-<n>.mp3 --slot next --event-key <night key> (levels: highpass 70 + loudnorm -16 LUFS, then publishes). 3rd bingo: level with python3 tools/live_update.py publish --mp3 out/bingo-3rd.mp3 --slot 15 --event-key <night key> --no-publish, then publish the leveled file with tools/publish_live_clip.py <leveled.mp3> --slot 15 --final --event-key <night key> (live_update publish has no --final flag).",
