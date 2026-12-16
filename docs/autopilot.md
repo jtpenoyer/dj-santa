@@ -249,3 +249,17 @@ Use a **short test playlist** (4 to 6 songs, or skip tracks by hand) in the same
 
 - `helper/track-durations.json`: slots 10 (AFROPIANO Santa Claus Is Comin to Town 3:36), 15 (Basshunter Jingle Bells 2:45), 20 (Music Now trap You're A Mean One Mr. Grinch! 1:59) and 26 (Music Now trap Here Comes Santa Claus 2:26) set `confirmed: true` (Jeff t343u). All 48 tracks are now confirmed.
 - **Overrun tolerance:** Apple Music sometimes plays a track a split second longer than listed. Early starts (5 s before the end) are timed from the listed length, so a longer real track only makes the cue land slightly earlier than 5 s before the real end; it never lands late or after the song change. The track clock stays valid until `TrackOverrunSeconds` (3.0 s) past the listed length, so a sub-second overrun does not trip the boundary fallback. The Santa Baby 1:09 cue is counted from the song start, not the end, so the song length and any overrun do not affect it; if Santa Baby ever ended before the cue, the sequence runs at the next boundary (logged).
+
+## Dry-run finale test (Dec 15, 2026, Jeff t346u)
+
+**Why the finale did not play when Jeff jumped to Santa Baby in the dry run (4ef9c11):**
+- The awards/closing stage only runs after the 3rd bingo: `Step-Awards` returns immediately unless `GameOverDone` is set (`helper/DJSanta.ps1` line 4180 at 4ef9c11), and the loop only calls it when `GameOverDone` (line 4416). `GameOverDone` is set only when the 3rd-bingo game-over spot plays (lines 2671, 3346), which needs the final live clip (slot 15 / `--final`). A manual jump to Santa Baby never sets it.
+- The dry-run list has `stop_after_last_item: true`. Setting the start song to Santa Baby marks every dry-run item and stinger as skipped (pinned before the start song), so `Test-StopAfterLast` logs "Run of show complete (0 spot(s) played ...)" and the autopilot stops as soon as Santa Baby starts (reproduced in the sim).
+- The dry-run list itself does contain the `awards` and `finale` blocks (copied by `tools/build_dryrun_list.py`), so the missing blocks were not the cause. No forward-only/expected-slot check rejected the jump.
+
+**Fix:** new `Initialize-DryRunFinale` (runs after `Initialize-StartSong`). It arms the awards/closing stage from the start (`GameOverDone = true`, no awards jump) only when the helper runs the dry-run list (`RunOfShowPath` = `run-of-show.dryrun.json`) and either `"DryRunFinale": true` or the start song is an awards song (Santa Tell Me, slot 36, through Santa Baby, slot 40). In that mode `Test-StopAfterLast` does nothing, so the dry run no longer stops after the Santa cue; the run ends after the encore. On the night list `DryRunFinale` is ignored (logged). The default dry run is unchanged and still ends after S-JB.
+
+**Jeff's settings for a finale-only dry run** (`helper/config.dryrun.json`):
+- `"DryRunStartTitle": "Santa Baby"`, `"DryRunStartArtist": "Galactic Groove"` (this alone arms the finale test), or `"DryRunFinale": true` with the start-song keys blank and Apple Music started on (or jumped to) Santa Baby.
+- Start `Start-DryRun.bat` first, then play Santa Baby from its start. Santa breaks in at about 1:09, then the reaction, the sign-off over the goodbye bed, the advance to Garrels's Silent Night, and the encore after Hosanna; then the autopilot stops.
+- Sim: `tools/sim_dryrun_finale.ps1 -FinScenario start|flag|jump|tellme|off|night`.

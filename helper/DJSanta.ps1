@@ -157,6 +157,7 @@ $script:LoopLastStatus = $null
 $script:SpotTickBed = $false
 $script:SpotTickOpener = $false
 $script:SpotTickSn = $false
+$script:DryRunFinaleMode = $false   # Jeff t346u: dry-run finale test armed
 $script:StartJump = $null         # dry run start song (DryRunStartTitle/Artist): @{ Slot; Label; Done }
 $script:SnPlan = $null            # SN sequence phase state
 $script:ClipAbort = $false        # set to cut the clip now playing
@@ -245,6 +246,7 @@ function Get-DefaultConfig {
         SnLateMaxSeconds          = 6.0      # SN sequence: Silent Night first seen later than this into the song -> the bit is skipped (logged)
         DryRunStartTitle          = ''       # dry run start song (Jeff t282u): case-insensitive substring of the title; blank = from the top
         DryRunStartArtist         = ''       # ... and of the artist (both must match exactly one track-durations.json entry)
+        DryRunFinale              = $false   # Jeff t346u: dry-run finale test: arm the awards/closing stage from the start (no 3rd bingo needed)
         StartJumpMaxSkips         = 60       # safety cap on Next presses while jumping to the start song
         SnMaxSlot                 = 31       # SN stage guard: only while the playing song's slot is <= this (build stage; never the closing-set Garrels)
         UpdateBedFile             = 'helper/assets/update-bed.mp3'
@@ -361,6 +363,7 @@ function Read-Config {
     $config.SnMaxSlot = [int]$config.SnMaxSlot
     $config.DryRunStartTitle = [string]$config.DryRunStartTitle
     $config.DryRunStartArtist = [string]$config.DryRunStartArtist
+    $config.DryRunFinale = [bool]$config.DryRunFinale
     $config.StartJumpMaxSkips = [int]$config.StartJumpMaxSkips
     $config.UpdateBedGainDb = [double]$config.UpdateBedGainDb
     $config.UpdateBedFadeInMs = [int]$config.UpdateBedFadeInMs
@@ -3078,6 +3081,36 @@ function Stop-UpdateBed {
     Write-DjLog ("  update bed OFF ({0}); ran {1:n2}s" -f $Why, ((Get-Date) - $bed.StartedAt).TotalSeconds)
 }
 
+function Initialize-DryRunFinale {
+    # Jeff t346u: make the finale testable in a dry run. Only when the helper runs the DRY-RUN list
+    # (RunOfShowPath run-of-show.dryrun.json), so the night is never affected. Armed when "DryRunFinale": true,
+    # or when the start song (DryRunStartTitle/Artist) is an awards song (Santa Tell Me, slot 36, through Santa Baby, slot 40).
+    # The awards/closing stage is then armed from the start: no 3rd bingo needed, no awards jump, no spots; the Santa cue
+    # waits for Santa Baby (1:09), then reaction, sign-off, advance to Garrels, encore after Hosanna, stop.
+    $script:DryRunFinaleMode = $false
+    $rosName = [IO.Path]::GetFileName([string]$script:Config.RunOfShowPath)
+    if ($rosName -notlike 'run-of-show.dryrun*.json') {
+        if ([bool]$script:Config.DryRunFinale) { Write-DjLog ("DryRunFinale is set but the run of show is {0} (not the dry-run list); ignored." -f $rosName) }
+        return
+    }
+    $why = ''
+    if ([bool]$script:Config.DryRunFinale) { $why = 'DryRunFinale = true' }
+    elseif ($null -ne $script:StartJump) {
+        $cueSlot = Get-TrackSlot -Title $script:Awards.CueTitle -Artist $script:Awards.CueArtist
+        $jumpSlot = Get-TrackSlot -Title $script:Awards.JumpTitle -Artist $script:Awards.JumpArtist
+        if ($jumpSlot -le 0) { $jumpSlot = 36 }
+        if ($cueSlot -le 0) { $cueSlot = 40 }
+        if ([int]$script:StartJump.Slot -ge $jumpSlot -and [int]$script:StartJump.Slot -le $cueSlot) { $why = ("start song {0} is an awards song" -f $script:StartJump.Label) }
+    }
+    if (-not $why) { return }
+    if (-not $script:Awards.Enabled) { Write-DjLog "DRY-RUN FINALE: awards are disabled in the run of show; not armed."; return }
+    $script:DryRunFinaleMode = $true
+    $script:GameOverDone = $true
+    $script:AwardsJumpPending = $false
+    Write-DjLog ("DRY-RUN FINALE ({0}): awards/closing stage armed from the start. No spots; the Santa cue waits for {1} by {2} ({3:n0} s in), then the reaction, the sincere sign-off, the advance to {4}, the encore after {5}, then stop." -f `
+        $why, $script:Awards.CueTitle, $script:Awards.CueArtist, [double]$script:Awards.CueAtSec, $script:Awards.CloseTitle, $script:Awards.LastTitle)
+}
+
 # ---------------------------------------------------------------------------
 # Opener: title-and-artist marker, mid-clip Next, instant restore at the hit
 # ---------------------------------------------------------------------------
@@ -3658,6 +3691,9 @@ function Test-StopAfterLast {
     # Dry run (stop_after_last_item): stop only when every list item (SN included) is done AND every stinger has
     # played or been passed (Jeff pt277u), so a pinned stinger after the last spot still fires.
     if (-not $script:StopAfterLastItem -or -not $script:Running) { return }
+    # Jeff t346u: in the dry-run finale test every list item is skipped, so this would stop the autopilot right after the
+    # Santa cue spot. The finale test ends only after the encore (Invoke-Encore).
+    if ($script:DryRunFinaleMode) { return }
     if ($null -ne (Get-FirstUnconsumed)) { return }
     foreach ($it in @($script:Show)) { if ($it.Kind -eq 'sn' -and -not (Test-Consumed $it.Id)) { return } }
     $curSlot = 0
@@ -4747,6 +4783,7 @@ Read-State
 Sync-MissingCanned
 Read-TrackDurations
 if (-not (Initialize-StartSong)) { Write-Host 'START SONG ERROR: see the log (DryRunStartTitle / DryRunStartArtist).'; exit 2 }
+Initialize-DryRunFinale
 Start-TelemetryWorker
 Initialize-MediaSessionApi
 Initialize-BrowserVolume

@@ -74,5 +74,6 @@
   "OddPauseSeconds": 2.0,
   "DryRunStartTitle": "",
   "DryRunStartArtist": "",
-  "SkipLeadSeconds": 0.6
+  "SkipLeadSeconds": 0.6,
+  "DryRunFinale": false
 }
