@@ -75,5 +75,6 @@
   "DryRunStartTitle": "",
   "DryRunStartArtist": "",
   "SkipLeadSeconds": 0.6,
-  "DryRunFinale": false
+  "DryRunFinale": false,
+  "DryRunSimulateMissed": false
 }

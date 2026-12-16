@@ -497,16 +497,34 @@ if ($FinScenario -in @('off', 'night')) {
     $cueLog = @($lg | Where-Object { $_ -match 'SANTA CUE: ([0-9.]+) s into Santa Baby' })
     if ($cueLog.Count -lt 1) { $fail += 'no Santa cue trigger logged' } else { [void]($cueLog[0] -match 'SANTA CUE: ([0-9.]+) s into'); $ct = [double]$Matches[1]; "  Santa cue triggered at {0:n1} s into Santa Baby (want 69)" -f $ct; if ($ct -lt 69.0 -or $ct -gt 70.5) { $fail += ("Santa cue at {0:n1} s" -f $ct) } }
     if ($santa.Count -eq 1) { "  Santa voice started {0:n1} s into Santa Baby, {1:n1} s after Go Live" -f $santa[0].Pos, ($santa[0].At - $script:T0).TotalSeconds }
-    foreach ($v in $sign) { if ($v.Music -eq 'Playing') { $fail += 'sign-off played while music was playing' } }
-    $iSanta = EvIx 'VOICE START santa-chimney' 0
-    $iReact = if ($iSanta -ge 0) { EvIx 'VOICE START signoff-chimney-reaction' $iSanta } else { -1 }
-    $iPause = if ($iReact -ge 0) { EvIx '\[music\] PAUSED' $iReact } else { -1 }
-    $iSign = if ($iPause -ge 0) { EvIx 'VOICE START signoff-sincere' $iPause } else { -1 }
-    $iAdv = if ($iSign -ge 0) { EvIx 'Next -> Silent Night' $iSign } else { -1 }
-    $iRes = if ($iAdv -ge 0) { EvIx '\[music\] RESUMED' $iAdv } else { -1 }
-    $iEnc = if ($iRes -ge 0) { EvIx 'VOICE START encore' $iRes } else { -1 }
-    $order = [ordered]@{ 'reaction after Santa' = $iReact; 'pause after the reaction' = $iPause; 'sign-off after the pause' = $iSign; 'advance to Silent Night after the sign-off' = $iAdv; 'resume after the advance' = $iRes; 'encore after the resume' = $iEnc }
-    foreach ($k in $order.Keys) { if ($order[$k] -lt 0) { $fail += "order: no $k" } }
+    # Jeff t349u crossfades: the sign-off starts 1.5 s into crossfade 1, over the ducked Santa Baby that is fading out.
+    foreach ($v in $sign) { if ($v.Music -ne 'Playing') { $fail += 'sign-off did not start over the fading Santa Baby (crossfade 1)' } }
+    function LgT([string]$line) { if ($line -match '^\S+ \[(\d\d:\d\d:\d\d\.\d+)\]') { return [datetime]::ParseExact($Matches[1], 'HH:mm:ss.fff', $null) } ; return $null }
+    function LgIx([string]$pat) { for ($k = 0; $k -lt $lg.Count; $k++) { if ($lg[$k] -match $pat) { return $k } }; return -1 }
+    $seq = [ordered]@{}
+    $seq['Santa clip'] = LgIx 'clip start: santa-chimney'
+    $seq['reaction'] = LgIx 'clip start: signoff-chimney-reaction'
+    $seq['crossfade 1 start (goodbye bed in)'] = LgIx 'CROSSFADE 1: starts'
+    $seq['sign-off'] = LgIx 'clip start: signoff-sincere'
+    $seq['Santa Baby paused (crossfade 1 done)'] = LgIx 'CROSSFADE 1 done'
+    $seq['advance to Silent Night'] = LgIx 'ADVANCE: from Santa Baby'
+    $seq['crossfade 2 (Silent Night up, bed out)'] = LgIx 'CROSSFADE 2: '
+    $seq['sign-off end'] = LgIx 'clip done: signoff-sincere'
+    $seq['encore'] = LgIx 'SPOT \(encore'
+    $prevK = $null; $prevV = -1
+    foreach ($k in $seq.Keys) {
+        $v = $seq[$k]
+        if ($v -lt 0) { $fail += "order: no $k"; continue }
+        if ($v -le $prevV) { $fail += "order: $k is not after $prevK" }
+        $prevV = $v; $prevK = $k
+    }
+    "  order: " + (($seq.Keys) -join ' < ')
+    function LgDiff([int]$a, [int]$b) { $d = ((LgT $lg[$b]) - (LgT $lg[$a])).TotalSeconds; if ($d -lt 0) { $d += 86400 }; return $d }
+    $reE = LgIx 'clip done: signoff-chimney-reaction'; $x1 = $seq['crossfade 1 start (goodbye bed in)']
+    if ($reE -ge 0 -and $x1 -ge 0) { $d = LgDiff $x1 $reE; "  crossfade 1 starts {0:n2} s before the reaction ends (want about 0.4)" -f $d; if ($d -lt 0.1 -or $d -gt 0.8) { $fail += ("crossfade 1 starts {0:n2} s before the reaction end" -f $d) } }
+    if ($x1 -ge 0 -and $seq['sign-off'] -ge 0) { $d = LgDiff $x1 $seq['sign-off']; "  sign-off starts {0:n2} s after crossfade 1 starts (want about 1.5)" -f $d; if ($d -lt 1.2 -or $d -gt 2.0) { $fail += ("sign-off starts {0:n2} s into crossfade 1" -f $d) } }
+    if ($seq['crossfade 2 (Silent Night up, bed out)'] -ge 0 -and $seq['sign-off end'] -ge 0) { $d = LgDiff $seq['crossfade 2 (Silent Night up, bed out)'] $seq['sign-off end']; "  Silent Night comes up {0:n2} s before the sign-off ends (want about 5.5)" -f $d; if ($d -lt 4.8 -or $d -gt 6.2) { $fail += ("crossfade 2 starts {0:n2} s before the sign-off end" -f $d) } }
+    if (@($lg | Where-Object { $_ -match '\[music\] PAUSED|pause before the sign-off' }).Count) { }
     if ($lg | Where-Object { $_ -match 'AWARDS JUMP' }) { $fail += 'an awards jump happened (should not in the finale test)' }
     if ($script:Running) { $fail += 'autopilot still running at the end (should stop after the encore)' }
     $gb = @($script:BedLog | Where-Object { $_.What -eq 'play' -and $_.File -like 'goodbye-bed*' })
@@ -514,7 +532,7 @@ if ($FinScenario -in @('off', 'night')) {
     "  bed starts: goodbye {0}, update {1}" -f $gb.Count, $ub.Count
     foreach ($b in $script:BedLog) { "    {0} {1} {2} (music {3})" -f $b.At.ToString('HH:mm:ss.fff'), $b.What, $b.File, $b.Music }
     if ($gb.Count -ne 1) { $fail += "goodbye bed started $($gb.Count) times (want 1)" }
-    elseif ($gb[0].Music -eq 'Playing') { $fail += 'goodbye bed started while music Playing' }
+    elseif ($gb[0].Music -ne 'Playing') { $fail += 'goodbye bed did not start under the playing (ducked) Santa Baby at crossfade 1' }
     if ($script:Violations.Count -gt 0) { $fail += 'bed/music overlap' }
 }
 "  events:"; $script:Events | Select-Object -Last 50 | ForEach-Object { "    " + $_ }

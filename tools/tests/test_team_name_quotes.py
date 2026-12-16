@@ -73,8 +73,16 @@ class Middles(unittest.TestCase):
         prev = {"rows": [card(T1, 8, 16), card(T2, 6, 18), card(T3, 15, 9)]}
         for slot in ("11", "13"):
             tid, text, _ = L.pick_middle(rows, slot, prev)
-            self.assertIn("+", tid, text)
-            self.assertQuoted(text, [T1, T2, T3])
+            # Jeff t359u/t366u: the approved A3 lines and A3-6 (plus v4 tags) are longer, so the add-on is dropped by the
+            # budget rule here; when it is kept, its team name must be quoted.
+            if "+" in tid:
+                self.assertQuoted(text, [T1, T2, T3])
+            else:
+                self.assertNotIn("Big mover", text)
+        for add_id in ("A1-7", "A3-6"):
+            add = L.T[add_id].format(big_mover=L.quote_team(T3), big_mover_gain="six")
+            self.assertIn('"QQ"', add)
+            self.assertNotIn("{", add)
 
     def test_rotation_keeps_quotes_once(self):
         rows = [card(T1, 8, 16), card(T2, 11, 13), card(T3, 14, 10)]

@@ -135,7 +135,7 @@ def build():
         'stop_after_last_item': True,
         'items': items,
     }
-    for k in ('finale', 'bingo_tails', 'awards', 'spares'):
+    for k in ('finale', 'bingo_tails', 'awards', 'spares', 'missed_update_standins', '_missed_update_note'):
         if k in night:
             out[k] = night[k]
     out['stingers'] = stingers
