@@ -71,3 +71,20 @@ class PairTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DryRunOvertimeTests(unittest.TestCase):
+    """Dec 15 decision (option 1): the dry-run list leaves OT1-OT4 out even though they are recorded, so the dry run
+    ends right after S-JB."""
+    def test_dryrun_has_no_overtime(self):
+        dry = json.loads((REPO / 'helper/run-of-show.dryrun.json').read_text(encoding='utf-8'))
+        self.assertFalse([i['id'] for i in dry['items'] if str(i['id']).startswith('OT')])
+        self.assertEqual(dry['items'][-1]['id'], '14')
+        self.assertIn('S-JB', [s['id'] for s in dry['stingers']])
+
+    def test_night_list_keeps_overtime_wired(self):
+        night = {i['id']: i for i in json.loads((REPO / 'helper/run-of-show.json').read_text(encoding='utf-8'))['items']}
+        for k in ('OT1', 'OT2', 'OT3', 'OT4'):
+            self.assertIn(k, night)
+        self.assertEqual(night['OT2'].get('leadin'), 'clips/final/OT2-leadin.mp3')
+        self.assertEqual(night['OT4'].get('leadin'), 'clips/final/OT4-leadin.mp3')
