@@ -28,8 +28,19 @@ Pinned breaks (Jeff t182u, Dec 7 2026): every spot fires at a fixed planned song
 track start in the telemetry at or before the 'leaves' song (title AND artist, table slot order), adds the table
 durations from that song through the 'leaves' song to get its predicted end (a finished song counts its actual
 played length from the next song's start; a cut song such as Cole's opener uses an as-played estimate), subtracts the helper's early start
-(--fire-lead, default 5.9 s) to get the fire time F, and wakes at F - --pipeline (default 160 s, wake -> visible to
-the helper) - --margin (default 40 s, the row must be visible well before F; the helper polls every ~20 s).
+(--fire-lead, default 5.9 s) to get the fire time F, and wakes at F - --pipeline (default 200 s, wake -> visible to
+the helper) - --margin (default 110 s: helper sync pickup + safety). Dec 16 2026 timer check: the worst-case budget
+from wake to the helper's last sync before a slot is about 309 s, so the default lead is 310 s (was 200 s).
+
+Other pin-slot cases (Dec 16 2026):
+  OT2 / OT4   overtime live boards have no pinned break: they fire at the next song break once 2 songs have played
+              since the previous spot (OT1 / OT3). --pin-slot OT2 wakes from OT1's spot_start in the telemetry plus the
+              songs that follow it (was: no target, wait-until hung forever).
+  slot 13     on_miss 'skip': when the 1st-bingo jump (or a skip) passes Heatmiser, spot 13 is dropped. wait-until
+              then prints 'SLOT 13 DROPPED' and exits with code 6 instead of waiting for a wake after slot 14.
+  slot 14     before the 1st-bingo jump the prediction assumes the buffer tail (slots 28-31) plays, so it is late;
+              once Last Christmas (slot 32) starts it retargets. Start the slot-14 wait only after slot 13 is done
+              or dropped, or pass --fallback-offset so a not-yet-anchored wait has a target.
 
 Every phase appends timestamped lines to the benchmark log (default
 docs/benchmarks/<run>.log): wake, board read, text ready, TTS requested, TTS returned,
@@ -1134,6 +1145,125 @@ def track_starts(rows: list[dict], max_slot: int) -> list[tuple[int, dt.datetime
     return out
 
 
+# ---------------------------------------------------------------------------- overtime + dropped slots (Dec 16 2026)
+
+OT_PREV_SPOT = {"OT2": "OT1", "OT4": "OT3"}   # overtime live board -> the overtime spot right before it
+OT_SONGS_AFTER = 2                              # run-of-show min_songs: an OT item fires at the next break once 2 songs played
+FINAL_SEGMENT_FIRST_SLOT = 32                    # AFROPIANO Last Christmas, the 1st-bingo jump target
+SPOT13_LEAVES_SLOT = 30                          # Heatmiser
+
+
+def _since_go_live(rows: list[dict]) -> list[dict]:
+    gl = latest_go_live(rows)
+    out = [r for r in rows if not (gl and event_time(r) < gl and r.get("kind") != "go_live")]
+    out.sort(key=event_time)
+    return out
+
+
+def _row_slot(r: dict) -> int:
+    return table_slot(r.get("title") or "", r.get("artist") or "")
+
+
+def slot13_dropped(rows: list[dict]) -> str:
+    """Spot 13 (Heatmiser -> A Mad Russian's, on_miss 'skip') is dropped once the show is past the buffer tail without
+    Heatmiser having played: the 1st-bingo jump lands on Last Christmas (slot 32). Returns why, or ''."""
+    rows = _since_go_live(rows)
+    if any(r.get("kind") == "spot_start" and str(r.get("slot") or "") == "13" for r in rows):
+        return ""
+    tracks = [r for r in rows if r.get("kind") == "track_change"]
+    if any(_row_slot(r) == SPOT13_LEAVES_SLOT for r in tracks):
+        return ""
+    later = [r for r in tracks if _row_slot(r) >= FINAL_SEGMENT_FIRST_SLOT]
+    if not later:
+        return ""
+    r = later[0]
+    return (f"{DROPPED_PREFIX} spot 13 is dropped: {r.get('title')} started {event_time(r).strftime('%H:%M:%S')} "
+            f"(final segment, after the 1st-bingo jump) and Heatmiser never played. Do not publish slot 13; "
+            f"start the slot-14 wait now.")
+
+
+def _song_len(r: dict, cuts: dict[int, float]) -> float | None:
+    sl = _row_slot(r)
+    d, _src = anchor_duration(r)
+    if d is None:
+        return None
+    if sl in cuts:
+        return min(cuts[sl], d)
+    return d
+
+
+def overtime_wake(a, rows: list[dict] | None = None) -> tuple[dt.datetime | None, str]:
+    """Wake for an overtime live board (OT2 after OT1, OT4 after OT3).
+
+    An any_break item fires (5.9 s before the end) at the break after the 2nd song since the previous spot: after OT1
+    (ducked near the end of a song) the song it ducks into plays, then the next song ends with the OT2 break. Songs that
+    START after OT1's spot_start: the 1st is the song OT1 ducked into, the 2nd is the 'leaves' song L of the OT board. Predicted end of L = start(L) + length(L), or, before L starts,
+    start(1st) + length(1st) + length(L) (L is the playlist song after the 1st, final segment order 32-35 looping).
+    Before the previous spot has ended: no target (keep waiting)."""
+    slot = str(a.pin_slot).upper()
+    prev = OT_PREV_SPOT[slot]
+    if rows is None:
+        try:
+            rows = fetch_events(a.event_key, kinds=["go_live", "track_change", "spot_start", "spot_end"])
+        except Exception as e:
+            return None, f"telemetry read failed: {e}"
+    rows = _since_go_live(rows)
+    ends = [r for r in rows if r.get("kind") == "spot_end" and str(r.get("slot") or "").upper() == prev]
+    starts_prev = [r for r in rows if r.get("kind") == "spot_start" and str(r.get("slot") or "").upper() == prev]
+    if not ends and not starts_prev:
+        return None, f"{prev} has not played yet (telemetry spot_end slot {prev}); {slot} fires 2 songs after {prev}"
+    cuts = cut_estimates(a.ros)
+    by_slot = {int(t.get("slot", 0)): t for t in track_table()}
+    tracks = [r for r in rows if r.get("kind") == "track_change"]
+
+    def collapse(seq_in: list[dict]) -> list[dict]:
+        seq: list[dict] = []
+        for r in seq_in:
+            if seq and _row_slot(r) == _row_slot(seq[-1]) and (event_time(r) - event_time(seq[-1])).total_seconds() < 5:
+                continue
+            seq.append(r)
+        return seq
+
+    # Songs that start after the previous OT spot started: the 1st is the song it ducked into, the 2nd is the
+    # 'leaves' song of this board. Fallback without spot_start: the 1st song starting after the previous spot_end.
+    if starts_prev:
+        ref = event_time(starts_prev[-1])
+        seq = collapse([r for r in tracks if event_time(r) > ref])
+        idx_leaves = 1
+        ref_txt = f"{prev} started {ref.strftime('%H:%M:%S')}"
+    else:
+        ref = event_time(ends[-1])
+        seq = collapse([r for r in tracks if event_time(r) > ref])
+        idx_leaves = 0
+        ref_txt = f"{prev} ended {ref.strftime('%H:%M:%S')}"
+    if len(seq) > idx_leaves:
+        L = seq[idx_leaves]
+        d = _song_len(L, cuts)
+        if d is None:
+            return None, f"length of {L.get('title')} unknown"
+        end = event_time(L) + dt.timedelta(seconds=d)
+        how = f"{L.get('title')} started {event_time(L).strftime('%H:%M:%S')} (its own start) + {d:.1f}s"
+    elif idx_leaves == 1 and len(seq) == 1:
+        first = seq[0]
+        d1 = _song_len(first, cuts)
+        s1 = _row_slot(first)
+        nxt = s1 + 1 if 0 < s1 < 35 else 32
+        t2 = by_slot.get(nxt)
+        if d1 is None or not t2:
+            return None, f"cannot predict the song after {first.get('title')}"
+        d2 = float(t2["seconds"])
+        end = event_time(first) + dt.timedelta(seconds=d1 + d2)
+        how = (f"{first.get('title')} started {event_time(first).strftime('%H:%M:%S')} + {d1:.1f}s + next song "
+               f"{t2.get('title')} {d2:.1f}s (predicted)")
+    else:
+        return None, f"{ref_txt}; the song before the {slot} break has not started yet"
+    fire = end - dt.timedelta(seconds=a.fire_lead)
+    wake = fire - dt.timedelta(seconds=a.pipeline + a.margin)
+    return wake, (f"overtime {slot} after {prev} ({ref_txt}): {how} = predicted end {end.strftime('%H:%M:%S')}; "
+                  f"spot fires {fire.strftime('%H:%M:%S')} (end - {a.fire_lead:g} s); "
+                  f"wake = fire - {a.pipeline:g} s pipeline - {a.margin:g} s margin (telemetry)")
+
+
 def pinned_wake(a, rows: list[dict] | None = None) -> tuple[dt.datetime | None, str]:
     """Wake time from the slot's PINNED song break (no gap math).
 
@@ -1146,6 +1276,8 @@ def pinned_wake(a, rows: list[dict] | None = None) -> tuple[dt.datetime | None, 
     Fire F = end - fire_lead. Wake = F - pipeline - margin.
     Rows are timed by their own `at`. Returns (None, why) when telemetry has no usable start yet.
     """
+    if str(a.pin_slot).upper() in OT_PREV_SPOT:
+        return overtime_wake(a, rows)
     br = pinned_break(a.ros, a.pin_slot)
     if not br:
         return None, f"slot {a.pin_slot} has no pinned break in {a.ros}"
@@ -1155,9 +1287,13 @@ def pinned_wake(a, rows: list[dict] | None = None) -> tuple[dt.datetime | None, 
         return None, f"pinned 'from' song {fr} is not in the duration table"
     if rows is None:
         try:
-            rows = fetch_events(a.event_key, kinds=["go_live", "track_change"])
+            rows = fetch_events(a.event_key, kinds=["go_live", "track_change", "spot_start"])
         except Exception as e:
             return None, f"telemetry read failed: {e}"
+    if str(a.pin_slot) == "13":
+        why = slot13_dropped(rows)
+        if why:
+            return None, why
     starts = track_starts(rows, L)
     if not starts:
         return None, "no track start at or before the pinned song in telemetry yet"
@@ -1206,12 +1342,18 @@ def pinned_wake(a, rows: list[dict] | None = None) -> tuple[dt.datetime | None, 
                   f"wake = fire - {a.pipeline:g} s pipeline - {a.margin:g} s margin (telemetry)")
 
 
+DROPPED_PREFIX = "DROPPED:"
+
+
 def compute_wake(a) -> tuple[dt.datetime | None, str]:
-    """Returns (target, how). Anchor on a real track start when telemetry has it, else Go Live offset."""
+    """Returns (target, how). Anchor on a real track start when telemetry has it, else Go Live offset.
+    how starts with DROPPED_PREFIX when the pinned slot can no longer play (slot 13 skipped by the 1st-bingo jump)."""
     if getattr(a, "pin_slot", None):
         t, how = pinned_wake(a)
         if t is not None:
             return t, how
+        if how.startswith(DROPPED_PREFIX):
+            return None, how
         print(f"(pinned wake: {how})", file=sys.stderr)
     if getattr(a, "anchor", None):
         try:
@@ -1276,6 +1418,9 @@ def cmd_events(a) -> int:
 
 def cmd_wake_time(a) -> int:
     t, how = compute_wake(a)
+    if t is None and how.startswith(DROPPED_PREFIX):
+        print(f"SLOT {a.pin_slot} DROPPED -- {how[len(DROPPED_PREFIX):].strip()}")
+        return 6
     if t is None:
         print(f"No wake time: {how}")
         return 2
@@ -1302,6 +1447,9 @@ def cmd_wait_until(a) -> int:
             return parse_when(a.time), f"wall clock {a.time}"
         return compute_wake(a)
     t, how = target_now()
+    if how.startswith(DROPPED_PREFIX):
+        print(f"SLOT {a.pin_slot} DROPPED -- {how[len(DROPPED_PREFIX):].strip()}", flush=True)
+        return 6
     print(f"waiting: target {t.strftime('%H:%M:%S.%f')[:-3] if t else '?'} -- {how}", flush=True)
     last_check = time.monotonic()
     last_print = 0.0
@@ -1317,6 +1465,9 @@ def cmd_wait_until(a) -> int:
         if not a.time and time.monotonic() - last_check >= interval:
             last_check = time.monotonic()
             t2, how2 = target_now()
+            if how2.startswith(DROPPED_PREFIX):
+                print(f"SLOT {a.pin_slot} DROPPED -- {how2[len(DROPPED_PREFIX):].strip()}", flush=True)
+                return 6
             if t2 is not None and (t is None or abs((t2 - t).total_seconds()) > 0.5 or how2 != how):
                 if "FALLBACK" in how and "telemetry" in how2:
                     extended = False
@@ -1401,8 +1552,10 @@ def main() -> int:
         sp.add_argument("--pin-slot", default=None, help="run-of-show item id (e.g. 03): wake from that item's PINNED song break")
         sp.add_argument("--ros", default="helper/run-of-show.dryrun.json", help="run-of-show file with the pinned breaks (default: the dry run list; the night list is helper/run-of-show.json)")
         sp.add_argument("--fire-lead", type=float, default=5.9, help="seconds before the 'leaves' song's end that the helper fires (EarlyStartSeconds + its lead)")
-        sp.add_argument("--pipeline", type=float, default=160.0, help="seconds from wake to the clip being visible to the helper (dry run 2 benchmark: about 154 s)")
-        sp.add_argument("--margin", type=float, default=40.0, help="extra seconds so the row is visible well before the fire time (helper polls about every 20 s)")
+        sp.add_argument("--pipeline", type=float, default=200.0, help="seconds from wake to the clip being visible to the helper (worst case: agent wake + draft 120, "
+                        "board read 3, v4 generation 30, TTS download 20, level 3, push + Supabase row 10 = 186, rounded up; default 200)")
+        sp.add_argument("--margin", type=float, default=110.0, help="extra seconds: helper sync pickup before the fire (poll 20 + sync defer 8 + download 5), "
+                        "telemetry lag 30, safety 60 (default 110; pipeline + margin = 310 s lead, was 160 + 40 = 200)")
     sp = sub.add_parser("events"); common(sp)
     sp.add_argument("--event-key", default="clb-dryrun-5")
     sp.add_argument("--since", default=None, help="HH:MM[:SS] today or ISO")
