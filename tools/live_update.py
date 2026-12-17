@@ -862,6 +862,34 @@ def cmd_mark(a) -> int:
     return 0
 
 
+def auto_route_publish(a) -> None:
+    """Jeff t402u/t403u: route a 3rd-bingo clip published as slot 'next' to slot 15 (reads Supabase with the anon key only)."""
+    if a.slot != "next" or getattr(a, "combined_supersedes", None):
+        return
+    if getattr(a, "no_auto_route", False):
+        print("NOTE: --no-auto-route: slot 'next' kept without the 3rd-bingo check (the helper's own bingo count still makes a 3rd bingo game over).")
+        return
+    try:
+        clips = dj_supabase.live_clips(a.event_key, limit=60)
+        events = dj_supabase.helper_events(a.event_key, kinds=["go_live", "clip_seen", "clip_played", "spot_start", "spot_end"], limit=5000)
+    except Exception as e:  # noqa: BLE001
+        print(f"WARNING: could not check the bingo count ({e}); slot 'next' kept. The helper's own bingo count still makes a 3rd bingo game over.",
+              file=sys.stderr)
+        return
+    locked = None
+    if getattr(a, "event_name", None):
+        try:
+            locked = len([r for r in read_board(a.event_name) if r.get("locked")])
+        except Exception as e:  # noqa: BLE001
+            print(f"WARNING: could not read the leaderboard for '{a.event_name}' ({e}); routing by the clip count only.", file=sys.stderr)
+    slot, notes, ok = route_bingo_slot(a.event_key, a.slot, getattr(a, "combined_supersedes", None), clips, events, locked)
+    for ln in notes:
+        print(ln)
+    if not ok:
+        sys.exit(7)
+    a.slot = slot
+
+
 def cmd_publish(a) -> int:
     import hashlib
     from_file = getattr(a, "from_file", None)
@@ -870,6 +898,7 @@ def cmd_publish(a) -> int:
         sys.exit("--from-file cannot be combined with --url/--mp3")
     if not from_file and not a.url and not a.mp3:
         sys.exit("give --url, --mp3 or --from-file")
+    auto_route_publish(a)   # Jeff t402u/t403u: a 3rd bingo published as slot 'next' goes to slot 15 (or is refused)
     st = load_state(a.run)
     steps = [m["step"] for m in st.get("marks", [])]
     if from_file and not dry:
@@ -1645,6 +1674,52 @@ def bingo_picture(event_key: str, clips: list[dict], events: list[dict]) -> dict
             "waiting": waiting, "waiting_final": waiting_final, "seq": seq}
 
 
+def route_bingo_slot(event_key: str, slot: str, combined_supersedes: str | None, clips: list[dict], events: list[dict],
+                     locked: int | None = None) -> tuple[str, list[str], bool]:
+    """Publish auto-route (Jeff t402u/t403u): a normal slot 'next' bingo clip that would be the 3rd bingo goes to slot 15 (game over).
+    Counts the bingos already announced or queued for this event key the way the helper does (bingo_picture: played clips cover
+    their bingos, a combined clip its variant; plus the newest waiting slot 'next' clip). locked = locked cards on the leaderboard
+    (None = not checked). Returns (slot, notes, ok); ok False = refuse to publish (notes say why and what to do)."""
+    if slot != "next" or combined_supersedes:
+        return slot, [], True   # board slots, slot 15 and combined clips (c12/c23/c123 already follow the helper's rules) are unchanged
+    p = bingo_picture(event_key, clips, events)
+    prior = 0
+    for r in p["seq"]:
+        info = combined_info(r["name"])
+        prior += len(COVERS[info[0]]) if info else 1
+    # waiting = not started and not superseded: drop clips a combined clip replaces, and clips older than the newest played slot 'next' clip
+    replaced = {combined_info(r["name"])[1] for r in p["rows"] if combined_info(r["name"])}
+    newest_played = max([r["created"] for r in p["seq"] if r["slot"] == "next"], default=None)
+    waiting = [r for r in p["waiting"] if r["name"] not in replaced and (newest_played is None or r["created"] > newest_played)]
+    queued = len(waiting)
+    notes = [f"bingo count for {event_key}: {prior} announced, {queued} slot 'next' clip(s) waiting, "
+             f"{len(p['waiting_final'])} 3rd-bingo clip(s) waiting" + (f"; leaderboard: {locked} locked card(s)" if locked is not None else "")]
+    if p["waiting_final"]:
+        names = ", ".join(r["name"] for r in p["waiting_final"])
+        return slot, notes + [f"REFUSED: a 3rd-bingo clip is already waiting ({names}). Do not publish another slot 'next' clip; "
+                              "to replace the 3rd-bingo clip, publish it to slot 15 (--slot 15)."], False
+    ordinal = prior + queued + 1
+    if ordinal >= 3 and queued:
+        names = ", ".join(r["name"] for r in waiting)
+        return slot, notes + [f"REFUSED: this would be bingo #{ordinal} (the 3rd), but slot 'next' clip {names} has not played yet. A slot 15 clip "
+                              "would play before it (game over) and it would never air. Publish a combined 2nd+3rd clip instead "
+                              "(bingo-status --for 3rd), or rerun once it has played (telemetry can lag about 20 s)."], False
+    if ordinal < 3:
+        if locked is not None and locked >= 3:
+            notes.append(f"WARNING: the leaderboard shows {locked} locked cards but this clip is only bingo #{ordinal}: "
+                         "if the 2nd and 3rd bingo landed together, a combined 2nd+3rd clip may be needed (bingo-status --for 3rd).")
+        return slot, notes, True
+    if locked is not None and locked < 3:
+        return slot, notes + [f"REFUSED: by the clip count this is bingo #{ordinal} (the 3rd: game over), but the leaderboard shows only "
+                              f"{locked} locked card(s). If this is a re-record of the 2nd bingo, rerun with --no-auto-route; "
+                              "if it really is the 3rd bingo, publish with --slot 15."], False
+    notes += ["", "!" * 78,
+              f"!!! AUTO-ROUTE: this is bingo #{ordinal} = the 3rd bingo (game over). Publishing to SLOT 15, not slot 'next'. !!!",
+              "!!! The helper plays it as game over: prefix + 3rd-bingo tail, then the awards jump.                       !!!",
+              "!" * 78, ""]
+    return "15", notes, True
+
+
 def _combo_text_cmd(variant: str) -> str:
     if variant == "12":
         return 'python3 tools/live_update.py bingo-text combined --first-team "<1st team>" --second-team "<2nd team>"'
@@ -1809,6 +1884,8 @@ def main() -> int:
     sp.add_argument("--verify-seconds", type=int, default=240)
     sp.add_argument("--combined-supersedes", default=None, help="combined 1st+2nd bingo clip (Jeff pt376u): file name of the waiting 1st-bingo clip it replaces (slot next)")
     sp.add_argument("--combined-variant", choices=["12", "23", "123"], default="12", help="with --combined-supersedes: 12 (1st+2nd, default), 23 (2nd+3rd), 123 (1st+2nd+3rd)")
+    sp.add_argument("--event-name", default=None, help="slot next: leaderboard event name for the 3rd-bingo cross-check (locked cards), e.g. '2026 Penoyer Family Christmas Lights'")
+    sp.add_argument("--no-auto-route", action="store_true", help="slot next: skip the 3rd-bingo auto-route to slot 15 (Jeff t402u/t403u); e.g. a re-record of the 2nd bingo")
     sp.set_defaults(fn=cmd_publish)
     def anchor_args(sp):
         sp.add_argument("--event-key", default="clb-dryrun-5")
