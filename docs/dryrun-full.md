@@ -13,19 +13,19 @@ In playlist order (starting on Somewhere in My Memory, slot 2):
 | 4 | Spot 02 | `clips/final/spot-02-santa-back.mp3` | Relient K We Wish You → Jingle Bell Rock (Helms) |
 | 5 | S-RR stinger | `clips/final/stinger-run-run-rudolph.mp3` | Jingle Bell Rock (Helms) → Run Run Rudolph |
 | 6 | Spot 03 split live board | lead-in `clips/final/spot-03-leadin.mp3` | Run Run Rudolph → Holly Jolly Christmas |
-| 7 | S-AP stinger | `clips/final/stinger-afropiano.mp3` | Deck The Halls (Pentatonix) → AFROPIANO |
-| 8 | Spot 04 | `clips/show/04-intro-door-code.mp3` | AFROPIANO → God Rest Ye |
-| 9 | Spot 05 split live board | lead-in `clips/final/spot-05-leadin.mp3` | I Saw Three Ships → Deck the Halls (Mannheim) |
-| 10 | S-AI stinger | `clips/final/stinger-all-i-want.mp3` | Deck the Halls (Mannheim) → All I Want (Bieber & Mariah) |
-| 11 | Spot 06 | `clips/show/06-evergreen-rudolph.mp3` | All I Want → Jingle Bells (Basshunter) |
-| 12 | Spot 07 split live board | lead-in `clips/final/spot-07-leadin.mp3` | Cascada Santa Clause Is Coming → Relient K 12 Days |
-| 13 | Spot 08 | `clips/show/08-intro-memo.mp3` | NUTCRACKER MARCH → Sleigh Ride |
-| 14 | S-GR stinger | `clips/final/stinger-grinch.mp3` | Sleigh Ride → You're A Mean One Mr. Grinch! |
-| 15 | SN sequence (SN-A, hold, SN-B, skip) | `clips/final/sn-a.mp3`, `clips/final/sn-b.mp3` | Jeff t284u: SN-A starts 5.0 s before the Grinch ends, over the update bed; Silent Night is held at its start so SN-A's speech ends at SN + 2.0 s; the SN-B scratch onset cuts Silent Night at SN + 15.0 s (bed under SN-B); Next lands right after SN-B's last word; Nuttin' detected → SN-B and bed hard-cut |
-| 16 | Spot 09 split live board | lead-in `clips/final/spot-09-leadin.mp3` | Nuttin' → It's The Most Wonderful Time |
-| 17 | Spot 10 (Top Gun) | `clips/show/10-evergreen-maverick.mp3` | Santa Claus Is Coming To Town (Bieber) → Feliz Navidad; or earlier, right before the 1st-bingo clip (spot 10 guarantee) |
+| 7 | Spot 06 | `clips/show/06-evergreen-rudolph.mp3` | Holly Jolly Christmas (Bublé) → Deck The Halls (Pentatonix); re-pinned Dec 16, 2026, so it comes before S-AP and spots 04/05 |
+| 8 | S-AP stinger | `clips/final/stinger-afropiano.mp3` | Deck The Halls (Pentatonix) → AFROPIANO |
+| 9 | Spot 04 | `clips/show/04-intro-door-code.mp3` | AFROPIANO → God Rest Ye |
+| 10 | Spot 05 split live board | lead-in `clips/final/spot-05-leadin.mp3` | I Saw Three Ships → Deck the Halls (Mannheim) |
+| 11 | S-AI stinger | `clips/final/stinger-all-i-want.mp3` | Deck the Halls (Mannheim) → All I Want (Bieber & Mariah) |
+| 12 | Spot 07 split live board | lead-in `clips/final/spot-07-leadin.mp3` | All I Want (Bieber & Mariah) → Jingle Bells (Basshunter); re-pinned Dec 16, 2026 |
+| 13 | Spot 08 | `clips/show/08-intro-memo.mp3` | Cascada Santa Clause Is Coming → Relient K 12 Days; re-pinned Dec 16, 2026 |
+| 14 | Spot 09 split live board | lead-in `clips/final/spot-09-leadin.mp3` | NUTCRACKER MARCH → Sleigh Ride; re-pinned Dec 16, 2026, now before S-GR and the SN bit |
+| 15 | S-GR stinger | `clips/final/stinger-grinch.mp3` | Sleigh Ride → You're A Mean One Mr. Grinch! |
+| 16 | SN sequence (SN-A, hold, SN-B, skip) | `clips/final/sn-a.mp3`, `clips/final/sn-b.mp3` | Jeff t284u: SN-A starts 5.0 s before the Grinch ends, over the update bed; Silent Night is held at its start so SN-A's speech ends at SN + 2.0 s; the SN-B scratch onset cuts Silent Night at SN + 15.0 s (bed under SN-B); Next lands right after SN-B's last word; Nuttin' detected → SN-B and bed hard-cut |
+| 17 | Spot 10 (Top Gun) | `clips/show/10-evergreen-maverick.mp3` | Nuttin' → It's The Most Wonderful Time; re-pinned Dec 16, 2026 (was Bieber Santa Claus → Feliz Navidad); or earlier, right before the 1st-bingo clip (spot 10 guarantee) |
 | 18 | Spot 11 split live board | lead-in `clips/final/spot-11-leadin.mp3` | Here Comes Santa Claus → Rudolph (Ben Rector) |
-| 19 | S-BS stinger (before spot 10 in time order; fires at Thomas Rhett → Bieber) | `clips/final/stinger-bieber-santa.mp3` | Thomas Rhett → Bieber Santa Claus Is Coming To Town |
+| 19 | S-BS stinger (after spot 10 in time order; fires at Thomas Rhett → Bieber) | `clips/final/stinger-bieber-santa.mp3` | Thomas Rhett → Bieber Santa Claus Is Coming To Town |
 | 20 | Spot 12 (flyby / Tinsel, stereo, take 3) | `clips/final/spot-12-pattern-full.mp3` | break A: Egzod's Carol of the Bells → Kelly Clarkson (no 1st bingo in the dry run, so the late-bingo break fires) |
 | 21 | Spot 13 split live board (take 2, FINAL) | lead-in `clips/final/spot-13-leadin.mp3` | Heatmiser → A Mad Russian's Christmas |
 | 22 | Spot 14 split live board (pair, first half) | lead-in `clips/final/spot-14-leadin.mp3` | cyberpunk Carol of the Bells → Dance of the Sugar Plum Fairy |

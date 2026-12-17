@@ -366,7 +366,7 @@ $script:LoopLastSync = $script:Now; $script:LoopLastStatus = $script:Now
 $hasLoopFn = [bool](Get-Command Invoke-LoopIteration -ErrorAction SilentlyContinue)
 $liveList = @($LiveSlots.Split(',') | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 # Each live clip is published shortly before its own board (a newer later-slot clip would supersede earlier ones).
-$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'Santa Clause Is Coming*'; '09' = "I'm Getting Nuttin*"; '11' = 'Here Comes Santa Claus*' }
+$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'All I Want For Christmas*'; '09' = 'NUTCRACKER MARCH*'; '11' = 'Here Comes Santa Claus*' }
 if ($BingoEarly) { $liveList += 'next'; $publishSong['next'] = "It's The Most Wonderful*" }
 $publishedSlots = @{}
 Sync-LiveClips

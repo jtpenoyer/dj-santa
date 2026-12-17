@@ -361,7 +361,7 @@ $script:LoopLastSync = $script:Now; $script:LoopLastStatus = $script:Now
 $hasLoopFn = [bool](Get-Command Invoke-LoopIteration -ErrorAction SilentlyContinue)
 $liveList = @($LiveSlots.Split(',') | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 # Each live clip is published shortly before its own board (a newer later-slot clip would supersede earlier ones).
-$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'Santa Clause Is Coming*'; '09' = "I'm Getting Nuttin*"; '11' = 'Here Comes Santa Claus*' }
+$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'All I Want For Christmas*'; '09' = 'NUTCRACKER MARCH*'; '11' = 'Here Comes Santa Claus*' }
 if ($BingoEarly) { $liveList += 'next'; $publishSong['next'] = "It's The Most Wonderful*" }
 $publishedSlots = @{}
 Sync-LiveClips
@@ -414,15 +414,16 @@ function M([string]$f, [string]$song, [int]$slot) { $master.Add(@($f, $song, $sl
 function Board([string]$id, [string]$f, [string]$song, [int]$slot) { M $f $song $slot; if ($liveList -contains $id) { M "$id-*" '' $slot } else { M 'live-update-inserted-here.mp3' '' $slot } }
 M 'santa-handoff.mp3' 'Somewhere in My Memory*' 2; M 'spot-01-opener.mp3' 'The Christmas Song*' 3; M 'stinger-faith-noel.mp3' 'Faith Noel*' 4
 M 'spot-02-santa-back.mp3' 'We Wish You a Merry Christmas*' 5; M 'stinger-run-run-rudolph.mp3' 'Jingle Bell Rock*' 6
-Board '03' 'spot-03-leadin.mp3' 'Run Run Rudolph*' 7; M 'stinger-afropiano.mp3' 'Deck The Halls*' 9; M '04-intro-door-code.mp3' 'Santa Claus Is Comin to Town*' 10
-Board '05' 'spot-05-leadin.mp3' 'I Saw Three Ships*' 12; M 'stinger-all-i-want.mp3' 'Deck the Halls*' 13; M '06-evergreen-rudolph.mp3' 'All I Want For Christmas*' 14
-Board '07' 'spot-07-leadin.mp3' 'Santa Clause Is Coming*' 16; M '08-intro-memo.mp3' 'NUTCRACKER MARCH*' 18; M 'stinger-grinch.mp3' 'Sleigh Ride*' 19
+# Jeff pt409u-pt412u (Dec 16): spots 06-10 re-pinned earlier; spot 06 now comes before spots 04 and 05, spot 09 before S-GR and the SN bit.
+Board '03' 'spot-03-leadin.mp3' 'Run Run Rudolph*' 7; M '06-evergreen-rudolph.mp3' 'Holly Jolly Christmas*' 8; M 'stinger-afropiano.mp3' 'Deck The Halls*' 9; M '04-intro-door-code.mp3' 'Santa Claus Is Comin to Town*' 10
+Board '05' 'spot-05-leadin.mp3' 'I Saw Three Ships*' 12; M 'stinger-all-i-want.mp3' 'Deck the Halls*' 13
+Board '07' 'spot-07-leadin.mp3' 'All I Want For Christmas*' 14; M '08-intro-memo.mp3' 'Santa Clause Is Coming*' 16
+Board '09' 'spot-09-leadin.mp3' 'NUTCRACKER MARCH*' 18; M 'stinger-grinch.mp3' 'Sleigh Ride*' 19
 M 'sn-a.mp3' '*Grinch*' 20; M 'sn-b.mp3' 'Silent Night*' 20
-Board '09' 'spot-09-leadin.mp3' "I'm Getting Nuttin*" 22
+M '10-evergreen-maverick.mp3' "I'm Getting Nuttin*" 22
 M 'stinger-bieber-santa.mp3' "It's The Most Wonderful*" 23
-if ($BingoEarly) { M '10-evergreen-maverick.mp3' "It's The Most Wonderful*" 23; M 'next-*' '' 23 }
-else {
-    M '10-evergreen-maverick.mp3' 'Santa Claus Is Coming To Town*' 24; Board '11' 'spot-11-leadin.mp3' 'Here Comes Santa Claus*' 26
+if ($BingoEarly) { M 'next-*' '' 23 }
+else { Board '11' 'spot-11-leadin.mp3' 'Here Comes Santa Claus*' 26
     # No 1st bingo in the dry run: spot 12 takes its break A, spot 13 its board, then the pair (spot 14 then S-JB, Jeff t296u).
     M '12-evergreen-pattern-full.mp3' 'Carol of the Bells (Egzod*' 28; Board '13' 'spot-13-leadin.mp3' 'Heatmiser*' 30
     Board '14' 'spot-14-leadin.mp3' 'Carol Of The Bells*' 33; M 'stinger-jingle-bell-rock.mp3' 'Dance of the Sugar Plum*' 34
@@ -466,17 +467,17 @@ if ($startSlot -le 20) {
     }
 }
 # Spot 9 (Jeff t287u): Apple Music must be paused while spot 9's live/stand-in part plays.
-$s9 = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and (($_.Name -eq 'live-update-inserted-here.mp3' -or $_.Name -eq 'evergreen-snowmen.mp3') -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
+$s9 = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and (($_.Name -eq 'live-update-inserted-here.mp3' -or $_.Name -eq 'evergreen-snowmen.mp3') -or $_.Name -like '09-*') -and $_.Song -like 'Sleigh Ride*' })
 $s9lead = @($script:Voice | Where-Object { $_.Kind -eq 'start' -and $_.Name -eq 'spot-09-leadin.mp3' })
 if ($s9lead.Count -ge 1) {
-    if ($s9.Count -lt 1) { $fails.Add("spot 9: no live/stand-in part found on It's The Most Wonderful Time") }
+    if ($s9.Count -lt 1) { $fails.Add("spot 9: no live/stand-in part found on Sleigh Ride") }
     foreach ($v in $s9) {
         "  spot 9 board part: {0} starts {1:n2}s into '{2}', music {3}" -f $v.Name, $v.Pos, $v.Song, $v.Music
         if ($v.Music -ne 'Paused') { $fails.Add("spot 9 board part played with music $($v.Music) (want Paused)") }
     }
-    $s9end = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and (($_.Name -eq 'live-update-inserted-here.mp3' -or $_.Name -eq 'evergreen-snowmen.mp3') -or $_.Name -like '09-*') -and $_.Song -like "It's The Most Wonderful*" })
+    $s9end = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and (($_.Name -eq 'live-update-inserted-here.mp3' -or $_.Name -eq 'evergreen-snowmen.mp3') -or $_.Name -like '09-*') -and $_.Song -like 'Sleigh Ride*' })
     foreach ($v in $s9end) { if ($v.Music -ne 'Paused') { $fails.Add("spot 9 board part ended with music $($v.Music) (want Paused)") } }
-    $after = @($log | Where-Object { $_ -match "Status: It's The Most Wonderful Time.*\[Playing\]" })
+    $after = @($log | Where-Object { $_ -match 'Status: Sleigh Ride.*\[Playing\]' })
     if ($after.Count -lt 1) { $fails.Add('spot 9: music never reported Playing again after the board (resume failed)') } else { '  spot 9: music playing again after the board' }
 }
 if ($starts.Count -ne $expect.Count) { $fails.Add("voice starts: $($starts.Count) (want $($expect.Count))") }

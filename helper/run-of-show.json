@@ -1,6 +1,6 @@
 {
   "_comment": "Autopilot order for DJSanta.ps1. Mirrors docs/run-of-show.md. Canned files live in clips/show/ (paths relative to the repo root). 'fallback' is a stand-in used only while the new recording is missing. Live slots wait for a live clip (manifest.json 'live' list) whose slot matches. mode: duck (talk over the song intro, radio-style) or pause (stop the music). Defaults: canned/spare = duck, live/finale = pause. See docs/autopilot.md.",
-  "_pins": "PINNED PLACEMENT (Jeff t182u, Dec 7 2026): each spot 02-14 and each stinger fires at a fixed planned song break, not by the min-gap rule. 'breaks' = alternatives [{from, to}]: the spot starts EarlyStartSeconds before the end of the 'from' song (title AND artist, loose) and ducks into 'to'. The first alternative seen wins. Missed pin (song skipped or out of order): fires at the next song break and logs it, unless on_miss is 'skip' (the item is dropped) or 'wait' (it never fires at another break; it stays pending for its own break on the next pass). first_pass_only: the break counts once (the final segment is silent on repeats). any_break + min_songs: overtime items fire at the next song break after that many songs. Spot 01 keeps its opener trigger. PAIR (Jeff t296u): stinger S-JB has 'after': '14' and spot 14 has 'pair': 'S-JB', on_miss 'wait' and no first_pass_only: S-JB plays only as the very next spot/stinger after spot 14, spot 14 fires only at the cyberpunk Carol into Sugar Plum break, and the pair stays pending (once per night) until both breaks line up, on the first pass or any later pass of the final segment. Spot 12's nominal break is Last Christmas into the cyberpunk Carol (the first break after the first-bingo jump), so it no longer takes spot 14's break. Mirrors the break map in docs/run-of-show.md.",
+  "_pins": "PINNED PLACEMENT (Jeff t182u, Dec 7 2026): each spot 02-14 and each stinger fires at a fixed planned song break, not by the min-gap rule. 'breaks' = alternatives [{from, to}]: the spot starts EarlyStartSeconds before the end of the 'from' song (title AND artist, loose) and ducks into 'to'. The first alternative seen wins. Missed pin (song skipped or out of order): fires at the next song break and logs it, unless on_miss is 'skip' (the item is dropped) or 'wait' (it never fires at another break; it stays pending for its own break on the next pass). first_pass_only: the break counts once (the final segment is silent on repeats). any_break + min_songs: overtime items fire at the next song break after that many songs. Spot 01 keeps its opener trigger. PAIR (Jeff t296u): stinger S-JB has 'after': '14' and spot 14 has 'pair': 'S-JB', on_miss 'wait' and no first_pass_only: S-JB plays only as the very next spot/stinger after spot 14, spot 14 fires only at the cyberpunk Carol into Sugar Plum break, and the pair stays pending (once per night) until both breaks line up, on the first pass or any later pass of the final segment. Spot 12's nominal break is Last Christmas into the cyberpunk Carol (the first break after the first-bingo jump), so it no longer takes spot 14's break. Mirrors the break map in docs/run-of-show.md. RE-PINNED Dec 16, 2026 (Jeff pt409u-pt412u): spots 06-10 each moved to the empty/earlier break before their old one: 06 Buble Holly Jolly Christmas -> Pentatonix Deck The Halls (before spots 04 and 05 in time, so spot 06 now comes before 04 in the list); 07 (live) the Bieber & Mariah All I Want -> Basshunter Jingle Bells; 08 Cascada -> Relient K 12 Days; 09 (live) phonk NUTCRACKER MARCH -> Pentatonix Sleigh Ride, now BEFORE S-GR and the SN bit, so the SN item now comes after 09 and before 10 in the list; 10 (canned, still before_first_bingo) Relient K I'm Getting Nuttin' -> Thomas Rhett. Songs, stingers and the SN bit did not move.",
   "items": [
     {
       "id": "01",
@@ -58,6 +58,25 @@
       ]
     },
     {
+      "id": "06",
+      "kind": "canned",
+      "type": "evergreen",
+      "file": "clips/show/06-evergreen-rudolph.mp3",
+      "mode": "duck",
+      "breaks": [
+        {
+          "from": {
+            "title": "Holly Jolly Christmas",
+            "artist": "Michael Bublé"
+          },
+          "to": {
+            "title": "Deck The Halls",
+            "artist": "Pentatonix"
+          }
+        }
+      ]
+    },
+    {
       "id": "04",
       "kind": "canned",
       "type": "intro",
@@ -97,11 +116,12 @@
       ]
     },
     {
-      "id": "06",
-      "kind": "canned",
-      "type": "evergreen",
-      "file": "clips/show/06-evergreen-rudolph.mp3",
-      "mode": "duck",
+      "id": "07",
+      "kind": "live",
+      "type": "leaderboard",
+      "mode": "pause",
+      "leadin": "clips/final/spot-07-leadin.mp3",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -116,12 +136,11 @@
       ]
     },
     {
-      "id": "07",
-      "kind": "live",
-      "type": "leaderboard",
-      "mode": "pause",
-      "leadin": "clips/final/spot-07-leadin.mp3",
-      "bed": true,
+      "id": "08",
+      "kind": "canned",
+      "type": "intro",
+      "file": "clips/show/08-intro-memo.mp3",
+      "mode": "duck",
       "breaks": [
         {
           "from": {
@@ -136,11 +155,12 @@
       ]
     },
     {
-      "id": "08",
-      "kind": "canned",
-      "type": "intro",
-      "file": "clips/show/08-intro-memo.mp3",
-      "mode": "duck",
+      "id": "09",
+      "kind": "live",
+      "type": "leaderboard",
+      "mode": "pause",
+      "leadin": "clips/final/spot-09-leadin.mp3",
+      "bed": true,
       "breaks": [
         {
           "from": {
@@ -172,12 +192,11 @@
       }
     },
     {
-      "id": "09",
-      "kind": "live",
-      "type": "leaderboard",
-      "mode": "pause",
-      "leadin": "clips/final/spot-09-leadin.mp3",
-      "bed": true,
+      "id": "10",
+      "kind": "canned",
+      "type": "evergreen",
+      "file": "clips/show/10-evergreen-maverick.mp3",
+      "mode": "duck",
       "breaks": [
         {
           "from": {
@@ -187,25 +206,6 @@
           "to": {
             "title": "It's The Most Wonderful Time Of The Year",
             "artist": "Thomas Rhett"
-          }
-        }
-      ]
-    },
-    {
-      "id": "10",
-      "kind": "canned",
-      "type": "evergreen",
-      "file": "clips/show/10-evergreen-maverick.mp3",
-      "mode": "duck",
-      "breaks": [
-        {
-          "from": {
-            "title": "Santa Claus Is Coming To Town",
-            "artist": "Justin Bieber"
-          },
-          "to": {
-            "title": "Feliz Navidad",
-            "artist": "Music Flow Vibes"
           }
         }
       ],
