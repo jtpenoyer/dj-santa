@@ -122,6 +122,7 @@ $script:FirstPlayingAt = $null    # first time the helper saw music playing (ope
 # Live clips
 $script:LiveClips = @()           # verified, event-matching clips on disk
 $script:FinalFlag = $false
+$script:PairNet14Key = ''          # Jeff t399u/t403u: key of the song whose end carried spot 14 via the pair safety net
 $script:LastSyncMessage = 'not yet'
 $script:LastSyncAt = $null
 $script:RejectedLogged = @{}
@@ -4350,7 +4351,24 @@ function Start-PairCatchupIfNeeded {
     $script:PairCatchup = $true
     $script:PairCatchupSince = Get-Date
     $script:AwardsJumpPending = $false
-    Write-DjLog ("3RD BINGO before the spot 14 + S-JB pair (spot 14 played: {0}, S-JB played: {1}): the pair plays first (spot 14 lead-in only, then S-JB, at their pinned breaks), then the awards jump." -f (Test-Consumed '14'), (Test-Consumed 'stinger:S-JB'))
+    $script:PairNet14Key = ''
+    Write-DjLog ("3RD BINGO before the spot 14 + S-JB pair (spot 14 played: {0}, S-JB played: {1}): the pair plays first (spot 14 lead-in only, then S-JB, at their pinned breaks if still ahead in this pass; otherwise the safety net plays them at the next breaks), then the awards jump." -f (Test-Consumed '14'), (Test-Consumed 'stinger:S-JB'))
+}
+
+function Get-SongSlotOf {
+    # Duration-table slot of a {title, artist} song object; 0 = unknown.
+    param($Song)
+    if ($null -eq $Song) { return 0 }
+    return (Get-TrackSlot -Title ([string](Get-Prop $Song 'title' '')) -Artist ([string](Get-Prop $Song 'artist' '')))
+}
+
+function Write-PairNetNote {
+    # Pair safety net decisions (Jeff t399u/t403u): logged once per key.
+    param([string]$Key, [string]$Text)
+    if ($script:RejectedLogged.ContainsKey($Key)) { return }
+    $script:RejectedLogged[$Key] = $true
+    Write-DjLog $Text
+    Write-Telemetry -Kind 'heartbeat' -Detail (Limit-Text $Text 400)
 }
 
 function Complete-PairCatchup {
@@ -4385,7 +4403,17 @@ function Step-PairCatchup {
     if (-not (Test-Consumed '14')) {
         $onBreak = $false
         foreach ($alt in @($p14.Breaks)) { if (Test-SongIs $Snap.Title $Snap.Artist $alt.From) { $onBreak = $true } }
-        if (-not $onBreak) { return }
+        $net = $false
+        if (-not $onBreak) {
+            # Pair safety net (Jeff t399u/t403u): spot 14's pinned break is no longer ahead in this pass of the final segment
+            # (the playing song is past its 'from' song, or unknown): spot 14's lead-in plays at the end of THIS song and S-JB at
+            # the following break, instead of waiting a whole loop of the final segment (rehearsal Dec 16: the finale stalled).
+            $from14 = 0
+            foreach ($alt in @($p14.Breaks)) { $fs = Get-SongSlotOf $alt.From; if ($fs -gt 0 -and ($from14 -eq 0 -or $fs -lt $from14)) { $from14 = $fs } }
+            if (-not ($slot -le 0 -or ($from14 -gt 0 -and $slot -gt $from14))) { return }   # its break is still ahead in this pass: wait for it
+            $net = $true
+            Write-PairNetNote -Key ('pairnet14:' + [string]$Snap.Key) -Text ("PAIR SAFETY NET: spot 14's pinned break (slot {0}) already passed in this pass (now slot {1}, '{2}'); spot 14's lead-in plays at the end of this song, S-JB at the following break, then the awards jump." -f $from14, $slot, $Snap.Title)
+        }
         if ($script:UsedBreakKey -and $script:UsedBreakKey -eq [string]$Snap.Key) { return }
         $overhead = ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0
         $lead = [double]$script:Config.EarlyStartSeconds + $overhead
@@ -4405,16 +4433,26 @@ function Step-PairCatchup {
             $plan.Mode = $p14.Mode
             $plan.Bed = [bool]$p14.Bed
             $plan.Split = $true
-            Invoke-Spot -Reason ("pair after the 3rd bingo, {0:n1}s left" -f $remaining) -Plan $plan -SongEndAt $Now.AddSeconds([Math]::Max(0.0, $remaining))
+            Invoke-Spot -Reason ("pair after the 3rd bingo{0}, {1:n1}s left" -f $(if ($net) { ' (safety net)' } else { '' }), $remaining) -Plan $plan -SongEndAt $Now.AddSeconds([Math]::Max(0.0, $remaining))
             $script:SkipChangeUntil = (Get-Date).AddSeconds(45)
             $script:UsedBreakKey = [string]$Snap.Key
+            if ($net) { $script:PairNet14Key = [string]$Snap.Key }
         }
         return
     }
     # Spot 14 played: S-JB at its break. If spot 14 played BEFORE the 3rd bingo, S-JB was owed right after it; it is still owed.
     foreach ($st in @($script:Stingers)) {
         if ($st.Id -ne [string]$p14.Pair -or (Test-Consumed ('stinger:' + $st.Id))) { continue }
-        if (-not (Test-TrackMatch -Snap $Snap -Trigger $st.Track)) { continue }
+        if (-not (Test-TrackMatch -Snap $Snap -Trigger $st.Track)) {
+            # Pair safety net (Jeff t399u/t403u): S-JB's pinned break is no longer ahead in this pass, or spot 14 just played via
+            # the safety net: S-JB plays at the end of this song (never at the break spot 14 itself used).
+            if ($script:UsedBreakKey -and $script:UsedBreakKey -eq [string]$Snap.Key) { continue }
+            if ($script:PairNet14Key -and $script:PairNet14Key -eq [string]$Snap.Key) { continue }
+            $sjFrom = Get-SongSlotOf $st.Track
+            $sjPassed = ($slot -le 0) -or ($sjFrom -gt 0 -and $slot -gt $sjFrom) -or [bool]$script:PairNet14Key
+            if (-not $sjPassed) { continue }
+            Write-PairNetNote -Key ('pairnetsj:' + [string]$Snap.Key) -Text ("PAIR SAFETY NET: {0} plays at the end of '{1}' (slot {2}; its pinned break, slot {3}, {4}); then the awards jump." -f $st.Id, $Snap.Title, $slot, $sjFrom, $(if ($script:PairNet14Key) { 'follows spot 14 played by the safety net' } else { 'already passed in this pass' }))
+        }
         $slead = $st.BeforeEnd
         if ($st.Mode -eq 'duck') { $slead += ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0 }
         if ($remaining -le ($slead + [double]$script:Config.FineWindowSeconds)) { $script:FineWait = $true }

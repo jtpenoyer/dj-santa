@@ -548,6 +548,15 @@ if ($Scenario2 -like 'misslot3*') {
     if (-not ($log | Where-Object { $_ -match 'BINGO COUNT: slot .next. clip .* -> GAME OVER' })) { $fail += 'no BINGO COUNT game-over log line' }
     if (-not ($log | Where-Object { $_ -match 'AWARDS JUMP|PAIR AFTER 3RD BINGO|3RD BINGO before' })) { $fail += 'no awards jump / pair catch-up after the game over' }
     if (@($log | Where-Object { $_ -match '3rd bingo done \(prefix \+ tail\)' }).Count -ne 1) { $fail += "game over ran $(@($log | Where-Object { $_ -match '3rd bingo done \(prefix \+ tail\)' }).Count) times (want 1)" }
+    # Pair safety net (Jeff t399u/t403u): the pair still plays once each, back to back, and the finale never stalls a whole loop.
+    $p14 = @($starts | Where-Object { $_.Name -eq 'spot-14-leadin.mp3' }); $psj = @($starts | Where-Object { $_.Name -eq 'stinger-jingle-bell-rock.mp3' })
+    if ($p14.Count -ne 1 -or $psj.Count -ne 1) { $fail += "pair: spot 14 lead-in played $($p14.Count) times, S-JB $($psj.Count) times (want 1 each)" }
+    elseif ($thr -and (CountName $thr) -eq 1) {
+        $t3 = @($starts | Where-Object { $_.Name -eq $thr })[0].At
+        $lastPair = @($p14[0].At, $psj[0].At | Sort-Object)[-1]
+        if (($lastPair - $t3).TotalSeconds -gt 450) { $fail += ("pair finished {0:n0} s after the game over (want <= 450 s: no whole-loop stall)" -f ($lastPair - $t3).TotalSeconds) }
+        if ((NextAfter 'spot-14-leadin.mp3') -ne 'stinger-jingle-bell-rock.mp3') { $fail += "S-JB is not the next voice after spot 14 (next: $(NextAfter 'spot-14-leadin.mp3'))" }
+    }
     if ($Scenario2 -eq 'misslot3re') {
         $re = [string]$published['re15']
         if (-not $re) { $fail += 'the slot 15 republish was never published' }
