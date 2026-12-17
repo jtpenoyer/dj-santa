@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17T02:55:46Z",
+  "updated": "2026-12-17T03:08:28Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -38,6 +38,18 @@
       "example": false,
       "duration": 17.946,
       "text": "Bingo update! \"Team Rehearsal Rockets\" is two squares from bingo on the latest board! All three spots still up for grabs. [excited] No celebrating YET! Big mover: \"Team Rehearsal Rockets\" just jumped three squares. That's not a comeback... [excited] that's a sequel. Jingle UP!"
+    },
+    {
+      "slot": "05",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/05-20261217T030828Z.mp3",
+      "size": 241414,
+      "sha256": "17b3c250560d46cdadcbab8aa925419fb92b62fe151a742bd45fb1a27bf29d96",
+      "created_at": "2026-12-17T03:08:28Z",
+      "final": false,
+      "example": false,
+      "duration": 10.031,
+      "text": "Checking the board... \"The Penoyers\" is one square from bingo on the latest board! All three spots still up for grabs. [excited] No celebrating YET! Back to it!"
     }
   ],
   "clips": [
