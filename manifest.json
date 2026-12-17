@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17T03:34:52Z",
+  "updated": "2026-12-17T03:46:04Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -73,6 +73,18 @@
       "final": false,
       "example": false,
       "duration": 10.527,
+      "text": "Bingo update! Last I checked, \"Team Rehearsal Rockets\" is one square from bingo! All three spots still up for grabs. [excited] Heat's going UP! Jingle UP!"
+    },
+    {
+      "slot": "next",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/next-20261217T034604Z.mp3",
+      "size": 154896,
+      "sha256": "f546a74b6ebb6f5054a3bc7215718ce3c3fc21b3c1f1e2b84b90a78ae7066df6",
+      "created_at": "2026-12-17T03:46:04Z",
+      "final": false,
+      "example": false,
+      "duration": 6.426,
       "text": "Bingo update! Last I checked, \"Team Rehearsal Rockets\" is one square from bingo! All three spots still up for grabs. [excited] Heat's going UP! Jingle UP!"
     }
   ],
