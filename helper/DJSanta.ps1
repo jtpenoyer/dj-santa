@@ -2468,6 +2468,29 @@ function Get-PlayedBingoCount {
     return $n
 }
 
+function Get-BingoClipCount {
+    # Bingos one clip announces (Jeff t402u/t403u): combined c12 / c23 = 2, c123 = 3, any other slot 'next' / final clip = 1.
+    param([string]$Name)
+    if ([string]$Name -match '^next-c123-') { return 3 }
+    if ([string]$Name -match '^next-c(12|23)-') { return 2 }
+    return 1
+}
+
+function Write-LateFinalNote {
+    # Jeff t402u/t403u: after game over, a slot 15 / final clip that has not played (e.g. a republish after the 3rd bingo already
+    # played from slot 'next') is ignored: no second game over. Logged once per clip.
+    if (-not $script:GameOverDone) { return }
+    foreach ($c in @($script:LiveClips)) {
+        if (-not ($c.Final -or $c.Slot -eq $script:Finale.LiveSlot -or (Test-CombinedFinal $c.Name))) { continue }
+        if (@($script:State.played_live) -contains $c.Name) { continue }
+        $k = 'latefinal:' + $c.Name
+        if ($script:RejectedLogged.ContainsKey($k)) { continue }
+        $script:RejectedLogged[$k] = $true
+        Write-DjLog ("BINGO COUNT: final clip {0} (slot {1}) ignored: game over already played ({2} bingos announced); no second game over." -f $c.Name, $c.Slot, (Get-PlayedBingoCount))
+        Write-Telemetry -Kind 'heartbeat' -Slot ([string]$c.Slot) -Detail ("final clip {0} ignored: game over already played" -f $c.Name)
+    }
+}
+
 function Get-LiveCandidate {
     # Newest verified live clip that is not played, not stale and not superseded.
     $lastCreated = ConvertFrom-Iso8601 ($script:State.last_live_created)
@@ -2563,6 +2586,45 @@ function Get-ClosingPlan {
     return $plan
 }
 
+function New-FinalPlan {
+    # The 3rd-bingo plan for $FinalClip ($null: no final live clip): game over when the awards stage is on (Jeff t330u),
+    # otherwise the old finale. Shared by the slot 15 / combined final path and the helper's own bingo count (Jeff t402u/t403u).
+    param($FinalClip)
+    $finalClip = $FinalClip
+    $files = @()
+    if ($script:Awards.Enabled) {
+        # 3rd bingo / game over (Jeff t330u): prefix + 3rd-bingo tail only. Nothing finale-related plays here;
+        # afterwards the helper jumps to the awards song and the Santa cue waits for 1:09 of Santa Baby.
+        $label = 'GAME OVER (3rd bingo): '
+        if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0}" -f $finalClip.Name) }
+        else { $label += '(no final live clip)' }
+        $plan = New-Plan -Files $files -Label $label -Action 'gameover'
+        $plan.Mode = 'pause'
+        if ($null -ne $finalClip) {
+            $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.Third -Which '3rd'
+            $plan.LiveName = $finalClip.Name
+            if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
+        }
+        return $plan
+    }
+    $label = 'FINALE: '
+    if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0} + " -f $finalClip.Name) }
+    else { $label += '(no final live clip, sign-off only) ' }
+    $reaction = $null
+    if ($script:Finale.Reaction) { $reaction = Get-CannedPath $script:Finale.Reaction '' }
+    if ($reaction) { $files += $reaction; $label += 'chimney reaction + ' }
+    $signoff = Get-CannedPath $script:Finale.SignoffFile $script:Finale.SignoffFallback
+    if ($signoff) { $files += $signoff; $label += 'sign-off' }
+    $plan = New-Plan -Files $files -Label $label -Action 'finale'
+    $plan.Mode = [string]$script:Finale.Mode
+    if ($null -ne $finalClip) {
+        $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.Third -Which '3rd'
+        $plan.LiveName = $finalClip.Name
+        if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
+    }
+    return $plan
+}
+
 function Get-SpotPlan {
     $comboFinal = @($script:LiveClips | Where-Object { Test-CombinedFinal $_.Name })
     if (-not $script:FinalFlag -and $comboFinal.Count -gt 0 -and -not $script:GameOverDone) {
@@ -2586,39 +2648,9 @@ function Get-SpotPlan {
             $script:FinalFlag = $true
             Write-DjLog ("COMBINED bingo clip {0} includes the 3rd bingo: game over at the next song boundary." -f $finalClip.Name)
         }
-        if ($script:Awards.Enabled) {
-            # 3rd bingo / game over (Jeff t330u): prefix + 3rd-bingo tail only. Nothing finale-related plays here;
-            # afterwards the helper jumps to the awards song and the Santa cue waits for 1:09 of Santa Baby.
-            $label = 'GAME OVER (3rd bingo): '
-            if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0}" -f $finalClip.Name) }
-            else { $label += '(no final live clip)' }
-            $plan = New-Plan -Files $files -Label $label -Action 'gameover'
-            $plan.Mode = 'pause'
-            if ($null -ne $finalClip) {
-                $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.Third -Which '3rd'
-                $plan.LiveName = $finalClip.Name
-                if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
-            }
-            return $plan
-        }
-        $label = 'FINALE: '
-        if ($null -ne $finalClip) { $files += $finalClip.Path; $label += ("final live {0} + " -f $finalClip.Name) }
-        else { $label += '(no final live clip, sign-off only) ' }
-        $reaction = $null
-        if ($script:Finale.Reaction) { $reaction = Get-CannedPath $script:Finale.Reaction '' }
-        if ($reaction) { $files += $reaction; $label += 'chimney reaction + ' }
-        $signoff = Get-CannedPath $script:Finale.SignoffFile $script:Finale.SignoffFallback
-        if ($signoff) { $files += $signoff; $label += 'sign-off' }
-        $plan = New-Plan -Files $files -Label $label -Action 'finale'
-        $plan.Mode = [string]$script:Finale.Mode
-        if ($null -ne $finalClip) {
-            $plan = Add-BingoTail -Plan $plan -PrefixIndex 0 -File $script:BingoTails.Third -Which '3rd'
-            $plan.LiveName = $finalClip.Name
-            if ($finalClip.Mode) { $plan.Mode = $finalClip.Mode }
-        }
-        return $plan
+        return (New-FinalPlan -FinalClip $finalClip)
     }
-    if ($script:FinalFlag -and $script:Awards.Enabled -and $script:GameOverDone) {
+    if ($script:Awards.Enabled -and $script:GameOverDone) {
         # Awards block and closing set: no spots, no live clips, no spares. Only the closing finale / encore (Step-Awards).
         return $null
     }
@@ -2628,6 +2660,20 @@ function Get-SpotPlan {
     $g = Get-GuaranteePlan -Live $live
     if ($null -ne $g) { return $g }
     if ($null -ne $live -and ($live.Slot -eq 'next' -or $null -eq $current -or $current.Kind -eq 'live' -or $live.Order -le $current.Order)) {
+        if ($live.Slot -eq 'next') {
+            # Helper bingo count (Jeff t402u/t403u): whatever slot it came in on, the clip that brings the bingos played to 3
+            # is the 3rd bingo: game over (prefix + 3rd-bingo tail, then the awards jump / pair catch-up), never a podium call.
+            $priorBingos = Get-PlayedBingoCount
+            $addBingos = Get-BingoClipCount $live.Name
+            if (($priorBingos + $addBingos) -ge 3) {
+                Write-DjLog ("BINGO COUNT: slot 'next' clip {0} brings the bingos played to {1} (was {2}): it is the 3rd bingo -> GAME OVER (prefix + 3rd-bingo tail), whatever slot it came in on." -f $live.Name, ($priorBingos + $addBingos), $priorBingos)
+                Write-Telemetry -Kind 'heartbeat' -Slot 'next' -Detail ("bingo count: {0} is bingo #{1} -> game over (slot next)" -f $live.Name, ($priorBingos + $addBingos))
+                $gp = New-FinalPlan -FinalClip $live
+                $gp.Label = ([string]$gp.Label) + ' [3rd bingo by the helper count, slot next]'
+                $gp.LiveSlot = 'next'
+                return $gp
+            }
+        }
         $plan = New-Plan -Files @($live.Path) -Label ("live {0} (slot {1})" -f $live.Name, $live.Slot) -Action 'live'
         $plan.LiveName = $live.Name
         if ($live.Slot -eq 'next') {
@@ -4493,6 +4539,7 @@ function Step-Awards {
     # advance to Josh Garrels Silent Night -> resume; encore after Hosanna.
     param($Snap, [bool]$Boundary)
     if (-not $script:Awards.Enabled -or -not $script:GameOverDone) { return $false }
+    Write-LateFinalNote
     $a = $script:Awards
     if ($script:AwardsJumpPending) { Invoke-AwardsJump; return $true }
     if ($null -eq $Snap -or -not $Snap.Key) { return $true }

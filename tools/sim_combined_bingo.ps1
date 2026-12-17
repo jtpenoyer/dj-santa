@@ -24,11 +24,13 @@ param(
     [ValidateSet('nominal', 'late', 'early', 'skipcarol', 'third')]
     [string]$Case = 'late',
     [switch]$NoTails,             # hide the tail files: prefixes play alone (missing-tail fallback)
-    [ValidateSet('combined', 'race', 'spaced', 'c23', 'c23race', 'c123', 'c123race', 'c123viac12', 'c123viac12race')]
+    [ValidateSet('combined', 'race', 'spaced', 'c23', 'c23race', 'c123', 'c123race', 'c123viac12', 'c123viac12race', 'misslot3', 'misslot3re')]
     [string]$Scenario2 = 'combined',  # combined: 2nd bingo while the 1st waits -> combined clip; race: combined lands after the 1st started; spaced: normal 2nd bingo
                                       # c23 / c23race: 3rd bingo while the normal 2nd waits -> combined 2nd+3rd (race: it lands after the 2nd started)
                                       # c123 / c123race: 2nd and 3rd bingo while the 1st waits -> combined 1st+2nd+3rd (race: after the 1st started)
                                       # c123viac12 / c123viac12race: combined 1st+2nd waiting, then the 3rd -> combined 1st+2nd+3rd replacing the c12 clip
+                                      # misslot3 / misslot3re (Jeff t402u/t403u): normal 1st and 2nd, then the 3rd published to slot 'next' by mistake
+                                      #   -> the helper's bingo count makes it game over; misslot3re: a slot 15 republish follows and must not double-trigger
     [switch]$DryRunList,           # use helper/run-of-show.dryrun.json (the dry-run list) instead of the night list
     [switch]$ThirdAfter,            # also publish the 3rd-bingo final clip in the Sugar Plum Fairy (first pass),
     [double]$PollMs = 500,
@@ -485,6 +487,17 @@ while ($script:Now -lt $end) {
             if ($published.ContainsKey('fallback') -and -not $published.ContainsKey('final') -and (Since 'fallbackAt') -ge $(if ($Scenario2 -eq 'c123race') { 300 } else { 60 })) { $published['finalName'] = Publish-FakeLive '15' $true; $published['final'] = $true }
         }
     }
+    # ---- mis-slotted 3rd bingo (Jeff t402u/t403u): the helper's own bingo count makes it game over
+    if ($Scenario2 -like 'misslot3*' -and $published.ContainsKey('next')) {
+        $since = ($script:Now - $published['nextAt']).TotalSeconds
+        if (-not $published.ContainsKey('second') -and (Started $published['first']) -and $since -ge 60) { $published['secondName'] = Publish-FakeLive 'next'; $published['second'] = $true }
+        if ($published.ContainsKey('second') -and (Started $published['secondName']) -and -not $published.ContainsKey('secondStart')) { $published['secondStart'] = $script:Now }
+        if ($published.ContainsKey('secondStart') -and -not $published.ContainsKey('third') -and (Since 'secondStart') -ge 60) { $published['thirdName'] = Publish-FakeLive 'next'; $published['third'] = $true }
+        if ($Scenario2 -eq 'misslot3re' -and $published.ContainsKey('third') -and (Started $published['thirdName']) -and -not $published.ContainsKey('re15')) {
+            if (-not $published.ContainsKey('thirdStart')) { $published['thirdStart'] = $script:Now }
+            elseif ((Since 'thirdStart') -ge 30) { $published['re15'] = Publish-FakeLive '15' $true }
+        }
+    }
     if ($ThirdAfter -and -not $published.ContainsKey('final') -and $cur.T -like 'Dance of the Sugar Plum*' -and $cur.Pass -eq 1 -and $script:Pos -ge 5) { Publish-FakeLive '15' $true | Out-Null; $published['final'] = $true }
 }
 $stoppedAt = $script:Now
@@ -523,6 +536,25 @@ if ($Scenario2 -eq 'spaced') {
     if ((NextAfter $first) -ne 'bingo-1st-tail.mp3') { $fail += "1st-bingo clip was not followed by the 1st-bingo tail" }
     if ((CountName $sec) -ne 1) { $fail += "normal 2nd bingo played $(CountName $sec) times (want 1)" }
     elseif ((NextAfter $sec) -like 'bingo-*') { $fail += "normal 2nd bingo got a tail" }
+}
+if ($Scenario2 -like 'misslot3*') {
+    $sec = [string]$published['secondName']; $thr = [string]$published['thirdName']
+    if ((CountName $first) -ne 1) { $fail += "1st-bingo clip played $(CountName $first) times (want 1)" }
+    if ((CountName $sec) -ne 1) { $fail += "normal 2nd bingo played $(CountName $sec) times (want 1)" }
+    elseif ((NextAfter $sec) -like 'bingo-*') { $fail += "normal 2nd bingo got a tail" }
+    if (-not $thr) { $fail += 'the mis-slotted 3rd bingo was never published' }
+    elseif ((CountName $thr) -ne 1) { $fail += "mis-slotted 3rd bingo (slot next) played $(CountName $thr) times (want 1)" }
+    elseif ((NextAfter $thr) -ne 'bingo-3rd-tail.mp3') { $fail += "mis-slotted 3rd bingo was not followed by the 3rd-bingo tail (next voice: $(NextAfter $thr))" }
+    if (-not ($log | Where-Object { $_ -match 'BINGO COUNT: slot .next. clip .* -> GAME OVER' })) { $fail += 'no BINGO COUNT game-over log line' }
+    if (-not ($log | Where-Object { $_ -match 'AWARDS JUMP|PAIR AFTER 3RD BINGO|3RD BINGO before' })) { $fail += 'no awards jump / pair catch-up after the game over' }
+    if (@($log | Where-Object { $_ -match '3rd bingo done \(prefix \+ tail\)' }).Count -ne 1) { $fail += "game over ran $(@($log | Where-Object { $_ -match '3rd bingo done \(prefix \+ tail\)' }).Count) times (want 1)" }
+    if ($Scenario2 -eq 'misslot3re') {
+        $re = [string]$published['re15']
+        if (-not $re) { $fail += 'the slot 15 republish was never published' }
+        elseif ((CountName $re) -ne 0) { $fail += "slot 15 republish played $(CountName $re) times (want 0: game over already played)" }
+        if (-not ($log | Where-Object { $_ -match 'ignored: game over already played' })) { $fail += 'no log line for the ignored slot 15 republish' }
+    }
+    $log | Where-Object { $_ -match 'BINGO COUNT|AWARDS JUMP|PAIR' } | Select-Object -First 10 | ForEach-Object { '  log: ' + ($_ -replace '^\S+ \S+ ', '') }
 }
 $aw = @($names | Where-Object { $_ -match 'santa-baby|awards|santa-cue' })
 if ($Scenario2 -like 'c*') {
