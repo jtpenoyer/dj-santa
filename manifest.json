@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17T03:50:50Z",
+  "updated": "2026-12-17T04:04:07Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -98,6 +98,18 @@
       "example": false,
       "duration": 16.666,
       "text": "CODE RED! \"Team Sleigh Bells\" needs just one square! Second and third still up for grabs! [nervous] Is it as tense out there as it is in here? Big mover: \"Team Sleigh Bells\" just jumped three squares! That's not a comeback... [excited] that's a LAUNCH! Jingle UP!"
+    },
+    {
+      "slot": "13",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/13-20261217T040407Z.mp3",
+      "size": 414449,
+      "sha256": "f5e84e9a9d3c3012e75a7a8f085874612c7ed33038b72601a7f4f190fbbbd2dc",
+      "created_at": "2026-12-17T04:04:07Z",
+      "final": false,
+      "example": false,
+      "duration": 17.241,
+      "text": "Bingo update! \"Team Jingle Jammers\" needs just one square! Second and third still up for grabs! [nervous] Is it as tense out there as it is in here? Big mover: \"Team Jingle Jammers\" just jumped thirteen squares! That's not a comeback... [excited] that's a LAUNCH! Jingle UP!"
     }
   ],
   "clips": [
