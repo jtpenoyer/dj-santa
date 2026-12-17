@@ -567,5 +567,15 @@
     "clips/final/missed-update-3.mp3",
     "clips/final/missed-update-2.mp3"
   ],
-  "_missed_update_note": "Jeff t349u/t352u-t355u: when a live board's clip is not ready, the helper plays the board's lead-in and then the next recorded stand-in from this list, in THIS order: missed-update-1, missed-update-3, missed-update-2, back to 1 (Jeff t355u; filenames unchanged). The rotation state is kept in the helper's state file, and a stand-in never repeats back to back when another exists. Missing files are skipped; with none recorded the lead-in plays alone. All three are FINAL (Jeff t357u). They are softer than the -16 LUFS live clips (about -21.5, -22.8 and -20.3 LUFS), like the sign-off and encore; no limiter or other audio tweaks (Jeff t357u)."
+  "_missed_update_note": "Jeff t349u/t352u-t355u: when a live board's clip is not ready, the helper plays the board's lead-in and then the next recorded stand-in from this list, in THIS order: missed-update-1, missed-update-3, missed-update-2, back to 1 (Jeff t355u; filenames unchanged). The rotation state is kept in the helper's state file, and a stand-in never repeats back to back when another exists. Missing files are skipped; with none recorded the lead-in plays alone. All three are FINAL (Jeff t357u). They are softer than the -16 LUFS live clips (about -21.5, -22.8 and -20.3 LUFS), like the sign-off and encore; no limiter or other audio tweaks (Jeff t357u).",
+  "skip_jumps": {
+    "_comment": "Jeff pt408u (Dec 16 rehearsal): paced Next presses for multi-track jumps (dry-run start song, awards jump to Santa Tell Me, muted advance to the closing Silent Night). Browser Apple Music can swallow presses sent too fast. Presses are at least skip_min_interval_seconds apart; after each press the helper waits up to skip_change_timeout_seconds for the now-playing title to change; a press with no change is retried (up to skip_max_retries_per_track in a row) instead of giving up. The jump stops only at max_confirmed_advances CONFIRMED track changes or after skip_budget_base_seconds + skip_budget_per_track_seconds x tracks to go. closing_advance_budget_max_seconds caps the budget of the advance under the sign-off. awards.jump_max_skips is no longer a press cap; it only raises max_confirmed_advances if set higher.",
+    "skip_min_interval_seconds": 1.5,
+    "skip_change_timeout_seconds": 6.0,
+    "skip_max_retries_per_track": 3,
+    "max_confirmed_advances": 60,
+    "skip_budget_base_seconds": 20,
+    "skip_budget_per_track_seconds": 8,
+    "closing_advance_budget_max_seconds": 30
+  }
 }

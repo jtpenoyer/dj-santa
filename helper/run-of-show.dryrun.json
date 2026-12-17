@@ -360,6 +360,16 @@
     "min_seconds_after_spot": 4,
     "owned_end_margin_seconds": 8
   },
+  "skip_jumps": {
+    "_comment": "Jeff pt408u (Dec 16 rehearsal): paced Next presses for multi-track jumps (dry-run start song, awards jump to Santa Tell Me, muted advance to the closing Silent Night). Browser Apple Music can swallow presses sent too fast. Presses are at least skip_min_interval_seconds apart; after each press the helper waits up to skip_change_timeout_seconds for the now-playing title to change; a press with no change is retried (up to skip_max_retries_per_track in a row) instead of giving up. The jump stops only at max_confirmed_advances CONFIRMED track changes or after skip_budget_base_seconds + skip_budget_per_track_seconds x tracks to go. closing_advance_budget_max_seconds caps the budget of the advance under the sign-off. awards.jump_max_skips is no longer a press cap; it only raises max_confirmed_advances if set higher.",
+    "skip_min_interval_seconds": 1.5,
+    "skip_change_timeout_seconds": 6.0,
+    "skip_max_retries_per_track": 3,
+    "max_confirmed_advances": 60,
+    "skip_budget_base_seconds": 20,
+    "skip_budget_per_track_seconds": 8,
+    "closing_advance_budget_max_seconds": 30
+  },
   "awards": {
     "_comment": "Jeff t330u (Dec 15): no hotkeys. After the 3rd-bingo prefix + recorded tail the helper jumps (muted Next presses) to jump_to; the awards songs play with no clips. Jeff t336u: santa_cue fires at at_seconds into Santa Baby (Galactic Groove): duck to duck_level, santa_file, gap_ms, then finale.reaction; then fade and pause, sincere sign-off (finale.signoff) over the goodbye bed, muted Next to closing_song (Josh Garrels Silent Night), resume. When last_song ends the encore (finale.encore, if recorded) plays and the autopilot stops.",
     "enabled": true,

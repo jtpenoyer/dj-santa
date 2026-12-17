@@ -94,6 +94,7 @@ $script:SongsSinceSpot = 0
 $script:DueSince = $null
 $script:PausedSince = $null
 $script:SkipChangeUntil = $null   # ignore the boundary we already used (pre-end trigger)
+$script:SkipTune = $null            # Jeff pt408u: paced-jump settings from run-of-show skip_jumps (Read-RunOfShow)
 $script:LastTrackKey = $null
 $script:LastTrackChangeAt = Get-Date
 $script:LastPositionSec = -1.0
@@ -1246,6 +1247,7 @@ function Read-RunOfShow {
         LastTitle    = [string](Get-Prop (Get-Prop $aw 'last_song' $null) 'title' 'Hosanna')
         LastArtist   = [string](Get-Prop (Get-Prop $aw 'last_song' $null) 'artist' 'Josh Garrels')
         MaxSkips     = [int](Get-Prop $aw 'jump_max_skips' 40)
+        # Jeff pt408u: paced jumps (see Get-SkipTune). jump_max_skips is kept only as a floor for the confirmed-advance ceiling.
         # Jeff t336u: Santa chimney clip at 1:09 of Santa Baby (Galactic Groove), ducked slightly, then the reaction.
         CueTitle     = [string](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'title' 'Santa Baby')
         CueArtist    = [string](Get-Prop (Get-Prop $aw 'santa_cue' $null) 'artist' 'Galactic Groove')
@@ -1265,6 +1267,19 @@ function Read-RunOfShow {
     $script:ClosingDone = $false       # closing finale played
     $script:EncoreDone = $false
     $script:LastSongSeen = $false      # the last song (Hosanna) has been playing
+    # Paced jumps (Jeff pt408u): run-of-show "skip_jumps"; defaults when the section is missing.
+    $sj = Get-Prop $ros 'skip_jumps' $null
+    $maxAdv = [int](Get-Prop $sj 'max_confirmed_advances' 60)
+    if ([int]$script:Awards.MaxSkips -gt $maxAdv) { $maxAdv = [int]$script:Awards.MaxSkips }
+    $script:SkipTune = @{
+        MinInterval      = [Math]::Max(0.0, [double](Get-Prop $sj 'skip_min_interval_seconds' 1.5))
+        ChangeTimeout    = [Math]::Max(1.0, [double](Get-Prop $sj 'skip_change_timeout_seconds' 6.0))
+        MaxRetries       = [Math]::Max(0, [int](Get-Prop $sj 'skip_max_retries_per_track' 3))
+        MaxAdvances      = [Math]::Max(1, $maxAdv)
+        BudgetBase       = [Math]::Max(0.0, [double](Get-Prop $sj 'skip_budget_base_seconds' 20.0))
+        BudgetPerTrack   = [Math]::Max(1.0, [double](Get-Prop $sj 'skip_budget_per_track_seconds' 8.0))
+        ClosingBudgetMax = [Math]::Max(0.0, [double](Get-Prop $sj 'closing_advance_budget_max_seconds' 30.0))
+    }
     # Bingo tails (Jeff t324u, Dec 15): the 1st- and 3rd-bingo live clips are only the night-of PREFIX (ending with the
     # team name). The helper plays the matching pre-recorded tail right after the prefix, with BingoTailJoinMs of silence
     # between them (about the 0.4 s seam of a split live board). 2nd bingo is all live: no tail.
@@ -4226,6 +4241,82 @@ function Initialize-StartSong {
     return $true
 }
 
+
+# ---- Paced multi-track jumps (Jeff pt408u, Dec 16 rehearsal) --------------------------------------------------
+# Browser Apple Music cannot always keep up with fast Next presses: a press sent too soon after the previous one is
+# swallowed. The old jumps pressed again as soon as the title changed (about every 0.6-0.8 s), counted presses against
+# a hard cap (jump_max_skips 40 / StartJumpMaxSkips 60) and gave up on the first press with no title change.
+# Now every jump: (1) leaves at least skip_min_interval_seconds between Next presses; (2) after a press waits for the
+# now-playing title to change (up to skip_change_timeout_seconds) before pressing again; (3) if the title did not
+# change, presses again (retry) instead of giving up, up to skip_max_retries_per_track presses in a row with no change;
+# (4) stops only on a ceiling of CONFIRMED track advances (titles that really changed) or an overall time budget
+# (skip_budget_base_seconds + skip_budget_per_track_seconds x tracks still to go). Settings: run-of-show "skip_jumps".
+function Get-SkipTune {
+    if ($null -ne $script:SkipTune) { return $script:SkipTune }
+    return @{ MinInterval = 1.5; ChangeTimeout = 6.0; MaxRetries = 3; MaxAdvances = 60; BudgetBase = 20.0; BudgetPerTrack = 8.0; ClosingBudgetMax = 30.0 }
+}
+
+function Get-SkipBudgetSeconds {
+    param([int]$Tracks, [switch]$Closing)
+    $t = Get-SkipTune
+    $n = [Math]::Max(1, $Tracks)
+    $b = [double]$t.BudgetBase + [double]$t.BudgetPerTrack * $n
+    if ($Closing -and [double]$t.ClosingBudgetMax -gt 0) { $b = [Math]::Min($b, [double]$t.ClosingBudgetMax) }
+    return $b
+}
+
+function Get-SkipTracksToGo {
+    # Playlist distance from the snapshot to the target slot (0 when unknown).
+    param($Snap, [int]$TargetSlot)
+    if ($null -eq $Snap -or $TargetSlot -le 0) { return 0 }
+    $cur = Get-TrackSlot -Title ([string]$Snap.Title) -Artist ([string]$Snap.Artist)
+    if ($cur -le 0 -or $TargetSlot -le $cur) { return 0 }
+    return ($TargetSlot - $cur)
+}
+
+function Wait-SkipInterval {
+    # Do not press Next sooner than MinInterval after the previous press.
+    param($LastPressAt)
+    if ($null -eq $LastPressAt) { return }
+    $min = [double](Get-SkipTune).MinInterval
+    $guard = 0
+    while ($script:Running -and $guard -lt 400) {
+        $el = ((Get-Date) - [datetime]$LastPressAt).TotalSeconds
+        if ($el -ge $min) { return }
+        $guard++
+        $ms = [int][Math]::Ceiling(($min - $el) * 1000.0)
+        if ($ms -lt 20) { $ms = 20 }
+        if ($ms -gt 250) { $ms = 250 }
+        Start-Sleep -Milliseconds $ms
+    }
+}
+
+function Wait-SkipTrackChange {
+    # Wait up to the change timeout for the now-playing title|artist to differ from Key. Returns the new snapshot or $null.
+    param([string]$Key)
+    $timeout = [double](Get-SkipTune).ChangeTimeout
+    $t0 = Get-Date
+    $tries = 0
+    $maxTries = [int]([Math]::Ceiling($timeout / 0.1) + 20)
+    while ($script:Running -and $tries -lt $maxTries -and ((Get-Date) - $t0).TotalSeconds -lt $timeout) {
+        $tries++
+        Start-Sleep -Milliseconds 100
+        $s2 = $null
+        try { $s2 = Get-SessionSnapshot } catch { $s2 = $null }
+        if ($null -ne $s2 -and $s2.Key -and [string]$s2.Key -ne $Key) { return $s2 }
+    }
+    return $null
+}
+
+function Test-SkipLimit {
+    # $true when the jump must stop: confirmed advances at the ceiling, or the time budget is used up.
+    param([string]$Tag, [int]$Advances, [int]$MaxAdvances, [datetime]$Deadline, [int]$Presses)
+    if ($Advances -ge $MaxAdvances) { Write-DjLog ("{0}: confirmed-advance ceiling ({1}) reached after {2} Next press(es); stopping the jump." -f $Tag, $MaxAdvances, $Presses); return $true }
+    if ((Get-Date) -ge $Deadline) { Write-DjLog ("{0}: time budget used up after {1} confirmed track change(s) and {2} Next press(es); stopping the jump." -f $Tag, $Advances, $Presses); return $true }
+    return $false
+}
+# ---------------------------------------------------------------------------------------------------------------
+
 function Invoke-StartJump {
     # Press Next until the start song plays (title change each time; capped). Runs once, when music first plays.
     param($Snap)
@@ -4236,22 +4327,31 @@ function Invoke-StartJump {
     if ($cur -gt $j.Slot) { Write-DjLog ("START SONG: Apple Music is already past {0} (now slot {1}); not jumping back. Start the playlist earlier." -f $j.Label, $cur); return }
     Write-DjLog ("START SONG: jumping from slot {0} to {1} with Next presses." -f $cur, $j.Label)
     $key = [string]$Snap.Key
-    for ($n = 1; $n -le [int]$script:Config.StartJumpMaxSkips -and $script:Running; $n++) {
+    $tune = Get-SkipTune
+    $toGo = [Math]::Max(1, $j.Slot - [Math]::Max(0, $cur))
+    $maxAdv = [Math]::Max([int]$tune.MaxAdvances, [int]$script:Config.StartJumpMaxSkips)
+    $deadline = (Get-Date).AddSeconds((Get-SkipBudgetSeconds -Tracks $toGo))
+    Write-DjLog ("START SONG: {0} track(s) to go; at least {1:n1} s between Next presses, confirmed-advance ceiling {2}, time budget {3:n0} s." -f $toGo, [double]$tune.MinInterval, $maxAdv, (Get-SkipBudgetSeconds -Tracks $toGo))
+    $adv = 0; $presses = 0; $misses = 0; $lastPress = $null
+    while ($script:Running) {
+        if (Test-SkipLimit -Tag 'START SONG' -Advances $adv -MaxAdvances $maxAdv -Deadline $deadline -Presses $presses) { break }
+        Wait-SkipInterval -LastPressAt $lastPress
         [void](Skip-BrowserTrack)
-        $t0 = Get-Date; $s2 = $null
-        while (((Get-Date) - $t0).TotalSeconds -lt 6) {
-            Start-Sleep -Milliseconds 100
-            try { $s2 = Get-SessionSnapshot } catch { $s2 = $null }
-            if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $key) { break }
+        $lastPress = Get-Date; $presses++
+        $s2 = Wait-SkipTrackChange -Key $key
+        if ($null -eq $s2) {
+            $misses++
+            if ($misses -gt [int]$tune.MaxRetries) { Write-DjLog ("START SONG: no title change after {0} Next press(es) in a row; giving up the jump (run continues from here)." -f $misses); return }
+            Write-DjLog ("START SONG: no title change {0:n1} s after Next (press swallowed?); pressing again ({1}/{2})." -f [double]$tune.ChangeTimeout, $misses, [int]$tune.MaxRetries)
+            continue
         }
-        if ($null -eq $s2 -or $s2.Key -eq $key) { Write-DjLog "START SONG: no title change after Next; giving up the jump (run continues from here)."; return }
+        $misses = 0; $adv++
         $key = [string]$s2.Key
         $sl = Get-TrackSlot -Title $s2.Title -Artist $s2.Artist
-        if ($sl -ge $j.Slot) { Write-DjLog ("START SONG: reached slot {0} ({1} -- {2}) after {3} Next press(es)." -f $sl, $s2.Title, $s2.Artist, $n); return }
+        if ($sl -ge $j.Slot) { Write-DjLog ("START SONG: reached slot {0} ({1} -- {2}) after {3} Next press(es), {4} confirmed track change(s)." -f $sl, $s2.Title, $s2.Artist, $presses, $adv); return }
     }
-    Write-DjLog "START SONG: Next cap reached before the start song; run continues from here."
+    Write-DjLog "START SONG: jump stopped before the start song; run continues from here."
 }
-
 function Get-SnSkipLead { param($Item) if ($null -ne $Item -and $null -ne $Item.SkipLead) { return [double]$Item.SkipLead }; return [double]$script:Config.SkipLeadSeconds }
 
 function Get-PendingSn {
@@ -4694,17 +4794,28 @@ function Invoke-AwardsJump {
     Write-DjLog ("AWARDS JUMP: from {0} -- {1} to {2} -- {3} with Next presses (muted)." -f $snap.Title, $snap.Artist, $a.JumpTitle, $a.JumpArtist)
     $key = [string]$snap.Key
     $reached = $false
-    for ($n = 1; $n -le [int]$a.MaxSkips -and $script:Running; $n++) {
+    $tune = Get-SkipTune
+    $jumpSlot = Get-TrackSlot -Title $a.JumpTitle -Artist $a.JumpArtist
+    $toGo = Get-SkipTracksToGo -Snap $snap -TargetSlot $jumpSlot
+    if ($toGo -le 0) { $toGo = 12 }
+    $maxAdv = [int]$tune.MaxAdvances
+    $budget = Get-SkipBudgetSeconds -Tracks $toGo
+    $deadline = (Get-Date).AddSeconds($budget)
+    Write-DjLog ("AWARDS JUMP: about {0} track(s) to go; at least {1:n1} s between Next presses, confirmed-advance ceiling {2}, time budget {3:n0} s." -f $toGo, [double]$tune.MinInterval, $maxAdv, $budget)
+    $adv = 0; $presses = 0; $misses = 0; $lastPress = $null
+    while ($script:Running) {
+        if (Test-SkipLimit -Tag 'AWARDS JUMP' -Advances $adv -MaxAdvances $maxAdv -Deadline $deadline -Presses $presses) { break }
+        Wait-SkipInterval -LastPressAt $lastPress
         [void](Skip-BrowserTrack)
-        $t0 = Get-Date; $s2 = $null
-        $triesA = 0
-        while (((Get-Date) - $t0).TotalSeconds -lt 6 -and $triesA -lt 60) {   # try cap: a clock that does not advance cannot hang the jump
-            $triesA++
-            Start-Sleep -Milliseconds 100
-            try { $s2 = Get-SessionSnapshot } catch { $s2 = $null }
-            if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $key) { break }
+        $lastPress = Get-Date; $presses++
+        $s2 = Wait-SkipTrackChange -Key $key
+        if ($null -eq $s2) {
+            $misses++
+            if ($misses -gt [int]$tune.MaxRetries) { Write-DjLog ("AWARDS JUMP: no title change after {0} Next press(es) in a row; giving up the jump." -f $misses); break }
+            Write-DjLog ("AWARDS JUMP: no title change {0:n1} s after Next (press swallowed?); pressing again ({1}/{2})." -f [double]$tune.ChangeTimeout, $misses, [int]$tune.MaxRetries)
+            continue
         }
-        if ($null -eq $s2 -or $s2.Key -eq $key) { Write-DjLog "AWARDS JUMP: no title change after Next; giving up the jump."; break }
+        $misses = 0; $adv++
         $key = [string]$s2.Key
         # Detection lag: the session can still show the previous title for a moment; give it a few seconds.
         $tl = Get-Date
@@ -4718,7 +4829,7 @@ function Invoke-AwardsJump {
             if ($null -ne $s3l -and $s3l.Key) { $s2 = $s3l }
         }
         $key = [string]$s2.Key
-        if (Test-SnapSongIs $s2 $a.JumpTitle $a.JumpArtist) { Write-DjLog ("AWARDS JUMP: reached {0} -- {1} after {2} Next press(es)." -f $s2.Title, $s2.Artist, $n); $reached = $true; break }
+        if (Test-SnapSongIs $s2 $a.JumpTitle $a.JumpArtist) { Write-DjLog ("AWARDS JUMP: reached {0} -- {1} after {2} Next press(es), {3} confirmed track change(s)." -f $s2.Title, $s2.Artist, $presses, $adv); $reached = $true; break }
         $sl = Get-TrackSlot -Title $s2.Title -Artist $s2.Artist
         if ($sl -gt 0 -and $sl -gt 36 -and -not (Test-SnapSongIs $s2 $a.JumpTitle $a.JumpArtist)) {
             # passed the awards start (unknown target match): stop so we do not run into the closing set
@@ -4936,26 +5047,38 @@ function Start-ClosingAdvanceAsync {
     # Jeff t349u: muted Next to the closing song (Silent Night, Josh Garrels) WITHOUT blocking, so it can run under the sign-off.
     # Each call to Step-ClosingAdvance does at most one small step; returns $true when finished.
     $a = $script:Awards
-    $st = @{ Done = $false; N = 0; Key = ''; WaitFrom = $null; Tries = 0; Pressed = $false }
+    $st = @{ Done = $false; N = 0; Key = ''; WaitFrom = $null; Tries = 0; Pressed = $false
+             Adv = 0; Misses = 0; LastPress = $null; Deadline = $null; MaxAdv = 0 }
     $snap = $null
     try { $snap = Get-SessionSnapshot } catch { $snap = $null }
     if ($null -eq $snap -or -not $snap.Present) { Write-DjLog "ADVANCE: no browser session; not advancing."; $st.Done = $true; $script:CloseAdv = $st; return }
     if (Test-SnapSongIs $snap $a.CloseTitle $a.CloseArtist) { Write-DjLog ("ADVANCE: already on {0} -- {1}." -f $snap.Title, $snap.Artist); $st.Done = $true; $script:CloseAdv = $st; return }
     Write-DjLog ("ADVANCE: from {0} -- {1} to {2} -- {3} with muted Next presses (under the sign-off)." -f $snap.Title, $snap.Artist, $a.CloseTitle, $a.CloseArtist)
     $st.Key = [string]$snap.Key
+    $toGo = Get-SkipTracksToGo -Snap $snap -TargetSlot (Get-TrackSlot -Title $a.CloseTitle -Artist $a.CloseArtist)
+    if ($toGo -le 0) { $toGo = 3 }
+    $st.MaxAdv = [int](Get-SkipTune).MaxAdvances
+    $st.Deadline = (Get-Date).AddSeconds((Get-SkipBudgetSeconds -Tracks $toGo -Closing))
     $script:CloseAdv = $st
 }
 
 function Step-ClosingAdvance {
+    # Jeff pt408u: paced. Presses are at least MinInterval apart; a press with no title change within the timeout is
+    # retried (not given up) up to MaxRetries times in a row; stops on confirmed advances or the time budget.
     $st = $script:CloseAdv
     if ($null -eq $st -or $st.Done) { return $true }
     $a = $script:Awards
+    $tune = Get-SkipTune
     if (-not $st.Pressed) {
-        if ($st.N -ge [int]$a.MaxSkips -or -not $script:Running) { $st.Done = $true; return $true }
+        if (-not $script:Running) { $st.Done = $true; return $true }
+        if ($null -eq $st.Deadline) { $st.Deadline = (Get-Date).AddSeconds((Get-SkipBudgetSeconds -Tracks 3 -Closing)); $st.MaxAdv = [int]$tune.MaxAdvances }
+        if (Test-SkipLimit -Tag 'ADVANCE' -Advances ([int]$st.Adv) -MaxAdvances ([int]$st.MaxAdv) -Deadline ([datetime]$st.Deadline) -Presses ([int]$st.N)) { $st.Done = $true; return $true }
+        if ($null -ne $st.LastPress -and ((Get-Date) - [datetime]$st.LastPress).TotalSeconds -lt [double]$tune.MinInterval) { return $false }
         $st.N = [int]$st.N + 1
         [void](Skip-BrowserTrack)
         $st.Pressed = $true
         $st.WaitFrom = Get-Date
+        $st.LastPress = $st.WaitFrom
         return $false
     }
     $s2 = $null
@@ -4963,13 +5086,20 @@ function Step-ClosingAdvance {
     if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $st.Key) {
         $st.Key = [string]$s2.Key
         $st.Pressed = $false
+        $st.Misses = 0
+        $st.Adv = [int]$st.Adv + 1
         if (Test-SnapSongIs $s2 $a.CloseTitle $a.CloseArtist) {
-            Write-DjLog ("ADVANCE: reached {0} -- {1} after {2} Next press(es)." -f $s2.Title, $s2.Artist, $st.N)
+            Write-DjLog ("ADVANCE: reached {0} -- {1} after {2} Next press(es), {3} confirmed track change(s)." -f $s2.Title, $s2.Artist, $st.N, $st.Adv)
             $st.Done = $true
         }
         return [bool]$st.Done
     }
-    if (((Get-Date) - $st.WaitFrom).TotalSeconds -ge 6) { Write-DjLog "ADVANCE: no title change after Next; giving up."; $st.Done = $true; return $true }
+    if (((Get-Date) - $st.WaitFrom).TotalSeconds -ge [double]$tune.ChangeTimeout) {
+        $st.Misses = [int]$st.Misses + 1
+        $st.Pressed = $false
+        if ([int]$st.Misses -gt [int]$tune.MaxRetries) { Write-DjLog ("ADVANCE: no title change after {0} Next press(es) in a row; giving up." -f $st.Misses); $st.Done = $true; return $true }
+        Write-DjLog ("ADVANCE: no title change {0:n1} s after Next (press swallowed?); pressing again ({1}/{2})." -f [double]$tune.ChangeTimeout, $st.Misses, [int]$tune.MaxRetries)
+    }
     return $false
 }
 
@@ -5213,18 +5343,27 @@ function Invoke-ClosingAdvance {
     if (Test-SnapSongIs $snap $a.CloseTitle $a.CloseArtist) { Write-DjLog ("ADVANCE: already on {0} -- {1}." -f $snap.Title, $snap.Artist); return }
     Write-DjLog ("ADVANCE: from {0} -- {1} to {2} -- {3} with muted Next presses." -f $snap.Title, $snap.Artist, $a.CloseTitle, $a.CloseArtist)
     $key = [string]$snap.Key
-    for ($n = 1; $n -le [int]$a.MaxSkips -and $script:Running; $n++) {
+    $tune = Get-SkipTune
+    $toGo = Get-SkipTracksToGo -Snap $snap -TargetSlot (Get-TrackSlot -Title $a.CloseTitle -Artist $a.CloseArtist)
+    if ($toGo -le 0) { $toGo = 3 }
+    $maxAdv = [int]$tune.MaxAdvances
+    $deadline = (Get-Date).AddSeconds((Get-SkipBudgetSeconds -Tracks $toGo -Closing))
+    $adv = 0; $presses = 0; $misses = 0; $lastPress = $null
+    while ($script:Running) {
+        if (Test-SkipLimit -Tag 'ADVANCE' -Advances $adv -MaxAdvances $maxAdv -Deadline $deadline -Presses $presses) { break }
+        Wait-SkipInterval -LastPressAt $lastPress
         [void](Skip-BrowserTrack)
-        $t0 = Get-Date; $s2 = $null; $tries = 0
-        while (((Get-Date) - $t0).TotalSeconds -lt 6 -and $tries -lt 60) {
-            $tries++
-            Start-Sleep -Milliseconds 100
-            try { $s2 = Get-SessionSnapshot } catch { $s2 = $null }
-            if ($null -ne $s2 -and $s2.Key -and $s2.Key -ne $key) { break }
+        $lastPress = Get-Date; $presses++
+        $s2 = Wait-SkipTrackChange -Key $key
+        if ($null -eq $s2) {
+            $misses++
+            if ($misses -gt [int]$tune.MaxRetries) { Write-DjLog ("ADVANCE: no title change after {0} Next press(es) in a row; giving up." -f $misses); break }
+            Write-DjLog ("ADVANCE: no title change {0:n1} s after Next (press swallowed?); pressing again ({1}/{2})." -f [double]$tune.ChangeTimeout, $misses, [int]$tune.MaxRetries)
+            continue
         }
-        if ($null -eq $s2 -or $s2.Key -eq $key) { Write-DjLog "ADVANCE: no title change after Next; giving up."; break }
+        $misses = 0; $adv++
         $key = [string]$s2.Key
-        if (Test-SnapSongIs $s2 $a.CloseTitle $a.CloseArtist) { Write-DjLog ("ADVANCE: reached {0} -- {1} after {2} Next press(es)." -f $s2.Title, $s2.Artist, $n); break }
+        if (Test-SnapSongIs $s2 $a.CloseTitle $a.CloseArtist) { Write-DjLog ("ADVANCE: reached {0} -- {1} after {2} Next press(es), {3} confirmed track change(s)." -f $s2.Title, $s2.Artist, $presses, $adv); break }
     }
     try { $s3 = Get-SessionSnapshot } catch { $s3 = $null }
     if ($null -ne $s3 -and $s3.Key) { $script:LastTrackKey = $s3.Key }
