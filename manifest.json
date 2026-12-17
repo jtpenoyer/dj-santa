@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17T04:16:00Z",
+  "updated": "2026-12-17T04:18:31Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -133,6 +133,18 @@
       "final": false,
       "example": false,
       "duration": 6.191
+    },
+    {
+      "slot": "15",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/15-20261217T041831Z.mp3",
+      "size": 149254,
+      "sha256": "32fcca4a58c5876930cc8898945b91451d24e28f548148ace3e3cfcd792c3eb7",
+      "created_at": "2026-12-17T04:18:31Z",
+      "final": false,
+      "example": false,
+      "duration": 6.191,
+      "text": "[excited] And that's bingo number THREE! Last I checked, third place goes to... \"The Penoyers\"!"
     }
   ],
   "clips": [
