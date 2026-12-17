@@ -328,13 +328,13 @@ def v4_live_text(text: str) -> str:
 #   named next-c23-<waiting 2nd-bingo clip>--<stamp>.mp3. The helper plays it as the 3rd bingo (game over) + 3rd-bingo tail.
 # 1st+2nd+3rd: all three land before the 1st plays. Slot 'next', named next-c123-<waiting clip>--<stamp>.mp3, where the
 #   waiting clip is the 1st-bingo clip or a waiting combined 1st+2nd clip. Played as the 3rd bingo (game over) + 3rd tail.
-# Drafts for 2nd+3rd and 1st+2nd+3rd are NOT APPROVED: Jeff reviews scripts one at a time.
+# 2nd+3rd and 1st+2nd+3rd lines APPROVED by Jeff (t378u), without "Pending North Pole review." (the 3rd tail opens with it).
 COMBINED_BINGO_DRAFT_APPROVED = True   # Jeff t377u, Dec 16 2026
 COMBINED_BINGO_DRAFT = "[excited] We have a BINGO! Make that TWO bingos! First place goes to... {first_team}! And second place goes to... {second_team}! Pending North Pole review... Jingle UP!"
-COMBINED_23_DRAFT_APPROVED = False
-COMBINED_23_DRAFT = "[excited] Bingo number TWO... and make that THREE! Second place goes to... {second_team}! And third place goes to... {third_team}! Pending North Pole review."
-COMBINED_123_DRAFT_APPROVED = False
-COMBINED_123_DRAFT = "[excited] We have a BINGO! Make that THREE bingos! First place goes to... {first_team}! Second place goes to... {second_team}! And third place goes to... {third_team}! Pending North Pole review."
+COMBINED_23_DRAFT_APPROVED = True   # Jeff t378u, Dec 16 2026
+COMBINED_23_DRAFT = "[excited] Bingo number TWO... and make that THREE! Second place goes to... {second_team}! And third place goes to... {third_team}!"
+COMBINED_123_DRAFT_APPROVED = True   # Jeff t378u, Dec 16 2026
+COMBINED_123_DRAFT = "[excited] We have a BINGO! Make that THREE bingos! First place goes to... {first_team}! Second place goes to... {second_team}! And third place goes to... {third_team}!"
 COMBINED_VARIANTS = {"12": ("c12", COMBINED_BINGO_DRAFT_APPROVED), "23": ("c23", COMBINED_23_DRAFT_APPROVED),
                      "123": ("c123", COMBINED_123_DRAFT_APPROVED)}
 NEXT_CLIP_NAME = r"next-\d{8}T\d{6}Z(?:-\d+)?"

@@ -108,15 +108,18 @@ class NewVariantTests(unittest.TestCase):
         for t in (t23, t123):
             self.assertTrue(t.startswith("[excited]"))
             self.assertIn(f'"{LONG}"', t)
-            self.assertIn("Pending North Pole review", t)
+            self.assertNotIn("Pending North Pole review", t)   # Jeff t378u: the 3rd tail opens with it
             self.assertNotIn("<break", t)
             self.assertNotIn("[pause", t)
             self.assertLessEqual(len(t), L.MAX_LIVE_CHARS)
             self.assertEqual(t.count("["), 1)   # sparing tags: one [excited]
-        self.assertIn(f'Second place goes to... "{LONG}"', t23)
-        self.assertIn(f'third place goes to... "{LONG}"', t123)
-        self.assertFalse(L.COMBINED_23_DRAFT_APPROVED)
-        self.assertFalse(L.COMBINED_123_DRAFT_APPROVED)
+        # Jeff t378u: approved exactly as written
+        self.assertEqual(t23, f'[excited] Bingo number TWO... and make that THREE! Second place goes to... "{LONG}"! '
+                              f'And third place goes to... "{LONG}"!')
+        self.assertEqual(t123, f'[excited] We have a BINGO! Make that THREE bingos! First place goes to... "{LONG}"! '
+                               f'Second place goes to... "{LONG}"! And third place goes to... "{LONG}"!')
+        self.assertTrue(L.COMBINED_23_DRAFT_APPROVED)
+        self.assertTrue(L.COMBINED_123_DRAFT_APPROVED)
 
     def test_names(self):
         self.assertEqual(L.combined_info(C), ("12", A))
