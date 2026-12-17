@@ -362,8 +362,8 @@
       "santa_to_bed_ms": 3500,
       "reaction_overlap_ms": 400,
       "signoff_start_into_crossfade_ms": 1500,
-      "bed_to_silent_night_ms": 4000,
-      "silent_night_crossfade_before_signoff_end_ms": 5500,
+      "bed_to_silent_night_ms": 1500,
+      "silent_night_crossfade_before_signoff_end_ms": 2000,
       "encore_bed_fade_in_ms": 2500,
       "encore_bed_fade_out_ms": 3000
     }
