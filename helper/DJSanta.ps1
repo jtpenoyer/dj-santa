@@ -122,6 +122,10 @@ $script:FirstPlayingAt = $null    # first time the helper saw music playing (ope
 # Live clips
 $script:LiveClips = @()           # verified, event-matching clips on disk
 $script:FinalFlag = $false
+$script:BingoBreakIn = $null       # Jeff t399u/t400u/t401u: run-of-show 'bingo_break_in' settings (Read-RunOfShow)
+$script:BingoHold = $false        # a waiting bingo is held off this song's end (a pinned spot/stinger owns it, or it breaks in mid-song)
+$script:BreakInClip = $null       # the bingo clip a mid-song break-in is playing (Get-SpotPlan picks exactly this clip)
+$script:LastSpotEndAt = $null     # end of the last spot/stinger/break-in (a break-in never lands right on top of one)
 $script:PairNet14Key = ''          # Jeff t399u/t403u: key of the song whose end carried spot 14 via the pair safety net
 $script:LastSyncMessage = 'not yet'
 $script:LastSyncAt = $null
@@ -1270,6 +1274,21 @@ function Read-RunOfShow {
         Third  = [string](Get-Prop $bt 'third' 'clips/final/bingo-3rd-tail.mp3')
         JoinMs = [int](Get-Prop $bt 'join_ms' 400)
     }
+    # Bingo break-in (Jeff t399u/t400u/t401u): a waiting bingo call breaks into the playing song (ducked extra_duck_db deeper than
+    # DuckLevel) when more than min_remaining_seconds of it are left, never takes a pinned spot's or stinger's break, and otherwise
+    # breaks in next_song_offset_seconds into the next song. Missing block = off (old behaviour: the bingo waits for a song break).
+    $bb = Get-Prop $ros 'bingo_break_in' $null
+    $script:BingoBreakIn = New-Object psobject -Property @{
+        Enabled           = [bool](Get-Prop $bb 'enabled' $false)
+        MinRemainingSec   = [double](Get-Prop $bb 'min_remaining_seconds' 40.0)
+        NextSongOffsetSec = [double](Get-Prop $bb 'next_song_offset_seconds' 20.0)
+        ExtraDuckDb       = [double](Get-Prop $bb 'extra_duck_db' 6.0)
+        MinAfterSpotSec   = [double](Get-Prop $bb 'min_seconds_after_spot' 4.0)
+        OwnedEndMarginSec = [double](Get-Prop $bb 'owned_end_margin_seconds' 8.0)
+    }
+    if ($script:BingoBreakIn.Enabled) {
+        Write-DjLog ("  bingo break-in: on (more than {0:n0} s of the song left -> breaks in mid-song, music {1:n0} dB below the usual duck; otherwise the song break if no spot/stinger is pinned there, else {2:n0} s into the next song)" -f $script:BingoBreakIn.MinRemainingSec, $script:BingoBreakIn.ExtraDuckDb, $script:BingoBreakIn.NextSongOffsetSec)
+    }
     $spares = @()
     foreach ($sp in @(Get-Prop $ros 'spares' @())) {
         $spares += New-Object psobject -Property @{
@@ -1842,7 +1861,7 @@ function Get-PinnedItem {
     # The next item when it is pinned (it has song breaks, or fires at the next break); otherwise $null and the
     # gap rule decides. Degraded modes (no media session, titles stuck, finale) also use the gap rule.
     if (-not [bool]$script:Config.PinnedBreaks) { return $null }
-    if ($script:FinalFlag -or $script:TitleStuck -or -not $script:SessionApiOk) { return $null }
+    if ((Test-FinalActive) -or $script:TitleStuck -or -not $script:SessionApiOk) { return $null }
     $cur = Get-FirstUnconsumed
     if ($null -eq $cur) { return $null }
     if ($null -ne $cur.Trigger -and -not $script:OpenerGaveUp) { return $null }   # the opener marker is handled separately
@@ -1879,7 +1898,8 @@ function Register-BreakSeen {
 
 function Test-PinnedAtSongEnd {
     # Pre-end trigger: is the NEXT item pinned to the end of the song that is playing now?
-    param($Item, $Snap)
+    # -NoPodium: ignore a waiting bingo clip (Test-SongEndOwned asks whether the pin itself owns this break).
+    param($Item, $Snap, [switch]$NoPodium)
     $script:PinNote = ''
     if (-not $Snap.Title) { return $false }
     $slot = Get-TrackSlot -Title $Snap.Title -Artist $Snap.Artist
@@ -1887,7 +1907,7 @@ function Test-PinnedAtSongEnd {
     if ($script:UsedBreakKey -and $script:UsedBreakKey -eq [string]$Snap.Key) { return $false }   # one spot per break
     $clip = $null
     try { $clip = Get-LiveCandidate } catch { }
-    if ($null -ne $clip -and $clip.Slot -eq 'next') { $script:PinNote = 'podium jump-in, at the next song break'; return $true }
+    if (-not $NoPodium -and -not $script:BingoHold -and $null -ne $clip -and $clip.Slot -eq 'next') { $script:PinNote = 'podium jump-in, at the next song break'; return $true }
     foreach ($alt in @($Item.Breaks)) {
         if (-not (Test-SongIs $Snap.Title $Snap.Artist $alt.From)) { continue }
         if ($Item.FirstPassOnly -and $script:BreaksSeen.ContainsKey($alt.Key)) { continue }
@@ -1914,7 +1934,7 @@ function Get-PinnedBoundaryNote {
     if ($slot -gt [int]$script:Config.PinsEndAfterSlot) { return '' }
     $clip = $null
     try { $clip = Get-LiveCandidate } catch { }
-    if ($null -ne $clip -and $clip.Slot -eq 'next') { return 'podium jump-in, at the song break' }
+    if (-not $script:BingoHold -and $null -ne $clip -and $clip.Slot -eq 'next') { return 'podium jump-in, at the song break' }
     foreach ($alt in @($Item.Breaks)) {
         if (-not (Test-SongIs $Snap.Title $Snap.Artist $alt.To)) { continue }
         if ($Item.FirstPassOnly -and $script:BreaksSeen.ContainsKey($alt.Key) -and [int]$script:BreaksSeen[$alt.Key] -gt 1) { continue }
@@ -1987,7 +2007,7 @@ function Get-EarlyLeadSeconds {
     $overhead = ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs) / 1000.0
     $early = [double]$script:Config.EarlyStartSeconds + $overhead
     $late = ([double]$script:Config.PauseFadeLeadMs / 1000.0) + [double]$script:Config.EndOfTrackLeadSeconds   # arm, then fade to silence, then pause at the end
-    if ($script:FinalFlag) { return $late }
+    if (Test-FinalActive) { return $late }
     $cur = Get-FirstUnconsumed
     if ($null -eq $cur) { return $early }
     if ($cur.Kind -eq 'live') {
@@ -2492,9 +2512,162 @@ function Write-LateFinalNote {
     }
 }
 
+function Test-BreakInEnabled { return ($null -ne $script:BingoBreakIn -and [bool]$script:BingoBreakIn.Enabled) }
+
+function Test-FinalActive {
+    # FinalFlag (a 3rd-bingo clip is waiting), except while that clip is held off a pinned break (Jeff t400u): then the pinned
+    # spot logic stays on and the bingo breaks in later. Identical to FinalFlag when the break-in is off.
+    return ([bool]$script:FinalFlag -and -not [bool]$script:BingoHold)
+}
+
+function Test-BingoPlan {
+    # A plan that announces a bingo: slot 'next' live clip, game over (3rd bingo) or the old finale with a final live clip.
+    param($Plan)
+    if ($null -eq $Plan) { return $false }
+    if ($Plan.Action -eq 'gameover') { return $true }
+    if ($Plan.Action -eq 'live' -and [string]$Plan.LiveSlot -eq 'next') { return $true }
+    if ($Plan.Action -eq 'finale' -and [string]$Plan.LiveName) { return $true }
+    return $false
+}
+
+function Get-PendingBingo {
+    # Jeff t399u: the bingo clip waiting to play: slot 15 / final / combined final first, else the slot 'next' candidate; $null if none.
+    if ($script:GameOverDone -or [bool]$script:State.finale_done) { return $null }
+    $best = $null
+    foreach ($c in @($script:LiveClips)) {
+        if (-not ($c.Final -or $c.Slot -eq $script:Finale.LiveSlot -or (Test-CombinedFinal $c.Name))) { continue }
+        if (@($script:State.played_live) -contains $c.Name) { continue }
+        if ($null -eq $best -or $c.Created -gt $best.Created) { $best = $c }
+    }
+    if ($null -ne $best) { return $best }
+    $live = Get-LiveCandidate
+    if ($null -ne $live -and $live.Slot -eq 'next') { return $live }
+    return $null
+}
+
+function Get-ClipSecondsEstimate {
+    # Rough clip length from the file size (160 kbit/s; the live clips are 192 kbit/s, so this errs long). Missing: 0.
+    param([string]$Path)
+    if (-not $Path) { return 0.0 }
+    try { return ([double](Get-Item -LiteralPath $Path).Length * 8.0 / 160000.0) } catch { return 0.0 }
+}
+
+function Get-BingoSecondsEstimate {
+    # How long the bingo call for $Clip will talk: prefix + its tail (+ the spot 10 guarantee before a 1st bingo) + joins.
+    param($Clip)
+    $sec = Get-ClipSecondsEstimate $Clip.Path
+    $isFinal = ($Clip.Final -or $Clip.Slot -eq $script:Finale.LiveSlot -or (Test-CombinedFinal $Clip.Name) -or ((Get-PlayedBingoCount) + (Get-BingoClipCount $Clip.Name)) -ge 3)
+    if ($isFinal) { $sec += Get-ClipSecondsEstimate (Get-CannedPath $script:BingoTails.Third '') }
+    elseif ($Clip.Slot -eq 'next' -and @(@($script:State.played_live) | Where-Object { ([string]$_).StartsWith('next-') }).Count -eq 0) {
+        $ci = Get-CombinedInfo $Clip.Name
+        if ($null -eq $ci) { $sec += Get-ClipSecondsEstimate (Get-CannedPath $script:BingoTails.First '') }
+        foreach ($it in @($script:Show)) {
+            if ($it.BeforeFirstBingo -and $it.Kind -eq 'canned' -and -not (Test-Consumed $it.Id)) { $sec += (Get-ClipSecondsEstimate (Get-CannedPath $it.File $it.Fallback)) + 3.0 }
+        }
+    }
+    return ($sec + 2.0)
+}
+
+function Test-SongEndOwned {
+    # Jeff t400u/t402u: does a pinned spot, a pinned stinger or the SN sequence own the break at the end of the playing song?
+    # Returns the owner text, or ''. A bingo call never takes such a break.
+    param($Snap)
+    if ($null -eq $Snap -or -not $Snap.Title) { return '' }
+    if ([bool]$script:Config.PinnedBreaks) {
+        $cur = Get-FirstUnconsumed
+        if ($null -ne $cur -and ($null -eq $cur.Trigger -or $script:OpenerGaveUp) -and (@($cur.Breaks).Count -gt 0 -or $cur.AnyBreak)) {
+            $savedNote = $script:PinNote
+            $own = Test-PinnedAtSongEnd -Item $cur -Snap $Snap -NoPodium
+            $why = [string]$script:PinNote
+            $script:PinNote = $savedNote
+            if ($own) { return ("spot {0} ({1})" -f $cur.Id, $why) }
+        }
+    }
+    foreach ($st in @($script:Stingers)) {
+        if (-not $st.Id -or (Test-Consumed ('stinger:' + $st.Id))) { continue }
+        if (-not (Test-TrackMatch -Snap $Snap -Trigger $st.Track)) { continue }
+        if (-not (Test-StingerGate $st)) { continue }
+        if (-not (Get-CannedPath $st.File '')) { continue }
+        return ("stinger {0}" -f $st.Id)
+    }
+    foreach ($it in @($script:Show)) {
+        if ($it.Kind -ne 'sn' -or (Test-Consumed $it.Id) -or $null -eq $it.From) { continue }
+        if (Test-TrackMatch -Snap $Snap -Trigger $it.From) { return ("SN sequence {0}" -f $it.Id) }
+    }
+    return ''
+}
+
+function Step-BingoBreakIn {
+    # Jeff t399u/t400u/t401u. Called from the pre-end section with the song's remaining seconds. Returns $true when a break-in played.
+    #  - more than min_remaining_seconds left (and, when a pinned spot/stinger owns this song's end, room for the whole call before
+    #    that spot's early start): break in now, once next_song_offset_seconds into the song and a few seconds after the last spot;
+    #  - less left and nothing pinned at this song's end: the bingo takes the song break as before (BingoHold off);
+    #  - less left and a pinned spot/stinger owns the end: it plays there untouched (BingoHold on), the bingo breaks in
+    #    next_song_offset_seconds into the next song.
+    param($Snap, [double]$Remaining, $Now)
+    $script:BingoHold = $false
+    if (-not (Test-BreakInEnabled)) { return $false }
+    if ($script:GameOverDone -or $script:TitleStuck -or -not $script:SessionApiOk -or $Snap.Status -ne 'Playing' -or -not $Snap.Key) { return $false }
+    $bingo = Get-PendingBingo
+    if ($null -eq $bingo) { return $false }
+    $cfg = $script:BingoBreakIn
+    $played = Get-SongPlayedSec -Snap $Snap
+    $owner = Test-SongEndOwned -Snap $Snap
+    $need = [double]$cfg.MinRemainingSec
+    if ($owner) {
+        $talk = Get-BingoSecondsEstimate -Clip $bingo
+        $overhead = ([double]$script:Config.FadeDownMs + [double]$script:Config.PreRollMs + [double]$script:Config.TailMs + [double]$script:Config.FadeUpMs) / 1000.0
+        $need = [Math]::Max($need, $talk + $overhead + [double]$script:Config.EarlyStartSeconds + [double]$cfg.OwnedEndMarginSec)
+    }
+    $lk = 'bingobreak:' + $bingo.Name + ':' + [string]$Snap.Key
+    if ($Remaining -gt $need) {
+        $sinceSpot = 1.0e9
+        if ($null -ne $script:LastSpotEndAt) { $sinceSpot = ($Now - [datetime]$script:LastSpotEndAt).TotalSeconds }
+        if ($played -ge [double]$cfg.NextSongOffsetSec -and $sinceSpot -ge [double]$cfg.MinAfterSpotSec) {
+            $why = ("BINGO BREAK-IN, {0:n1}s into '{1}', {2:n1}s left (need > {3:n0}s{4})" -f $played, $Snap.Title, $Remaining, $need, $(if ($owner) { '; its end belongs to ' + $owner } else { '' }))
+            Write-DjLog ("BINGO BREAK-IN: {0} breaks into '{1}' now ({2:n1}s in, {3:n1}s left); the song's own break is untouched." -f $bingo.Name, $Snap.Title, $played, $Remaining)
+            $script:BreakInClip = $bingo
+            try { Invoke-Spot -Reason $why -BreakIn } finally { $script:BreakInClip = $null }
+            return $true
+        }
+        $script:BingoHold = $true
+        if (-not $script:RejectedLogged.ContainsKey($lk + ':wait')) {
+            $script:RejectedLogged[$lk + ':wait'] = $true
+            Write-DjLog ("BINGO WAITING: {0} breaks into '{1}' at {2:n0}s in (now {3:n1}s in, {4:n1}s left)." -f $bingo.Name, $Snap.Title, [double]$cfg.NextSongOffsetSec, $played, $Remaining)
+        }
+        return $false
+    }
+    if ($owner) {
+        $script:BingoHold = $true
+        if (-not $script:RejectedLogged.ContainsKey($lk + ':held')) {
+            $script:RejectedLogged[$lk + ':held'] = $true
+            Write-DjLog ("BINGO HELD OFF THE BREAK: the end of '{0}' belongs to {1}; {2} breaks in {3:n0}s into the next song ({4:n1}s left, needs > {5:n0}s to break in now)." -f $Snap.Title, $owner, $bingo.Name, [double]$cfg.NextSongOffsetSec, $Remaining, $need)
+            Write-Telemetry -Kind 'heartbeat' -Detail ("bingo {0} held off the break ({1}); breaks in {2:n0}s into the next song" -f $bingo.Name, $owner, [double]$cfg.NextSongOffsetSec)
+        }
+        return $false
+    }
+    if (-not $script:RejectedLogged.ContainsKey($lk + ':break')) {
+        $script:RejectedLogged[$lk + ':break'] = $true
+        Write-DjLog ("BINGO AT THE SONG BREAK: {0:n1}s left in '{1}' (not more than {2:n0}s) and nothing is pinned at its end: {3} takes this break." -f $Remaining, $Snap.Title, $need, $bingo.Name)
+    }
+    return $false
+}
+
 function Get-LiveCandidate {
     # Newest verified live clip that is not played, not stale and not superseded.
+    # -NoBingo: leave slot 'next' (bingo) clips out (Jeff t400u: a bingo held off a pinned break).
+    param([switch]$NoBingo)
     $lastCreated = ConvertFrom-Iso8601 ($script:State.last_live_created)
+    # Jeff t400u: with the bingo break-in on, bingo clips no longer move last_live_created (they do not take a board's slot);
+    # an older slot 'next' clip is superseded by the newest PLAYED slot 'next' clip instead.
+    $breakInOn = Test-BreakInEnabled
+    $lastNext = $null
+    if ($breakInOn) {
+        foreach ($pc in @($script:LiveClips)) {
+            if ($pc.Slot -ne 'next' -or -not (@($script:State.played_live) -contains $pc.Name)) { continue }
+            if ($null -eq $lastNext -or $pc.Created -gt $lastNext) { $lastNext = $pc.Created }
+        }
+    }
     $firstLive = Get-FirstUnconsumed -Kind 'live'
     $minOrder = 999999
     if ($null -ne $firstLive) { $minOrder = [int]$firstLive.Order }
@@ -2516,8 +2689,11 @@ function Get-LiveCandidate {
         }
         if ($null -ne $ci -and ($ci.Kind -eq '23' -or $ci.Kind -eq '123')) { continue }   # played as the 3rd bingo (game over)
         if ($c.Slot -eq $script:Finale.LiveSlot) { continue }
+        if ($NoBingo -and $c.Slot -eq 'next') { continue }
         if (@($script:State.played_live) -contains $c.Name) { continue }
-        if ($null -ne $lastCreated -and $c.Created -le $lastCreated) { continue }   # superseded
+        if ($breakInOn -and $c.Slot -eq 'next') {
+            if ($null -ne $lastNext -and $c.Created -le $lastNext) { continue }   # superseded by a played bingo clip
+        } elseif ($null -ne $lastCreated -and $c.Created -le $lastCreated) { continue }   # superseded
         $age = ([DateTimeOffset]::Now - $c.Created).TotalMinutes
         if ($age -gt [double]$script:Config.LiveMaxAgeMinutes) { continue }      # stale standings
         if ($c.Slot -ne 'next' -and $c.Order -lt $minOrder) { continue }         # for a slot already passed
@@ -2628,6 +2804,9 @@ function New-FinalPlan {
 
 function Get-SpotPlan {
     $comboFinal = @($script:LiveClips | Where-Object { Test-CombinedFinal $_.Name })
+    # Jeff t400u: a bingo held off a pinned break (BingoHold) is invisible here: the pinned spot plays its own plan.
+    $holdBingo = [bool]$script:BingoHold
+    if ($holdBingo) { $comboFinal = @() }
     if (-not $script:FinalFlag -and $comboFinal.Count -gt 0 -and -not $script:GameOverDone) {
         # Spot 10 guarantee (Jeff t279u) also applies when a combined 1st+2nd+3rd clip is the 1st bingo.
         $cf = $comboFinal | Where-Object { (Get-CombinedInfo $_.Name).Kind -eq '123' } | Select-Object -First 1
@@ -2636,7 +2815,7 @@ function Get-SpotPlan {
             if ($null -ne $g0) { return $g0 }
         }
     }
-    if (($script:FinalFlag -or $comboFinal.Count -gt 0) -and -not ($script:Awards.Enabled -and $script:GameOverDone)) {
+    if (((Test-FinalActive) -or $comboFinal.Count -gt 0) -and -not ($script:Awards.Enabled -and $script:GameOverDone)) {
         $files = @()
         $finalClip = $null
         foreach ($c in $script:LiveClips) {
@@ -2656,7 +2835,8 @@ function Get-SpotPlan {
         return $null
     }
 
-    $live = Get-LiveCandidate
+    $live = Get-LiveCandidate -NoBingo:$holdBingo
+    if (-not $holdBingo -and $null -ne $script:BreakInClip -and $script:BreakInClip.Slot -eq 'next') { $live = $script:BreakInClip }   # mid-song break-in: exactly this bingo clip
     $current = Get-FirstUnconsumed
     $g = Get-GuaranteePlan -Live $live
     if ($null -ne $g) { return $g }
@@ -2845,6 +3025,12 @@ function Apply-SpotPlan {
         'closing' { $script:ClosingDone = $true }
         'live' {
             $script:State.played_live = @($script:State.played_live) + $Plan.LiveName
+            if ($Plan.LiveSlot -eq 'next' -and (Test-BreakInEnabled)) {
+                # Jeff t400u: a bingo call never takes the place of a spot: the next board keeps its own pinned break and its clip.
+                $cur = Get-FirstUnconsumed
+                if ($null -ne $cur -and $cur.Kind -eq 'live') { Write-DjLog ("  bingo call {0}: board {1} keeps its own pinned break (bingo calls never take a spot's place)." -f $Plan.LiveName, $cur.Id) }
+                return
+            }
             $script:State.last_live_created = $Plan.LiveCreated
             if ($Plan.LiveSlot -eq 'next') {
                 $cur = Get-FirstUnconsumed
@@ -3540,7 +3726,8 @@ function Invoke-QuietPause {
 function Invoke-Spot {
     # $SongEndAt: estimated end of the current song when the spot starts early (track clock);
     # $Plan: a ready plan (stingers); otherwise the next spot is picked from the run of show.
-    param([string]$Reason, $SongEndAt = $null, $Plan = $null)
+    # -BreakIn: a bingo break-in (Jeff t399u/t401u): a bingo plan plays mid-song, ducked deeper than DuckLevel (never paused).
+    param([string]$Reason, $SongEndAt = $null, $Plan = $null, [switch]$BreakIn)
     $plan = $Plan
     if ($null -eq $plan) {
         try { $plan = Get-SpotPlan } catch { Write-DjLog ("Could not pick a spot: {0}" -f $_.Exception.Message) }
@@ -3558,6 +3745,18 @@ function Invoke-Spot {
         return
     }
     $isStinger = ($plan.Action -eq 'stinger')
+    $breakInBingo = $false
+    if ($BreakIn -and (Test-BingoPlan $plan)) {
+        # Jeff t399u/t401u: mid-song bingo: duck (the proven per-app volume duck; pause only if per-app volume fails), deeper
+        # than the usual duck, no update bed, music back up afterwards. The song's own pinned break still fires at its end.
+        $breakInBingo = $true
+        $plan.Mode = 'duck'; $plan.Bed = $false; $plan.Split = $false
+        $bd = [Math]::Max(0.05, [double]$script:Config.DuckLevel * [Math]::Pow(10.0, -[double]$script:BingoBreakIn.ExtraDuckDb / 20.0))
+        $plan | Add-Member -NotePropertyName DuckLevel -NotePropertyValue $bd -Force
+        $plan | Add-Member -NotePropertyName BreakIn -NotePropertyValue $true -Force
+        $plan.Label = ([string]$plan.Label) + ' [BREAK-IN]'
+        Write-DjLog ("  bingo break-in: music ducks {0:n0} dB below the usual {1:n0}% (to {2:n0}%), no bed; back up after the call." -f [double]$script:BingoBreakIn.ExtraDuckDb, (100.0 * [double]$script:Config.DuckLevel), (100.0 * $bd))
+    }
     $mode = Normalize-PlayMode ([string]$plan.Mode) (Get-DefaultPlayMode $plan.Action)
     $plan.Mode = $mode
     $early = ($null -ne $SongEndAt)
@@ -3841,6 +4040,7 @@ function Invoke-Spot {
         Stop-SpotWatch
     }
     Write-Telemetry -Kind 'spot_end' -Slot ([string]$(if ($plan.LiveSlot) { $plan.LiveSlot } elseif ($plan.CannedId -and -not $isStinger) { $plan.CannedId } else { '' })) -Detail (Limit-Text ("{0}: {1}; played={2}{3}" -f $spotKind, $plan.Label, $played, $(if (@($script:SpotClipLog).Count -gt 0) { '; clips=[' + (Get-ClipLogSummary) + ']' } else { '' })) 990)
+    $script:LastSpotEndAt = Get-Date
     if ($isStinger) {
         # Stingers ride between songs: no cadence reset, not counted as a spot.
         Set-Consumed $plan.CannedId
@@ -3850,10 +4050,15 @@ function Invoke-Spot {
         return
     }
     # Apply even on a playback error, so a broken file is not retried forever.
+    $prevLastPlayed = [string]$script:State.last_played
     try { Apply-SpotPlan $plan } catch { Write-DjLog ("State update failed: {0}" -f $_.Exception.Message) }
+    if ($breakInBingo) {
+        # Jeff t400u: a mid-song bingo does not sit between a pair (spot 14 -> S-JB) and does not move the gap rule or the pinned breaks.
+        $script:State.last_played = $prevLastPlayed
+    }
     $script:State.spots_played = [int]$script:State.spots_played + 1
     Save-State
-    Reset-Gap
+    if (-not $breakInBingo) { Reset-Gap }
     if (-not $played) { Write-DjLog "  (spot did not play cleanly; moving on)" }
     if ($plan.IsFinale) {
         Write-DjLog "Finale done. Autopilot stopping; the music keeps playing."
@@ -3864,7 +4069,7 @@ function Invoke-Spot {
         Write-DjLog "Sincere sign-off done. Next: advance to Silent Night (muted) and resume."
     } elseif ([bool]$plan.ChainNext -and $script:Running) {
         # Spot 10 guarantee (Jeff t279u): the 1st-bingo clip follows right away, then the normal 1st-bingo flow.
-        Invoke-Spot -Reason '1st bingo, right after the guaranteed spot'
+        Invoke-Spot -Reason '1st bingo, right after the guaranteed spot' -BreakIn:$BreakIn
     } else {
         Test-StopAfterLast
     }
@@ -4051,7 +4256,7 @@ function Get-SnSkipLead { param($Item) if ($null -ne $Item -and $null -ne $Item.
 
 function Get-PendingSn {
     # The SN item when it can still fire: not played, no finale, and the playing song is in the build stage.
-    if ($script:FinalFlag -or [bool]$script:State.finale_done) { return $null }
+    if ((Test-FinalActive) -or [bool]$script:State.finale_done) { return $null }
     foreach ($it in @($script:Show)) { if ($it.Kind -eq 'sn' -and -not (Test-Consumed $it.Id)) { return $it } }
     return $null
 }
@@ -4307,7 +4512,7 @@ function Test-SpotDue {
     # $AheadSeconds: evaluate the gap as it will be that many seconds from now (the song's end).
     param([double]$AheadSeconds = 0.0)
     $gap = (Get-GapMinutes) + ($AheadSeconds / 60.0)
-    if ($script:FinalFlag) { return ($gap -ge 0.5) }
+    if (Test-FinalActive) { return ($gap -ge 0.5) }
     if ($null -eq $script:LastSpotAt) {
         # First spot (welcome): at the first boundary, or after FirstSpotMaxWaitMinutes.
         if (-not [bool]$script:Config.FirstSpotOnFirstBoundary) { return $true }
@@ -5028,6 +5233,7 @@ function Invoke-ClosingAdvance {
 
 
 function Step-Autopilot {
+    $script:BingoHold = $false   # recomputed in the pre-end section (Step-BingoBreakIn) each iteration
     if (-not $script:SessionApiOk) {
         # TIME-ONLY: no track info at all. Space spots by the assumed song length.
         $script:Mode = 'timeonly'
@@ -5219,6 +5425,8 @@ function Step-Autopilot {
         }
     }
     if ($null -ne $remaining -and $null -eq $openerItem) {
+        # Bingo break-in (Jeff t399u/t400u/t401u): mid-song call, or hold the bingo off a pinned break (sets BingoHold).
+        if (Step-BingoBreakIn -Snap $snap -Remaining $remaining -Now $now) { return }
         $snPre = Get-PendingSn
         if ($null -ne $snPre -and $null -ne $snPre.From -and (Test-TrackMatch -Snap $snap -Trigger $snPre.From)) {
             $actual = $remaining - [double]$script:Config.SnDetectLagSeconds   # the clock starts at detection, which is late
@@ -5299,7 +5507,7 @@ function Step-Autopilot {
     # 4. Decide when to fire.
     if (-not $snap.Present) {
         # API works but the browser session is gone: no music to pause. Avoid long silence.
-        if ((Get-GapMinutes) -ge [double]$script:Config.MaxGapMinutes -or $null -eq $script:LastSpotAt -or $script:FinalFlag) {
+        if ((Get-GapMinutes) -ge [double]$script:Config.MaxGapMinutes -or $null -eq $script:LastSpotAt -or (Test-FinalActive)) {
             Invoke-Spot -Reason 'no browser session'
         }
         return
@@ -5327,7 +5535,7 @@ function Step-Autopilot {
         Invoke-Spot -Reason 'max gap reached, no boundary in time'
         return
     }
-    if ($script:FinalFlag -and ($now - $script:DueSince).TotalSeconds -ge [int]$script:Config.MaxBoundaryWaitSeconds) {
+    if ((Test-FinalActive) -and ($now - $script:DueSince).TotalSeconds -ge [int]$script:Config.MaxBoundaryWaitSeconds) {
         Invoke-Spot -Reason 'finale, no boundary in time'
     }
 }

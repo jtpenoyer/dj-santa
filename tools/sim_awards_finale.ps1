@@ -24,6 +24,7 @@
     pwsh -NoProfile -File tools/sim_pair.ps1 -Case late -Live14
 #>
 param(
+    [switch]$NoBreakIn,             # Jeff t400u: bingo break-in off (bingo_break_in.enabled = false: the old wait-for-a-break timing)
     [ValidateSet('third', 'afterpair')]
     [string]$Case = 'third',
     [switch]$DryRunList,          # Jeff t357u: run the DRY-RUN list (helper/run-of-show.dryrun.json), e.g. to test the pair catch-up in the dry run
@@ -89,6 +90,10 @@ $cfg | Add-Member -Force NoteProperty LogDir "$work/logs"
 $cfg | Add-Member -Force NoteProperty PollIntervalMilliseconds ([int]$PollMs)
 $cfg | Add-Member -Force NoteProperty DryRunStartTitle "It's The Most Wonderful"
 $cfg | Add-Member -Force NoteProperty DryRunStartArtist 'Thomas Rhett'
+if ($NoBreakIn) {   # Jeff t400u
+    $nbP = "$work/repo/helper/run-of-show.json"; $nbJ = Get-Content $nbP -Raw | ConvertFrom-Json
+    if ($nbJ.PSObject.Properties.Name -contains 'bingo_break_in') { $nbJ.bingo_break_in.enabled = $false; $nbJ | ConvertTo-Json -Depth 32 | Set-Content $nbP }
+}
 $cfg | Add-Member -Force NoteProperty RunOfShowPath 'run-of-show.json'
 $cfg | ConvertTo-Json -Depth 5 | Set-Content "$work/config.json"
 $EventKey = [string]$cfg.EventKey
@@ -546,9 +551,15 @@ else {
         $l14 = @($starts | Where-Object { $_.Name -eq 'spot-14-leadin.mp3' })
         $jb = @($starts | Where-Object { $_.Name -eq 'stinger-jingle-bell-rock.mp3' })
         if ($l14.Count -ne 1) { $fail += "spot 14 lead-in played $($l14.Count) times (want 1)" }
+        # Jeff t401u: when the pair's pinned breaks already passed in this pass, the PAIR SAFETY NET plays spot 14 at the next
+        # break and S-JB at the break after it (the finale never stalls more than one song) instead of waiting for the next pass.
+        $pairNet = [bool](@($lgAll | Where-Object { $_ -match 'PAIR SAFETY NET: ' }).Count)
+        if ($pairNet) { "  pair safety net used: spot 14 on '{0}', S-JB on '{1}'" -f $(if ($l14.Count) { $l14[0].Song } else { '-' }), $(if ($jb.Count) { $jb[0].Song } else { '-' }) }
+        if ($l14.Count -ne 1) { }
+        elseif ($pairNet) { if ($jb.Count -eq 1 -and $jb[0].Ix -ne ($l14[0].Ix + 1)) { $fail += "safety net: S-JB not at the break right after spot 14's (songs $($l14[0].Ix) / $($jb[0].Ix))" } }
         elseif ($l14[0].Song -notlike 'Carol Of The Bells*') { $fail += "spot 14 lead-in on '$($l14[0].Song)'" }
         if ($jb.Count -ne 1) { $fail += "S-JB played $($jb.Count) times (want 1)" }
-        elseif ($jb[0].Song -notlike 'Dance of the Sugar Plum*') { $fail += "S-JB on '$($jb[0].Song)'" }
+        elseif (-not $pairNet -and $jb[0].Song -notlike 'Dance of the Sugar Plum*') { $fail += "S-JB on '$($jb[0].Song)'" }
         $between = @($after | Where-Object { $_.Name -ne 'spot-14-leadin.mp3' -and $_.Name -ne 'stinger-jingle-bell-rock.mp3' -and $_.Name -notlike 'santa-*' -and $_.Name -notlike 'signoff-*' -and $_.Name -notlike 'encore*' })
         if ($between.Count) { $fail += ("unexpected voices after the 3rd tail: {0}" -f (($between | ForEach-Object { $_.Name }) -join ', ')) }
         if (@($starts | Where-Object { $_.Name -like 'missed-update-*' }).Count) { $fail += 'a missed-update stand-in played after the game was over' }

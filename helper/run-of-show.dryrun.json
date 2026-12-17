@@ -351,6 +351,15 @@
     "third": "clips/final/bingo-3rd-tail.mp3",
     "join_ms": 400
   },
+  "bingo_break_in": {
+    "_comment": "Jeff t399u/t400u/t401u (Dec 16 rehearsal): a bingo call (slot next, combined, or slot 15 / game over) breaks into the playing song as soon as it is playable when more than min_remaining_seconds of the song are left (duration table; when a pinned spot or stinger owns the song's end, also enough room for the whole call before that spot starts). The music ducks extra_duck_db below the usual DuckLevel (never paused, no update bed) and comes back up after the call; the song's own pinned break still fires. With less left: if nothing is pinned at the song's end the bingo takes that break as before; if a pinned spot or stinger owns it, that plays untouched and the bingo breaks in next_song_offset_seconds into the next song. Bingo calls never take the place of a pinned spot or stinger. min_seconds_after_spot: never right on top of another spot. enabled false = old behaviour (wait for a song break).",
+    "enabled": true,
+    "min_remaining_seconds": 40,
+    "next_song_offset_seconds": 20,
+    "extra_duck_db": 6,
+    "min_seconds_after_spot": 4,
+    "owned_end_margin_seconds": 8
+  },
   "awards": {
     "_comment": "Jeff t330u (Dec 15): no hotkeys. After the 3rd-bingo prefix + recorded tail the helper jumps (muted Next presses) to jump_to; the awards songs play with no clips. Jeff t336u: santa_cue fires at at_seconds into Santa Baby (Galactic Groove): duck to duck_level, santa_file, gap_ms, then finale.reaction; then fade and pause, sincere sign-off (finale.signoff) over the goodbye bed, muted Next to closing_song (Josh Garrels Silent Night), resume. When last_song ends the encore (finale.encore, if recorded) plays and the autopilot stops.",
     "enabled": true,

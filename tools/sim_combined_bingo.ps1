@@ -21,6 +21,7 @@
     pwsh -NoProfile -File tools/sim_pair.ps1 -Case late -Live14
 #>
 param(
+    [switch]$NoBreakIn,             # Jeff t400u: bingo break-in off (bingo_break_in.enabled = false: the old wait-for-a-break timing)
     [ValidateSet('nominal', 'late', 'early', 'skipcarol', 'third')]
     [string]$Case = 'late',
     [switch]$NoTails,             # hide the tail files: prefixes play alone (missing-tail fallback)
@@ -70,6 +71,10 @@ $cfg | Add-Member -Force NoteProperty LogDir "$work/logs"
 $cfg | Add-Member -Force NoteProperty PollIntervalMilliseconds ([int]$PollMs)
 $cfg | Add-Member -Force NoteProperty DryRunStartTitle "It's The Most Wonderful"
 $cfg | Add-Member -Force NoteProperty DryRunStartArtist 'Thomas Rhett'
+if ($NoBreakIn) {   # Jeff t400u
+    $nbP = "$work/repo/helper/$rosName"; $nbJ = Get-Content $nbP -Raw | ConvertFrom-Json
+    if ($nbJ.PSObject.Properties.Name -contains 'bingo_break_in') { $nbJ.bingo_break_in.enabled = $false; $nbJ | ConvertTo-Json -Depth 32 | Set-Content $nbP }
+}
 $cfg | Add-Member -Force NoteProperty RunOfShowPath $rosName
 $cfg | ConvertTo-Json -Depth 5 | Set-Content "$work/config.json"
 $EventKey = [string]$cfg.EventKey
@@ -554,7 +559,9 @@ if ($Scenario2 -like 'misslot3*') {
     elseif ($thr -and (CountName $thr) -eq 1) {
         $t3 = @($starts | Where-Object { $_.Name -eq $thr })[0].At
         $lastPair = @($p14[0].At, $psj[0].At | Sort-Object)[-1]
-        if (($lastPair - $t3).TotalSeconds -gt 450) { $fail += ("pair finished {0:n0} s after the game over (want <= 450 s: no whole-loop stall)" -f ($lastPair - $t3).TotalSeconds) }
+        $t3v = @($starts | Where-Object { $_.Name -eq $thr })[0]
+        $onPins = ($p14[0].Slot -eq 33 -and $psj[0].Slot -eq 34 -and $p14[0].Pass -eq $t3v.Pass -and $t3v.Slot -lt 33)   # its breaks were still ahead in that pass
+        if (($lastPair - $t3).TotalSeconds -gt 450 -and -not $onPins) { $fail += ("pair finished {0:n0} s after the game over (want <= 450 s, or its own breaks later in the same pass: no whole-loop stall)" -f ($lastPair - $t3).TotalSeconds) }
         if ((NextAfter 'spot-14-leadin.mp3') -ne 'stinger-jingle-bell-rock.mp3') { $fail += "S-JB is not the next voice after spot 14 (next: $(NextAfter 'spot-14-leadin.mp3'))" }
     }
     if ($Scenario2 -eq 'misslot3re') {

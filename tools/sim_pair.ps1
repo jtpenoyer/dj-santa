@@ -21,6 +21,7 @@
     pwsh -NoProfile -File tools/sim_pair.ps1 -Case late -Live14
 #>
 param(
+    [switch]$NoBreakIn,             # Jeff t400u: bingo break-in off (bingo_break_in.enabled = false: the old wait-for-a-break timing)
     [ValidateSet('nominal', 'late', 'early', 'skipcarol', 'third')]
     [string]$Case = 'nominal',
     [switch]$Live14,               # publish a live clip for board 14 (default: lead-in + stand-in)
@@ -59,6 +60,10 @@ $cfg | Add-Member -Force NoteProperty LogDir "$work/logs"
 $cfg | Add-Member -Force NoteProperty PollIntervalMilliseconds ([int]$PollMs)
 $cfg | Add-Member -Force NoteProperty DryRunStartTitle "It's The Most Wonderful"
 $cfg | Add-Member -Force NoteProperty DryRunStartArtist 'Thomas Rhett'
+if ($NoBreakIn) {   # Jeff t400u
+    $nbP = "$work/repo/helper/run-of-show.json"; $nbJ = Get-Content $nbP -Raw | ConvertFrom-Json
+    if ($nbJ.PSObject.Properties.Name -contains 'bingo_break_in') { $nbJ.bingo_break_in.enabled = $false; $nbJ | ConvertTo-Json -Depth 32 | Set-Content $nbP }
+}
 $cfg | Add-Member -Force NoteProperty RunOfShowPath 'run-of-show.json'
 $cfg | ConvertTo-Json -Depth 5 | Set-Content "$work/config.json"
 $EventKey = [string]$cfg.EventKey
@@ -433,6 +438,11 @@ if ($jb.Count -eq 1 -and $l14.Count -eq 1) {
     # spot 14's board = its lead-in plus the live clip / stand-in that follows; S-JB must be the very next voice after that
     $last = $ix14
     while (($last + 1) -lt $starts.Count -and ($starts[$last + 1].Name -eq 'evergreen-snowmen.mp3' -or $starts[$last + 1].Name -like '14-*')) { $last++ }
+    # Jeff t400u: a bingo that broke in mid-song (ducked, 20 s or more into a song) between the two pinned breaks does not
+    # break the pair: S-JB is still the next spot at a break.
+    $bi = 0
+    while (($last + 1) -lt $ixJb -and ($starts[$last + 1].Name -match '^(next-|15-|bingo-(1st|3rd)-tail)') -and $starts[$last + 1].Music -eq 'Playing') { $last++; $bi++ }
+    if ($bi) { "  pair: $bi bingo break-in voice(s) between spot 14 and S-JB (mid-song, not at a break)" }
     if ($ixJb -ne $last + 1) { $fails.Add("S-JB is voice #$ixJb but spot 14's board ends at voice #$last (not back to back)") }
     if ($l14[0].Song -notlike 'Carol Of The Bells*') { $fails.Add("spot 14 started on '$($l14[0].Song)' (want the cyberpunk Carol)") }
     if ($jb[0].Song -notlike 'Dance of the Sugar Plum*') { $fails.Add("S-JB started on '$($jb[0].Song)' (want the Sugar Plum Fairy)") }
