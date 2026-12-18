@@ -523,7 +523,7 @@ if ($FinScenario -in @('off', 'night')) {
     $reE = LgIx 'clip done: signoff-chimney-reaction'; $x1 = $seq['crossfade 1 start (goodbye bed in)']
     if ($reE -ge 0 -and $x1 -ge 0) { $d = LgDiff $x1 $reE; "  crossfade 1 starts {0:n2} s before the reaction ends (want about 0.4)" -f $d; if ($d -lt 0.1 -or $d -gt 0.8) { $fail += ("crossfade 1 starts {0:n2} s before the reaction end" -f $d) } }
     if ($x1 -ge 0 -and $seq['sign-off'] -ge 0) { $d = LgDiff $x1 $seq['sign-off']; "  sign-off starts {0:n2} s after crossfade 1 starts (want about 1.5)" -f $d; if ($d -lt 1.2 -or $d -gt 2.0) { $fail += ("sign-off starts {0:n2} s into crossfade 1" -f $d) } }
-    if ($seq['crossfade 2 (Silent Night up, bed out)'] -ge 0 -and $seq['sign-off end'] -ge 0) { $d = LgDiff $seq['crossfade 2 (Silent Night up, bed out)'] $seq['sign-off end']; "  Silent Night comes up {0:n2} s before the sign-off ends (want about 5.5)" -f $d; if ($d -lt 4.8 -or $d -gt 6.2) { $fail += ("crossfade 2 starts {0:n2} s before the sign-off end" -f $d) } }
+    if ($seq['crossfade 2 (Silent Night up, bed out)'] -ge 0 -and $seq['sign-off end'] -ge 0) { $d = LgDiff $seq['crossfade 2 (Silent Night up, bed out)'] $seq['sign-off end']; "  Silent Night comes up {0:n2} s before the sign-off ends (want about 2.0, Jeff t405u)" -f $d; if ($d -lt 1.5 -or $d -gt 2.6) { $fail += ("crossfade 2 starts {0:n2} s before the sign-off end" -f $d) } }
     if (@($lg | Where-Object { $_ -match '\[music\] PAUSED|pause before the sign-off' }).Count) { }
     if ($lg | Where-Object { $_ -match 'AWARDS JUMP' }) { $fail += 'an awards jump happened (should not in the finale test)' }
     if ($script:Running) { $fail += 'autopilot still running at the end (should stop after the encore)' }

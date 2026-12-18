@@ -1,6 +1,7 @@
-"""Config tests for the spot 14 + S-JB pair guarantee (Jeff t296u): the night list and the generated dry-run list keep
-the pair coherent (S-JB only after spot 14, spot 14 never dropped by first_pass_only, the two breaks back to back, no other
-spot on spot 14's break), and every recorded lead-in/stinger file the lists name exists."""
+"""Config tests for the spot 14 + S-JB pair guarantee (Jeff t296u; loosened Dec 17, 2026, story map confirmed t420u): the night
+list and the generated dry-run list keep the pair coherent (S-JB only after spot 14 has played, any time after it, spot 14 never
+dropped by first_pass_only, spot 14's break before S-JB's, no other spot on spot 14's break), spots 11-14 and OT1-OT4 sit on the
+confirmed story-map breaks, and every recorded lead-in/stinger file the lists name exists."""
 import json
 import unittest
 from pathlib import Path
@@ -31,7 +32,7 @@ class PairTests(unittest.TestCase):
             self.assertEqual(st['S-JB'].get('after'), '14')
             it = items['14']
             self.assertEqual(it.get('pair'), 'S-JB')
-            self.assertEqual(it.get('on_miss'), 'wait')
+            self.assertNotEqual(it.get('on_miss'), 'wait')   # loosened: spot 14 no longer waits for a back-to-back pair
             self.assertNotIn('first_pass_only', it)   # would drop spot 14 after one pass and strand S-JB
 
     def test_breaks_are_back_to_back(self):
@@ -40,7 +41,7 @@ class PairTests(unittest.TestCase):
         st = {s['id']: s for s in ros['stingers']}
         (b14,) = items['14']['breaks']
         to14 = slot_of(b14['to']); from_jb = slot_of(st['S-JB']['break']['from'])
-        self.assertEqual(to14, from_jb)                         # spot 14 lands on the song S-JB leaves
+        self.assertLess(to14[0], from_jb[0])                    # spot 14 lands before the song S-JB leaves (any time after)
         self.assertEqual(slot_of(st['S-JB']['break']['to']), [from_jb[0] + 1])
         self.assertEqual(slot_of(b14['from']), [to14[0] - 1])
 
@@ -53,10 +54,20 @@ class PairTests(unittest.TestCase):
             for b in it.get('breaks', []):
                 self.assertNotEqual(slot_of(b['from']), b14, f"spot {it['id']} shares spot 14's break")
 
-    def test_spot_12_has_break_after_the_jump(self):
-        items = {i['id']: i for i in self.lists()[0]['items']}
-        froms = [slot_of(b['from'])[0] for b in items['12']['breaks']]
-        self.assertEqual(froms, [28, 32])                       # A (late bingo) and Last Christmas into the Carol (after the jump)
+    def test_story_map_pins_dec_17(self):
+        # Story map confirmed Dec 17, 2026 (Jeff t420u).
+        want = {'11': [24], '12': [25], '13': [27], '14': [28], 'OT1': [29], 'OT2': [30], 'OT3': [31], 'OT4': [32]}
+        for ros in self.lists():
+            items = {i['id']: i for i in ros['items']}
+            for k, slots in want.items():
+                if k not in items:
+                    continue                                   # the dry-run list leaves OT1-OT4 out
+                self.assertEqual([slot_of(b['from'])[0] for b in items[k]['breaks']], slots, k)
+            for k in ('13', '14'):
+                self.assertNotIn(items[k].get('on_miss'), ('skip', 'wait'), k)   # core spots are never dropped
+        night = json.loads((REPO / 'helper/run-of-show.json').read_text(encoding='utf-8'))
+        ids = [i['id'] for i in night['items']]
+        self.assertEqual(ids[ids.index('10'):], ['10', '11', '12', '13', '14', 'OT1', 'OT2', 'OT3', 'OT4'])
 
     def test_recorded_files_exist(self):
         for ros in self.lists():

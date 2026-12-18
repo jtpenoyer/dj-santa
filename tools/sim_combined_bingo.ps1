@@ -114,7 +114,8 @@ $tbl = (Get-Content (Join-Path $repoSrc 'helper/track-durations.json') -Raw | Co
 $script:Playlist = @()
 # Night playlist from Thomas Rhett (slot 23). The 1st bingo is modelled by dropping the songs it jumps over; the final segment
 # (slots 32-35) is appended once more as a repeat pass, then the awards songs.
-$dropList = switch ($Case) { 'nominal' { @(28, 29, 30, 31) } 'early' { @(25, 26, 27, 28, 29, 30, 31) } 'skipcarol' { @(28, 29, 30, 31) } 'third' { @(28, 29, 30, 31) } default { @() } }
+# Dec 17, 2026 (Jeff t422u): there is NO 1st-bingo jump (the only jump is after the 3rd/final bingo, to Santa Tell Me), so no songs are dropped.
+$dropList = @()
 $slotOrder = @(23..35) + @(32..35) + @(36..37)
 $script:Playlist = @()
 $passNo = 1; $prev = 0

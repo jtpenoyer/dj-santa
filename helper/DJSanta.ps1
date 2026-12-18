@@ -1335,7 +1335,7 @@ function Read-RunOfShow {
         if ($it.AnyBreak) { Write-DjLog ("  spot {0} fires at the next song break once {1} songs have played since the last spot" -f $it.Id, $it.MinSongs) }
         if ($it.Kind -eq 'sn') { Write-DjLog ("  {0}: SN sequence into {1}: {2} then {3}; SN-A {4:n1} s before the end of the song before it" -f $it.Id, (Get-SongLabel $it.Song), $it.SnA, $it.SnB, [double]$script:Config.SnAEarlySeconds) }
         if ($it.BeforeFirstBingo) { Write-DjLog ("  spot {0} is guaranteed: if the 1st bingo comes first, it plays right before the 1st-bingo clip" -f $it.Id) }
-        if ($it.Pair) { Write-DjLog ("  spot {0} is paired with stinger {1}: once per night, back to back (the stinger plays only right after it; a missed break waits for the next pass)" -f $it.Id, $it.Pair) }
+        if ($it.Pair) { Write-DjLog ("  spot {0} is paired with stinger {1}: once per night (the stinger plays at its own break any time after it has played)" -f $it.Id, $it.Pair) }
         if ($it.LeadIn) { Write-DjLog ("  spot {0} is a split live board: lead-in {1}, stand-in {2}, bed {3}" -f $it.Id, $it.LeadIn, $(if ($it.StandIn) { $it.StandIn } else { '(none)' }), $it.Bed) }
     }
     foreach ($st in $stingers) {
@@ -1431,7 +1431,7 @@ function New-State {
         spare_index        = 0
         spots_played       = 0
         finale_done        = $false
-        last_played        = ''     # id of the last spot/stinger played (pair gate: S-JB only right after spot 14)
+        last_played        = ''     # id of the last spot/stinger played (a mid-song bingo break-in does not change it)
         missed_next        = 0      # Jeff t349u: next missed-update stand-in in the 1-2-3 rotation
         missed_last        = ''     # ... and the file played last time (no back-to-back repeat when another exists)
         updated            = [DateTimeOffset]::Now.ToString('o')
@@ -2034,12 +2034,13 @@ function Get-EarlyLeadSeconds {
 }
 
 function Test-StingerGate {
-    # Pair guarantee (Jeff t296u): a stinger with 'after' (S-JB after spot 14) is armed only when that item was the last
-    # spot or stinger played, i.e. it plays directly after it. Not armed: it stays pending (not consumed) and waits
-    # for its break on a later pass of the final segment.
+    # Pair guarantee (Jeff t296u): a stinger with 'after' (S-JB after spot 14) is armed only once that item has played.
+    # Loosened Dec 17, 2026 (story map confirmed, Jeff t420u): it no longer has to be the very next spot/stinger after it
+    # (OT filler may play in between). Not armed: it stays pending (not consumed) and waits for its break on a later pass.
     param($St)
     if (-not $St.After) { return $true }
-    return ([string]$script:State.last_played -eq [string]$St.After)
+    # Loosened Dec 17, 2026 (story map confirmed, Jeff t420u): any time AFTER that item has played, not only right after it.
+    return (Test-Consumed ([string]$St.After))
 }
 
 function Get-DueStinger {

@@ -24,12 +24,12 @@ In playlist order (starting on Somewhere in My Memory, slot 2):
 | 15 | S-GR stinger | `clips/final/stinger-grinch.mp3` | Sleigh Ride → You're A Mean One Mr. Grinch! |
 | 16 | SN sequence (SN-A, hold, SN-B, skip) | `clips/final/sn-a.mp3`, `clips/final/sn-b.mp3` | Jeff t284u: SN-A starts 5.0 s before the Grinch ends, over the update bed; Silent Night is held at its start so SN-A's speech ends at SN + 2.0 s; the SN-B scratch onset cuts Silent Night at SN + 15.0 s (bed under SN-B); Next lands right after SN-B's last word; Nuttin' detected → SN-B and bed hard-cut |
 | 17 | Spot 10 (Top Gun) | `clips/show/10-evergreen-maverick.mp3` | Nuttin' → It's The Most Wonderful Time; re-pinned Dec 16, 2026 (was Bieber Santa Claus → Feliz Navidad); or earlier, right before the 1st-bingo clip (spot 10 guarantee) |
-| 18 | Spot 11 split live board | lead-in `clips/final/spot-11-leadin.mp3` | Here Comes Santa Claus → Rudolph (Ben Rector) |
-| 19 | S-BS stinger (after spot 10 in time order; fires at Thomas Rhett → Bieber) | `clips/final/stinger-bieber-santa.mp3` | Thomas Rhett → Bieber Santa Claus Is Coming To Town |
-| 20 | Spot 12 (flyby / Tinsel, stereo, take 3) | `clips/final/spot-12-pattern-full.mp3` | break A: Egzod's Carol of the Bells → Kelly Clarkson (no 1st bingo in the dry run, so the late-bingo break fires) |
-| 21 | Spot 13 split live board (take 2, FINAL) | lead-in `clips/final/spot-13-leadin.mp3` | Heatmiser → A Mad Russian's Christmas |
-| 22 | Spot 14 split live board (pair, first half) | lead-in `clips/final/spot-14-leadin.mp3` | cyberpunk Carol of the Bells → Dance of the Sugar Plum Fairy |
-| 23 | S-JB stinger (pair, second half; only right after spot 14) | `clips/final/stinger-jingle-bell-rock.mp3` | Sugar Plum → Jingle Bell Rock (Deep House) |
+| 18 | S-BS stinger | `clips/final/stinger-bieber-santa.mp3` | Thomas Rhett → Bieber Santa Claus Is Coming To Town |
+| 19 | Spot 11 split live board | lead-in `clips/final/spot-11-leadin.mp3` | Bieber Santa Claus Is Coming To Town → Feliz Navidad; re-pinned Dec 17, 2026 (story map, Jeff t420u) |
+| 20 | Spot 12 (flyby / Tinsel, stereo, take 3) | `clips/final/spot-12-pattern-full.mp3` | Feliz Navidad → Here Comes Santa Claus; re-pinned Dec 17, 2026, single pin (break C backup dropped) |
+| 21 | Spot 13 split live board (take 2, FINAL) | lead-in `clips/final/spot-13-leadin.mp3` | Ben Rector Rudolph → Egzod's Carol of the Bells; re-pinned Dec 17, 2026 |
+| 22 | Spot 14 split live board | lead-in `clips/final/spot-14-leadin.mp3` | Egzod's Carol of the Bells → Kelly Clarkson Underneath the Tree; re-pinned Dec 17, 2026 |
+| 23 | S-JB stinger (any time after spot 14) | `clips/final/stinger-jingle-bell-rock.mp3` | Sugar Plum → Jingle Bell Rock (Deep House); pair rule loosened Dec 17, 2026 |
 
 Runtime: about 1:35 from Go Live on Somewhere in My Memory (sim, Dec 11 night; it was about 1:08 when spot 11 was the last clip). In the sim: S-BS at 0:58:01, spot 10 1:01:37, spot 11 1:07:36, spot 12 1:13:21, spot 13 1:21:01, spot 14 1:31:46, S-JB 1:34:46, and the autopilot stops at 1:35:01 right after S-JB (during Dance of the Sugar Plum Fairy going into Jingle Bell Rock). The music keeps playing. A real run with Apple Music's gaps and the live boards takes a little longer.
 

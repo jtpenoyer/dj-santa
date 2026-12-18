@@ -133,7 +133,8 @@ $tbl = (Get-Content (Join-Path $repoSrc 'helper/track-durations.json') -Raw | Co
 $script:Playlist = @()
 # Night playlist from Thomas Rhett (slot 23). The 1st bingo is modelled by dropping the songs it jumps over; the final segment
 # (slots 32-35) is appended once more as a repeat pass, then the awards songs.
-$dropList = switch ($Case) { 'nominal' { @(28, 29, 30, 31) } 'early' { @(25, 26, 27, 28, 29, 30, 31) } 'skipcarol' { @(28, 29, 30, 31) } 'third' { @(28, 29, 30, 31) } default { @() } }
+# Dec 17, 2026 (Jeff t422u): there is NO 1st-bingo jump (the only jump is after the 3rd/final bingo, to Santa Tell Me), so no songs are dropped.
+$dropList = @()
 $slotOrder = @(23..35) + @(32..35) + @(36..48) + @(48)   # through the awards, closing set and Hosanna (+ a sentinel)
 $script:Playlist = @()
 $passNo = 1; $prev = 0
@@ -472,9 +473,12 @@ else {
     $wantV = @('santa-chimney.mp3', 'signoff-chimney-reaction.mp3', 'signoff-sincere.mp3')
     $lgAll = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue)
     $catchup = [bool](@($lgAll | Where-Object { $_ -match '3RD BINGO before the spot 14 \+ S-JB pair' }).Count)
+    # Dec 17, 2026 pins: spot 14 plays at Egzod's Carol -> Underneath, well before the Sugar Plum Fairy, so a 3rd bingo
+    # inside the Sugar Plum finds spot 14 already played and only S-JB still owed.
+    $c14Before = [bool](@($lgAll | Where-Object { $_ -match '3RD BINGO before the spot 14 \+ S-JB pair \(spot 14 played: True' }).Count)
     if ($catchup) {
         # Jeff t357u: 3rd bingo before the pair -> 3rd tail, spot 14 lead-in only, S-JB, then the awards
-        $wantV = @('spot-14-leadin.mp3', 'stinger-jingle-bell-rock.mp3') + $wantV
+        if ($c14Before) { $wantV = @('stinger-jingle-bell-rock.mp3') + $wantV } else { $wantV = @('spot-14-leadin.mp3', 'stinger-jingle-bell-rock.mp3') + $wantV }
         "  PAIR CATCH-UP (Jeff t357u): the 3rd bingo landed before the pair; expecting tail -> spot 14 lead-in -> S-JB -> awards"
     }
     $wantV += $(if ($Encore) { 'encore-SIM-DUMMY.mp3' } else { 'encore.mp3' })   # Jeff's encore (t341u); -Encore swaps in a dummy
@@ -511,9 +515,11 @@ else {
     if ($NoTails) { $iTailL = LgIx 'SPOT .*GAME OVER' }
     $seq = [ordered]@{}
     $seq['3rd tail end'] = $iTailL
-    if ($catchup) {
+    if ($catchup -and -not $c14Before) {
         $seq['spot 14 lead-in after the 3rd tail'] = LgIx 'playing spot-14-leadin\.mp3'
         $seq['S-JB after the spot 14 lead-in'] = LgIx 'playing stinger-jingle-bell-rock\.mp3'
+    } elseif ($catchup) {
+        $seq['S-JB after the 3rd tail (spot 14 already played)'] = LgIx 'playing stinger-jingle-bell-rock\.mp3'
     }
     $seq['awards jump'] = LgIx 'AWARDS JUMP: (from|already on)'
     $seq['Santa clip'] = LgIx 'clip start: santa-chimney'
@@ -545,8 +551,8 @@ else {
         if ($d -lt 1.2 -or $d -gt 2.0) { $fail += ("sign-off starts {0:n2} s into crossfade 1" -f $d) } }
     $x2 = $seq['crossfade 2 (Silent Night up, bed out)']; $sgE = $seq['sign-off end']
     if ($x2 -ge 0 -and $sgE -ge 0) { $d = ((LgT $lgAll[$sgE]) - (LgT $lgAll[$x2])).TotalSeconds; if ($d -lt 0) { $d += 86400 }
-        "  Silent Night comes up {0:n2} s before the sign-off ends (want about 5.5)" -f $d
-        if ($d -lt 4.8 -or $d -gt 6.2) { $fail += ("crossfade 2 starts {0:n2} s before the sign-off end" -f $d) } }
+        "  Silent Night comes up {0:n2} s before the sign-off ends (want about 2.0; Jeff t405u: crossfade starts 2 s before the sign-off end)" -f $d
+        if ($d -lt 1.5 -or $d -gt 2.6) { $fail += ("crossfade 2 starts {0:n2} s before the sign-off end" -f $d) } }
     if ($catchup) {
         $l14 = @($starts | Where-Object { $_.Name -eq 'spot-14-leadin.mp3' })
         $jb = @($starts | Where-Object { $_.Name -eq 'stinger-jingle-bell-rock.mp3' })
@@ -563,7 +569,7 @@ else {
         $between = @($after | Where-Object { $_.Name -ne 'spot-14-leadin.mp3' -and $_.Name -ne 'stinger-jingle-bell-rock.mp3' -and $_.Name -notlike 'santa-*' -and $_.Name -notlike 'signoff-*' -and $_.Name -notlike 'encore*' })
         if ($between.Count) { $fail += ("unexpected voices after the 3rd tail: {0}" -f (($between | ForEach-Object { $_.Name }) -join ', ')) }
         if (@($starts | Where-Object { $_.Name -like 'missed-update-*' }).Count) { $fail += 'a missed-update stand-in played after the game was over' }
-        if (-not (@($lgAll | Where-Object { $_ -match 'PAIR AFTER 3RD BINGO: spot 14 lead-in only' }).Count)) { $fail += 'no lead-in-only log for the catch-up spot 14' }
+        if (-not $c14Before -and -not (@($lgAll | Where-Object { $_ -match 'PAIR AFTER 3RD BINGO: spot 14 lead-in only' }).Count)) { $fail += 'no lead-in-only log for the catch-up spot 14' }
     } elseif (@($starts | Where-Object { $_.Name -eq 'spot-14-leadin.mp3' }).Count -ne 1) { $fail += 'spot 14 lead-in did not play exactly once' }
     # songs from the awards jump to Hosanna
     $aw = @(); $seenJump = $false

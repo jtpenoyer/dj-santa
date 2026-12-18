@@ -9,8 +9,9 @@
       - the 'from' and 'to' songs each match exactly ONE table slot (no ambiguous Deck the Halls / Carol of the Bells),
       - 'to' is the very next table slot after 'from' (a real song break),
       - no two items (spots and stingers) share the same break, and no stinger shares a break with a spot,
-      - a stinger with 'after' (S-JB after spot 14) is a real pair: the spot's break lands on the slot the stinger leaves,
-        the spot is on_miss 'wait' and not first_pass_only, and the spot names the stinger in 'pair'.
+      - a stinger with 'after' (S-JB after spot 14) is a real pair: the spot's break comes before the break the stinger
+        leaves (loosened Dec 17, 2026: any time after, not back to back), the spot is not first_pass_only, and the spot
+        names the stinger in 'pair'.
     Prints the break map (item -> from-song -> to-song, with the nominal fire time offset into the 'from' song).
     Exit code 1 on any problem.
 
@@ -95,7 +96,7 @@ foreach ($r in $rows) {
     } else { $seen[$k] = $r }
 }
 
-# Pair guarantee (Jeff t296u): a stinger with 'after' plays only directly after that spot (S-JB after spot 14).
+# Pair guarantee (Jeff t296u; loosened Dec 17, 2026): a stinger with 'after' plays only after that spot has played (S-JB after spot 14).
 foreach ($s in @(Get-Prop $raw 'stingers' @())) {
     $after = [string](Get-Prop $s 'after' '')
     if (-not $after) { continue }
@@ -105,14 +106,15 @@ foreach ($s in @(Get-Prop $raw 'stingers' @())) {
     if ($null -eq $host14) { Bad ("stinger {0}: 'after' item {1} is not in the list" -f $s.id, $after); continue }
     if ([string](Get-Prop $host14 'pair' '') -ne [string]$s.id) { Bad ("spot {0}: needs pair = {1} (the stinger that follows it)" -f $after, $s.id) }
     if ([bool](Get-Prop $host14 'first_pass_only' $false)) { Bad ("spot {0}: first_pass_only would drop the spot (and with it the pair) after one pass; the pair must stay pending" -f $after) }
-    if ([string](Get-Prop $host14 'on_miss' '') -ne 'wait') { Bad ("spot {0}: on_miss must be 'wait' (a missed break must not fire the spot at some other break, apart from its stinger)" -f $after) }
     $sf = Find-Slots $sb.from
     if (@($sf).Count -ne 1) { continue }
     foreach ($b in @(Get-Prop $host14 'breaks' @())) {
         $bt = Find-Slots $b.to
-        if (@($bt).Count -eq 1 -and [int]$bt[0].Slot -ne [int]$sf[0].Slot) { Bad ("pair {0}/{1}: spot break lands on slot {2} but the stinger leaves slot {3} (not back to back)" -f $after, $s.id, $bt[0].Slot, $sf[0].Slot) }
+        # Loosened Dec 17, 2026 (story map confirmed, Jeff t420u): S-JB plays any time after spot 14, so the spot's break
+        # only has to come BEFORE the break the stinger leaves (no longer back to back).
+        if (@($bt).Count -eq 1 -and [int]$bt[0].Slot -gt [int]$sf[0].Slot) { Bad ("pair {0}/{1}: spot break lands on slot {2}, after the stinger leaves slot {3} (the stinger must come after the spot)" -f $after, $s.id, $bt[0].Slot, $sf[0].Slot) }
     }
-    Write-Host ("  pair OK: spot {0} (break into slot {1}) then stinger {2} (leaves slot {1})" -f $after, $sf[0].Slot, $s.id) -ForegroundColor Green
+    Write-Host ("  pair OK: spot {0} then, any time after it, stinger {2} (leaves slot {1})" -f $after, $sf[0].Slot, $s.id) -ForegroundColor Green
 }
 
 Write-Host ""

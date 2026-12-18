@@ -361,7 +361,7 @@ $script:LoopLastSync = $script:Now; $script:LoopLastStatus = $script:Now
 $hasLoopFn = [bool](Get-Command Invoke-LoopIteration -ErrorAction SilentlyContinue)
 $liveList = @($LiveSlots.Split(',') | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 # Each live clip is published shortly before its own board (a newer later-slot clip would supersede earlier ones).
-$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'All I Want For Christmas*'; '09' = 'NUTCRACKER MARCH*'; '11' = 'Here Comes Santa Claus*' }
+$publishSong = @{ '03' = 'Run Run Rudolph*'; '05' = 'I Saw Three Ships*'; '07' = 'All I Want For Christmas*'; '09' = 'NUTCRACKER MARCH*'; '11' = 'Santa Claus Is Coming To Town*'; '13' = 'Rudolph the Red-Nosed*'; '14' = 'Carol of the Bells (Egzod*' }
 if ($BingoEarly) { $liveList += 'next'; $publishSong['next'] = "It's The Most Wonderful*" }
 $publishedSlots = @{}
 Sync-LiveClips
@@ -423,10 +423,12 @@ M 'sn-a.mp3' '*Grinch*' 20; M 'sn-b.mp3' 'Silent Night*' 20
 M '10-evergreen-maverick.mp3' "I'm Getting Nuttin*" 22
 M 'stinger-bieber-santa.mp3' "It's The Most Wonderful*" 23
 if ($BingoEarly) { M 'next-*' '' 23 }
-else { Board '11' 'spot-11-leadin.mp3' 'Here Comes Santa Claus*' 26
-    # No 1st bingo in the dry run: spot 12 takes its break A, spot 13 its board, then the pair (spot 14 then S-JB, Jeff t296u).
-    M '12-evergreen-pattern-full.mp3' 'Carol of the Bells (Egzod*' 28; Board '13' 'spot-13-leadin.mp3' 'Heatmiser*' 30
-    Board '14' 'spot-14-leadin.mp3' 'Carol Of The Bells*' 33; M 'stinger-jingle-bell-rock.mp3' 'Dance of the Sugar Plum*' 34
+else {
+    # Dec 17, 2026 pins (story map, Jeff t420u): 11 Bieber -> Feliz, 12 Feliz -> Here Comes, 13 Ben Rector -> Egzod Carol,
+    # 14 Egzod Carol -> Underneath, then S-JB at the Sugar Plum (any time after spot 14).
+    Board '11' 'spot-11-leadin.mp3' 'Santa Claus Is Coming To Town*' 24; M '12-evergreen-pattern-full.mp3' 'Feliz Navidad*' 25
+    Board '13' 'spot-13-leadin.mp3' 'Rudolph the Red-Nosed*' 27; Board '14' 'spot-14-leadin.mp3' 'Carol of the Bells (Egzod*' 28
+    M 'stinger-jingle-bell-rock.mp3' 'Dance of the Sugar Plum*' 34
 }
 $startSlot = $(if ($null -ne $script:StartJump) { [int]$script:StartJump.Slot } else { 0 })
 foreach ($m in $master) { if ([int]$m[2] -ge $startSlot) { $expect.Add(@($m[0], $m[1])) } }

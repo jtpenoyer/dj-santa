@@ -108,7 +108,8 @@ $tbl = (Get-Content (Join-Path $repoSrc 'helper/track-durations.json') -Raw | Co
 $script:Playlist = @()
 # Night playlist from Thomas Rhett (slot 23). The 1st bingo is modelled by dropping the songs it jumps over; the final segment
 # (slots 32-35) is appended once more as a repeat pass, then the awards songs.
-$dropList = switch ($Case) { 'nominal' { @(28, 29, 30, 31) } 'early' { @(25, 26, 27, 28, 29, 30, 31) } 'skipcarol' { @(28, 29, 30, 31) } 'third' { @(28, 29, 30, 31) } default { @() } }
+# Dec 17, 2026 (Jeff t422u): there is NO 1st-bingo jump (the only jump is after the 3rd/final bingo, to Santa Tell Me), so no songs are dropped.
+$dropList = @()
 $slotOrder = @(23..35) + @(32..35) + @(36..37)
 $script:Playlist = @()
 $passNo = 1; $prev = 0
@@ -454,17 +455,18 @@ else {
     if (-not ($log | Where-Object { $_ -match 'BINGO AT THE SONG BREAK|BINGO BREAK-IN: ' + [regex]::Escape($published['second']) })) { $fail += 'no log line for the 2nd bingo decision' }
 }
 $p14 = V 'spot-14-leadin.mp3'; $psj = V 'stinger-jingle-bell-rock.mp3'
-if ($p14.Count -ne 1 -or $p14[0].Slot -ne 33 -or $p14[0].Left -gt 10) { $fail += "spot 14 did not play once at its own break (end of the Carol): $(@($p14 | ForEach-Object { 'slot ' + $_.Slot + ' left ' + [int]$_.Left }) -join ', ')" }
+if ($p14.Count -ne 1 -or $p14[0].Slot -ne 28 -or $p14[0].Left -gt 10) { $fail += "spot 14 did not play once at its own break (end of the Carol): $(@($p14 | ForEach-Object { 'slot ' + $_.Slot + ' left ' + [int]$_.Left }) -join ', ')" }
 if ($psj.Count -ne 1 -or $psj[0].Slot -ne 34 -or $psj[0].Left -gt 10) { $fail += "S-JB did not play once at its own break (end of the Sugar Plum): $(@($psj | ForEach-Object { 'slot ' + $_.Slot + ' left ' + [int]$_.Left }) -join ', ')" }
 $v3 = @($starts | Where-Object { $_.Name -like '15-*' })
 if ($v3.Count -ne 1) { $fail += "3rd bingo (slot 15) played $($v3.Count) times (want 1)" }
 else {
     if ((NextAfter $v3[0].Name) -ne 'bingo-3rd-tail.mp3') { $fail += "3rd bingo not followed by the 3rd-bingo tail (next: $(NextAfter $v3[0].Name))" }
     if ($Variant -eq 'pinned') {
-        if ($v3[0].Slot -ne 34) { $fail += "3rd bingo on slot $($v3[0].Slot) (want 34: 20 s into the Sugar Plum, after spot 14's break)" }
-        $fail += CheckBreakIn '3rd bingo' $v3[0]
-        if (-not ($log | Where-Object { $_ -match 'BINGO HELD OFF THE BREAK: the end of .Carol Of The Bells. belongs to spot 14' })) { $fail += 'no BINGO HELD OFF THE BREAK log line for spot 14' }
-        if ($psj.Count -eq 1 -and $psj[0].At -lt $v3[0].At) { $fail += 'S-JB played before the 3rd bingo' }
+        # Dec 17, 2026 pins: spot 14 moved to Egzod's Carol -> Underneath, and nothing is pinned at the end of the cyberpunk
+        # Carol any more. Published with about 36 s left (not more than 40 s), the 3rd bingo takes that song-end break.
+        $atBreak = ($v3[0].Slot -eq 33 -and $v3[0].Left -le 10) -or ($v3[0].Slot -eq 34 -and $v3[0].Pos -le 3)
+        if (-not $atBreak) { $fail += ("3rd bingo did not take the end-of-Carol break (nothing pinned there): slot {0} at {1:n1}s" -f $v3[0].Slot, $v3[0].Pos) }
+        if (-not ($log | Where-Object { $_ -match 'BINGO AT THE SONG BREAK' })) { $fail += 'no BINGO AT THE SONG BREAK log line for the 3rd bingo' }
     } else {
         # Jingle Bell Rock's end may belong to an overtime spot (SN, "next song break"): then the bingo is held off it and
         # breaks in 20 s into the next song; otherwise it takes that break as today.

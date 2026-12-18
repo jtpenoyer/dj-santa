@@ -103,7 +103,8 @@ $tbl = (Get-Content (Join-Path $repoSrc 'helper/track-durations.json') -Raw | Co
 $script:Playlist = @()
 # Night playlist from Thomas Rhett (slot 23). The 1st bingo is modelled by dropping the songs it jumps over; the final segment
 # (slots 32-35) is appended once more as a repeat pass, then the awards songs.
-$dropList = switch ($Case) { 'nominal' { @(28, 29, 30, 31) } 'early' { @(25, 26, 27, 28, 29, 30, 31) } 'skipcarol' { @(28, 29, 30, 31) } 'third' { @(28, 29, 30, 31) } default { @() } }
+# Dec 17, 2026 (Jeff t422u): there is NO 1st-bingo jump (the only jump is after the 3rd/final bingo, to Santa Tell Me), so no songs are dropped.
+$dropList = @()
 $slotOrder = @(23..35) + @(32..35) + @(36..37)
 $script:Playlist = @()
 $passNo = 1; $prev = 0
@@ -443,10 +444,11 @@ if ($jb.Count -eq 1 -and $l14.Count -eq 1) {
     $bi = 0
     while (($last + 1) -lt $ixJb -and ($starts[$last + 1].Name -match '^(next-|15-|bingo-(1st|3rd)-tail)') -and $starts[$last + 1].Music -eq 'Playing') { $last++; $bi++ }
     if ($bi) { "  pair: $bi bingo break-in voice(s) between spot 14 and S-JB (mid-song, not at a break)" }
-    if ($ixJb -ne $last + 1) { $fails.Add("S-JB is voice #$ixJb but spot 14's board ends at voice #$last (not back to back)") }
-    if ($l14[0].Song -notlike 'Carol Of The Bells*') { $fails.Add("spot 14 started on '$($l14[0].Song)' (want the cyberpunk Carol)") }
+    # Loosened Dec 17, 2026 (story map, Jeff t420u): S-JB plays any time after spot 14 (OT filler may come between).
+    if ($ixJb -le $last) { $fails.Add("S-JB is voice #$ixJb but spot 14's board ends at voice #$last (S-JB must come after spot 14)") }
+    if ($l14[0].Song -notlike 'Carol of the Bells (Egzod*') { $fails.Add("spot 14 started on '$($l14[0].Song)' (want Egzod's Carol, Dec 17 pin)") }
     if ($jb[0].Song -notlike 'Dance of the Sugar Plum*') { $fails.Add("S-JB started on '$($jb[0].Song)' (want the Sugar Plum Fairy)") }
-    if ($jb[0].Slot -ne 34 -or $l14[0].Slot -ne 33) { $fails.Add("pair slots $($l14[0].Slot)/$($jb[0].Slot) (want 33/34)") }
+    if ($jb[0].Slot -ne 34 -or $l14[0].Slot -ne 28) { $fails.Add("pair slots $($l14[0].Slot)/$($jb[0].Slot) (want 28/34)") }
     "  pair: spot 14 on pass $($l14[0].Pass), S-JB on pass $($jb[0].Pass); board parts between: $($last - $ix14); gap between the two voice starts: $(( ($jb[0].At - $l14[0].At).TotalSeconds ).ToString('n1')) s"
 }
 # order: the pair is not interleaved with any other spot
@@ -455,8 +457,7 @@ $names = @($starts | ForEach-Object { $_.Name })
 # case specifics
 $s12 = @($starts | Where-Object { $_.Name -like '*pattern-full*' })
 if ($s12.Count -ne 1) { $fails.Add("spot 12 voice starts: $($s12.Count) (want 1)") }
-elseif ($Case -in @('nominal', 'early', 'third', 'skipcarol') -and -not ($s12[0].Song -like 'Last Christmas*' -or ($s12[0].Song -like 'Carol Of The Bells*' -and $s12[0].Pos -lt 6) -or $s12[0].Song -like 'Dance of the Sugar Plum*')) { $fails.Add("spot 12 on '$($s12[0].Song)' (want the Last Christmas into Carol break, caught early or at the boundary)") }
-elseif ($Case -eq 'late' -and $s12[0].Song -notlike 'Carol of the Bells (Egzod*') { $fails.Add("spot 12 on '$($s12[0].Song)' (want Egzod's Carol, break A)") }
+elseif ($s12[0].Song -notlike 'Feliz Navidad*') { $fails.Add("spot 12 on '$($s12[0].Song)' (want Feliz Navidad, Dec 17 pin)") }
 if ($Case -eq 'third') {
     $fin = @($starts | Where-Object { $_.Name -like '*signoff*' -or $_.Name -like '*reaction*' })
     "  finale voices: " + $(if ($fin.Count) { ($fin | ForEach-Object { $_.Name + ' on ' + $_.Song }) -join ', ' } else { '(none)' })

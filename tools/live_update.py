@@ -29,8 +29,10 @@ track start in the telemetry at or before the 'leaves' song (title AND artist, t
 durations from that song through the 'leaves' song to get its predicted end (a finished song counts its actual
 played length from the next song's start; a cut song such as Cole's opener uses an as-played estimate), subtracts the helper's early start
 (--fire-lead, default 5.9 s) to get the fire time F, and wakes at F - --pipeline (default 200 s, wake -> visible to
-the helper) - --margin (default 110 s: helper sync pickup + safety). Dec 16 2026 timer check: the worst-case budget
-from wake to the helper's last sync before a slot is about 309 s, so the default lead is 310 s (was 200 s).
+the helper) - --margin (default 45 s: helper sync pickup + safety). Dec 16 2026 timer check: the worst-case budget
+from wake to the helper's last sync before a slot is about 309 s, so the default lead was 310 s (was 200 s before).
+Dec 17 2026 (Jeff t421u): the 105 s lead (--pipeline 60 --margin 45) worked great in the rehearsal, so it is now the
+default (pipeline 60 + margin 45 = 105 s) without CLI flags.
 
 Other pin-slot cases (Dec 16 2026):
   OT2 / OT4   overtime live boards have no pinned break: they fire at the next song break once 2 songs have played
@@ -1238,6 +1240,15 @@ def slot13_dropped(rows: list[dict]) -> str:
     """Spot 13 (Heatmiser -> A Mad Russian's, on_miss 'skip') is dropped once the show is past the buffer tail without
     Heatmiser having played: the 1st-bingo jump lands on Last Christmas (slot 32). Returns why, or ''."""
     rows = _since_go_live(rows)
+    # Dec 17, 2026 (story map confirmed, Jeff t420u): spot 13 moved to Ben Rector -> Egzod Carol and is no longer
+    # on_miss 'skip', so it is never reported dropped.
+    try:
+        items = json.loads((REPO / "helper/run-of-show.json").read_text(encoding="utf-8")).get("items", [])
+        s13 = next((it for it in items if str(it.get("id")) == "13"), {})
+        if str(s13.get("on_miss", "")).lower() != "skip":
+            return ""
+    except Exception:
+        pass
     if any(r.get("kind") == "spot_start" and str(r.get("slot") or "") == "13" for r in rows):
         return ""
     tracks = [r for r in rows if r.get("kind") == "track_change"]
@@ -1346,8 +1357,8 @@ def pinned_wake(a, rows: list[dict] | None = None) -> tuple[dt.datetime | None, 
     Fire F = end - fire_lead. Wake = F - pipeline - margin.
     Rows are timed by their own `at`. Returns (None, why) when telemetry has no usable start yet.
     """
-    if str(a.pin_slot).upper() in OT_PREV_SPOT:
-        return overtime_wake(a, rows)
+    if str(a.pin_slot).upper() in OT_PREV_SPOT and not pinned_break(a.ros, a.pin_slot):
+        return overtime_wake(a, rows)   # only for an unpinned (any_break) overtime board; pinned OT boards use their break
     br = pinned_break(a.ros, a.pin_slot)
     if not br:
         return None, f"slot {a.pin_slot} has no pinned break in {a.ros}"
@@ -1899,10 +1910,10 @@ def main() -> int:
         sp.add_argument("--pin-slot", default=None, help="run-of-show item id (e.g. 03): wake from that item's PINNED song break")
         sp.add_argument("--ros", default="helper/run-of-show.dryrun.json", help="run-of-show file with the pinned breaks (default: the dry run list; the night list is helper/run-of-show.json)")
         sp.add_argument("--fire-lead", type=float, default=5.9, help="seconds before the 'leaves' song's end that the helper fires (EarlyStartSeconds + its lead)")
-        sp.add_argument("--pipeline", type=float, default=200.0, help="seconds from wake to the clip being visible to the helper (worst case: agent wake + draft 120, "
-                        "board read 3, v4 generation 30, TTS download 20, level 3, push + Supabase row 10 = 186, rounded up; default 200)")
-        sp.add_argument("--margin", type=float, default=110.0, help="extra seconds: helper sync pickup before the fire (poll 20 + sync defer 8 + download 5), "
-                        "telemetry lag 30, safety 60 (default 110; pipeline + margin = 310 s lead, was 160 + 40 = 200)")
+        sp.add_argument("--pipeline", type=float, default=60.0, help="seconds from wake to the clip being visible to the helper (worst case: agent wake + draft 120, "
+                        "board read 3, v4 generation 30, TTS download 20, level 3, push + Supabase row 10 = 186, rounded up; default 60, Jeff t421u Dec 17)")
+        sp.add_argument("--margin", type=float, default=45.0, help="extra seconds: helper sync pickup before the fire (poll 20 + sync defer 8 + download 5), "
+                        "telemetry lag 30, safety 60 (default 45; pipeline + margin = 105 s lead, Jeff t421u Dec 17; was 200 + 110 = 310)")
     sp = sub.add_parser("events"); common(sp)
     sp.add_argument("--event-key", default="clb-dryrun-5")
     sp.add_argument("--since", default=None, help="HH:MM[:SS] today or ISO")

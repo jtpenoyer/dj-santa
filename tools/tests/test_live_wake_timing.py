@@ -107,7 +107,8 @@ def build(seq) -> Show:
 
 
 BOARD = 38.0
-PINNED = [("03", 7), ("05", 12), ("07", 16), ("09", 22), ("11", 26), ("13", 30), ("14", 33)]
+# leaves songs after the Dec 16 re-pin of spots 06-10 (8f090e2) and the Dec 17 re-pin of spots 11-14 (story map, Jeff t420u)
+PINNED = [("03", 7), ("05", 12), ("07", 14), ("09", 18), ("11", 24), ("13", 27), ("14", 28)]
 
 
 def main() -> int:
@@ -131,15 +132,14 @@ def main() -> int:
     margin = float(re.search(r'"--margin", type=float, default=([0-9.]+)', src).group(1))
     lead = pipeline + margin
     print(f"defaults: pipeline {pipeline:g} + margin {margin:g} = lead {lead:g} s; worst-case budget {BUDGET} s")
-    check(lead >= BUDGET, f"default lead {lead:g} s >= budget {BUDGET} s")
+    check(abs(lead - 105.0) < 0.01, f"default lead {lead:g} s is the 105 s wake lead (Jeff t421u, Dec 17; pipeline 60 + margin 45)")
 
-    # ---- nominal night: first bingo inside Ben Rector (slot 27) at ~1:26 played, jump to Last Christmas
-    nom = [(s, None, BOARD if s in (7, 12, 16, 22, 26) else 0.0) for s in range(1, 27)]
-    nom += [(27, 86.0, 40.0)] + [(s, None, BOARD if s in (32, 33) else 0.0) for s in (32, 33, 34, 35)]
-    late = [(s, None, BOARD if s in (7, 12, 16, 22, 26, 30) else 0.0) for s in range(1, 32)]
-    late += [(s, None, BOARD if s in (32, 33) else 0.0) for s in (32, 33, 34, 35)]
-    for name, seq, slots in (("nominal", nom, ["03", "05", "07", "09", "11", "14"]),
-                             ("late bingo", late, ["03", "05", "07", "09", "11", "13", "14"])):
+    # ---- straight-through night (no 1st-bingo jump: it is not built). Live boards pause after their 'into' song.
+    LIVE_INTO = (8, 13, 15, 19, 25, 28, 29)   # 03, 05, 07, 09, 11, 13, 14 on the Dec 17 pins
+    nom = [(s, None, BOARD if s in LIVE_INTO else 0.0) for s in range(1, 36)]
+    late = [(s, None, (BOARD + 38.0) if s in LIVE_INTO else 0.0) for s in range(1, 36)]   # longer board pauses
+    for name, seq, slots in (("straight-through", nom, ["03", "05", "07", "09", "11", "13", "14"]),
+                             ("long boards", late, ["03", "05", "07", "09", "11", "13", "14"])):
         sh = build(seq)
         print(f"{name} night:")
         for slot, leaves in PINNED:
@@ -170,15 +170,12 @@ def main() -> int:
             else:
                 check(worst is not None and worst >= lead - 1, f"slot {slot}: smallest lead over the night {worst:.0f} s >= {lead:g}")
 
-    # ---- slot 13 dropped by the jump
+    # ---- slot 13 is a core spot on Ben Rector -> Egzod Carol (Dec 17 pins): never reported dropped
     sh = build(nom)
     w, how = L.pinned_wake(ns("13", pipeline, margin), sh.seen(sh.start_of(32) + dt.timedelta(seconds=1)))
-    check(w is None and how.startswith(L.DROPPED_PREFIX), f"slot 13 after the jump: {how[:80]}")
+    check(w is not None and not how.startswith(L.DROPPED_PREFIX), f"slot 13 is never dropped: {(how or '')[:80]}")
     w, how = L.pinned_wake(ns("13", pipeline, margin), sh.seen(sh.start_of(27) + dt.timedelta(seconds=1)))
-    check(w is not None, "slot 13 before the jump still has a wake")
-    shl = build(late)
-    w, how = L.pinned_wake(ns("13", pipeline, margin), shl.seen(shl.start_of(32) + dt.timedelta(seconds=1)))
-    check(w is not None and not how.startswith(L.DROPPED_PREFIX), "late-bingo night: slot 13 played on Heatmiser, not dropped")
+    check(w is not None, "slot 13 has a wake while Ben Rector plays")
 
     # ---- skipped song: Pentatonix Deck The Halls (slot 9) skipped after 20 s; slot 05 retargets at the next song
     seq = [(s, None, BOARD if s in (7,) else 0.0) for s in range(1, 9)] + [(9, 20.0, 0.0)] + \
@@ -189,38 +186,19 @@ def main() -> int:
     g = (F - w).total_seconds()
     check(abs(g - lead) < 1.0, f"slot 05 after slot 9 was skipped: lead {g:.0f} s")
 
-    # ---- overtime OT2 / OT4 in the final-segment loop
-    sh = Show()
-    order = []
-    for p in range(4):
-        for s in (32, 33, 34, 35):
-            order.append(s)
-    idx_of = []
-    for s in order:
-        idx_of.append(sh.t)
-        sh.song(s, pause_after=BOARD if s == 33 else 0.0)
-    def fire_i(i):
-        s = order[i]
-        return idx_of[i] + dt.timedelta(seconds=float(TD[s - 1]["seconds"]) - FIRE_LEAD)
-    # spot 14 on the first Carol (index 1), S-JB on Sugar Plum (2), OT1 on JBR (3), OT2 on Carol pass 2 (5),
-    # OT3 on JBR pass 2 (7), OT4 on Carol pass 3 (9)
-    sh.spot("14", fire_i(1), 38)
-    sh.rows += [row("spot_start", fire_i(2)), row("spot_end", fire_i(2) + dt.timedelta(seconds=12))]
-    sh.spot("OT1", fire_i(3), 22)
-    sh.spot("OT2", fire_i(5), 38)
-    sh.spot("OT3", fire_i(7), 22)
-    sh.rows.sort(key=L.event_time)
+    # ---- overtime OT2 / OT4 pinned (Dec 17, story map): OT2 Heatmiser (30) -> A Mad Russian's, OT4 Last Christmas (32) -> cyber Carol
+    sh = build(nom)
     print("overtime:")
-    for slot, prev_i, leaves_i in (("OT2", 4, 5), ("OT4", 8, 9)):
-        F = fire_i(leaves_i)
-        for i in (prev_i, leaves_i):
-            w, how = L.pinned_wake(ns(slot, pipeline, margin), sh.seen(idx_of[i] + dt.timedelta(seconds=1)))
+    for slot, leaves in (("OT2", 30), ("OT4", 32)):
+        F = sh.fire(leaves)
+        for at_slot in (leaves - 1, leaves):
+            w, how = L.pinned_wake(ns(slot, pipeline, margin), sh.seen(sh.start_of(at_slot) + dt.timedelta(seconds=1)))
             g = (F - w).total_seconds() if w else None
-            check(w is not None and abs(g - lead) < 1.5,
-                  f"{slot}: after slot {order[i]} starts: wake {w.strftime('%H:%M:%S') if w else None}, fire "
-                  f"{F.strftime('%H:%M:%S')}, lead {g if g is None else round(g)} s | {how[:70]}")
-        w, how = L.pinned_wake(ns(slot, pipeline, margin), sh.seen(idx_of[prev_i] - dt.timedelta(seconds=30)))
-        check(w is None, f"{slot}: no target before the previous overtime spot has played ({how[:60]})")
+            ok = (w is not None and abs(g - lead) < 1.5) if at_slot == leaves else (w is not None and g >= lead - 1.5)
+            check(ok,
+                  f"{slot}: after slot {at_slot} starts: wake {w.strftime('%H:%M:%S') if w else None}, fire "
+                  f"{F.strftime('%H:%M:%S')}, lead {g if g is None else round(g)} s | {(how or '')[:70]}")
+        check("pinned break" in (how or ""), f"{slot} wakes from its pinned break")
 
     # ---- wait-until behaviour (telemetry stubbed)
     print("wait-until:")
@@ -247,7 +225,7 @@ def main() -> int:
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = L.cmd_wait_until(args)
-        check(rc == 6 and "SLOT 13 DROPPED" in buf.getvalue(), f"dropped slot 13: exit {rc}, '{buf.getvalue().strip()[:60]}'")
+        check(rc != 6 and "SLOT 13 DROPPED" not in buf.getvalue(), f"slot 13 not dropped (core spot, Dec 17 pins): exit {rc}, '{buf.getvalue().strip()[:60]}'")
     finally:
         L.fetch_events = real_fetch
 

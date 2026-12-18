@@ -230,12 +230,12 @@
       "breaks": [
         {
           "from": {
-            "title": "Here Comes Santa Claus",
-            "artist": "Music Now"
+            "title": "Santa Claus Is Coming To Town",
+            "artist": "Justin Bieber"
           },
           "to": {
-            "title": "Rudolph the Red-Nosed Reindeer",
-            "artist": "Ben Rector"
+            "title": "Feliz Navidad",
+            "artist": "Music Flow Vibes"
           }
         }
       ],
@@ -251,21 +251,11 @@
       "breaks": [
         {
           "from": {
-            "title": "Carol of the Bells",
-            "artist": "Egzod"
+            "title": "Feliz Navidad",
+            "artist": "Music Flow Vibes"
           },
           "to": {
-            "title": "Underneath the Tree",
-            "artist": "Kelly Clarkson"
-          }
-        },
-        {
-          "from": {
-            "title": "Last Christmas",
-            "artist": "AFROPIANO"
-          },
-          "to": {
-            "title": "Carol Of The Bells",
+            "title": "Here Comes Santa Claus",
             "artist": "Music Now"
           }
         }
@@ -281,16 +271,15 @@
       "breaks": [
         {
           "from": {
-            "title": "Heatmiser",
-            "artist": "The Badlees"
+            "title": "Rudolph the Red-Nosed Reindeer",
+            "artist": "Ben Rector"
           },
           "to": {
-            "title": "A Mad Russian's Christmas",
-            "artist": "Trans-Siberian Orchestra"
+            "title": "Carol of the Bells",
+            "artist": "Egzod"
           }
         }
       ],
-      "on_miss": "skip",
       "_note": "Lead-in clips/final/spot-13-leadin.mp3 = take 2, FINAL (Jeff t307u: \"spot13 is good\"). Take 1 is a backup (clips/raw/spot-13-leadin-take1.mp3).",
       "standin": "clips/dryrun/live-update-inserted-here.mp3",
       "missing": "standin"
@@ -305,16 +294,15 @@
       "breaks": [
         {
           "from": {
-            "title": "Carol Of The Bells",
-            "artist": "Music Now"
+            "title": "Carol of the Bells",
+            "artist": "Egzod"
           },
           "to": {
-            "title": "Dance of the Sugar Plum Fairy",
-            "artist": "Lindsey Stirling"
+            "title": "Underneath the Tree",
+            "artist": "Kelly Clarkson"
           }
         }
       ],
-      "on_miss": "wait",
       "pair": "S-JB",
       "standin": "clips/dryrun/live-update-inserted-here.mp3",
       "missing": "standin"
@@ -551,7 +539,7 @@
       },
       "before_end_seconds": 5,
       "mode": "duck",
-      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix). PAIR (Jeff t296u): plays only directly after spot 14 ('after': '14'), never alone; spot 14 (on_miss 'wait') fires only at the cyberpunk Carol into Sugar Plum break, so the pair is always back to back. If either break is missed the pair waits (not consumed) and fires on the next pass of the final segment. Take 5 (no-LIVE text) FINAL (Jeff t302u); takes 1-4 are backups in clips/raw/.",
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix). AFTER SPOT 14 (Jeff t296u; loosened Dec 17, 2026, story map confirmed t420u): plays at its own break (Sugar Plum Fairy -> Jingle Bell Rock Deep House) any time after spot 14 has played ('after': '14'), not necessarily right after it; OT filler may play in between. If spot 14 has not played yet when the break comes, S-JB stays pending (not consumed) and plays on a later pass. Take 5 (no-LIVE text) FINAL (Jeff t302u); takes 1-4 are backups in clips/raw/.",
       "after": "14"
     }
   ]
