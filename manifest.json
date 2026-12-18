@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T05:22:35Z",
+  "updated": "2026-12-18T05:29:44Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -38,6 +38,18 @@
       "example": false,
       "duration": 14.211,
       "text": "Lights must be bright out there! \"Rockin' in a Winchell WONDERland\" is posting some big numbers, but \"Hopkin' around the Christmas Tree\" isn't taking it sitting down. Just one square back, last I peeked. [excited] Drama! Back to it!"
+    },
+    {
+      "slot": "07",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/07-20261218T052944Z.mp3",
+      "size": 452692,
+      "sha256": "f7907cd19876236d1bdb2f7201725c641841b938db14e6ebd8608a28d9db9fb9",
+      "created_at": "2026-12-18T05:29:44Z",
+      "final": false,
+      "example": false,
+      "duration": 18.834,
+      "text": "Bingo update! Last I checked, \"Jingle All the Way with the McKlimBirds\" has seven squares. All three spots still up for grabs. The mix is rising... [excited] and so is this race! Big mover: \"The Penoyer Express\" just jumped four squares. That's not a comeback... [excited] that's a sequel. Music, quick!"
     }
   ],
   "clips": [
