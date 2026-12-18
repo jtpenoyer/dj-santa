@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T21:52:16Z",
+  "updated": "2026-12-18T22:00:27Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -50,6 +50,18 @@
       "example": false,
       "duration": 21.786,
       "text": "Lights must be bright out there! \"Hopkin' around the Christmas Tree\" is posting some big numbers, but \"Jingle All the Way with the McKlimBirds\" isn't taking it sitting down. Just one square back, last I peeked. [excited] Drama! Big mover: \"Jingle All the Way with the McKlimBirds\" just jumped seven squares. That's not a comeback... [excited] that's a sequel. Back to it!"
+    },
+    {
+      "slot": "07",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/07-20261218T220027Z.mp3",
+      "size": 291569,
+      "sha256": "4c5e0b57e4f829908c2a418e37b0de7fe5707d872a017a6ef4a997c97bdff55e",
+      "created_at": "2026-12-18T22:00:27Z",
+      "final": false,
+      "example": false,
+      "duration": 12.121,
+      "text": "Bingo update! Last I checked, \"Hopkin' around the Christmas Tree\" has seven squares. All three spots still up for grabs. The mix is rising... [excited] and so is this race! Music, quick!"
     }
   ],
   "clips": [
