@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T22:12:17Z",
+  "updated": "2026-12-18T22:25:22Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -74,6 +74,18 @@
       "example": false,
       "duration": 12.669,
       "text": "Checking the board... Last I checked, \"Hopkin' around the Christmas Tree\" has seven squares. All three spots still up for grabs. The mix is rising... [excited] and so is this race! Jingle UP!"
+    },
+    {
+      "slot": "11",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/11-20261218T222522Z.mp3",
+      "size": 318528,
+      "sha256": "0d295302cff7b1681673339996f77fb364c02a4bd3b8eba51b2776bb2a9e1735",
+      "created_at": "2026-12-18T22:25:22Z",
+      "final": false,
+      "example": false,
+      "duration": 13.244,
+      "text": "Bingo update! \"Hopkin' around the Christmas Tree\" has seven squares, and \"Jingle All the Way with the McKlimBirds\" is one square back! All three spots still up for grabs! [excited] Roof's SHAKING! Jingle UP!"
     }
   ],
   "clips": [
