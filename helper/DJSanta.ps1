@@ -1262,6 +1262,7 @@ function Read-RunOfShow {
     $script:ClosingDone = $false       # closing finale played
     $script:EncoreDone = $false
     $script:LastSongSeen = $false      # the last song (Hosanna) has been playing
+    $script:LastSongAbsentSince = $null # when the browser media session vanished after Hosanna
     # Paced jumps (Jeff pt408u): run-of-show "skip_jumps"; defaults when the section is missing.
     $sj = Get-Prop $ros 'skip_jumps' $null
     $maxAdv = [int](Get-Prop $sj 'max_confirmed_advances' 60)
@@ -4724,10 +4725,25 @@ function Step-Awards {
     }
     if (-not $script:EncoreDone) {
         if (Test-SnapSongIs $Snap $a.LastTitle $a.LastArtist) {
+            $script:LastSongAbsentSince = $null
             if ($Snap.Status -eq 'Playing') { $script:LastSongSeen = $true }
             elseif ($script:LastSongSeen) { Invoke-Encore; return $true }
         } elseif ($script:LastSongSeen -and $Boundary) {
+            $script:LastSongAbsentSince = $null
             Invoke-Encore; return $true
+        } elseif ($script:LastSongSeen -and -not $Snap.Present) {
+            # Playlist ended after Hosanna: Chrome/Apple Music tears down the browser media session
+            # completely instead of pausing. Require 2 s continuous absence so a brief blip cannot fire early.
+            $now = Get-Date
+            if ($null -eq $script:LastSongAbsentSince) {
+                $script:LastSongAbsentSince = $now
+            } elseif (($now - $script:LastSongAbsentSince).TotalSeconds -ge 2.0) {
+                $script:LastSongAbsentSince = $null
+                Write-DjLog ("ENCORE: browser media session ended after {0}; firing encore." -f $a.LastTitle)
+                Invoke-Encore; return $true
+            }
+        } else {
+            $script:LastSongAbsentSince = $null
         }
     }
     return $true
