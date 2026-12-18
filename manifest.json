@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T06:03:57Z",
+  "updated": "2026-12-18T06:06:51Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -110,6 +110,17 @@
       "example": false,
       "duration": 11.311,
       "text": "Bingo update! \"Jingle All the Way with the McKlimBirds\" needs just one square! Third place still up for grabs! [nervous] Is it as tense out there as it is in here? Jingle UP!"
+    },
+    {
+      "slot": "15",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/15-20261218T060651Z.mp3",
+      "size": 164928,
+      "sha256": "375cfdd4ffe56c901809a551bdc9516a8d627ea087f0768f7197f1bf4ae4a943",
+      "created_at": "2026-12-18T06:06:51Z",
+      "final": false,
+      "example": false,
+      "duration": 6.844
     }
   ],
   "clips": [
