@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T05:39:22Z",
+  "updated": "2026-12-18T05:41:32Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -62,6 +62,18 @@
       "example": false,
       "duration": 7.706,
       "text": "[excited] We have a BINGO! Last I checked, first place goes to... \"Rieses hap hap happiest bingo crew\"!"
+    },
+    {
+      "slot": "09",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/09-20261218T054132Z.mp3",
+      "size": 295331,
+      "sha256": "3712a36948ea1f2a74b797a88aef0db5576b8ac713cfe12c73cad8e1a1d9cf65",
+      "created_at": "2026-12-18T05:41:32Z",
+      "final": false,
+      "example": false,
+      "duration": 12.278,
+      "text": "Bingo update! Last I checked, \"Jingle All the Way with the McKlimBirds\" has seven squares. Second and third still up for grabs. The mix is rising... [excited] and so is this race! Jingle UP!"
     }
   ],
   "clips": [
