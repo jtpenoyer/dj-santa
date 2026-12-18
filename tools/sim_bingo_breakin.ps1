@@ -454,9 +454,13 @@ else {
     if (-not ($atBreak -or $late)) { $fail += ("2nd bingo: want Last Christmas's end break (nothing pinned there) or 20 s into the Carol; got slot {0} at {1:n1}s ({2:n1}s left)" -f $v2[0].Slot, $v2[0].Pos, $v2[0].Left) }
     if (-not ($log | Where-Object { $_ -match 'BINGO AT THE SONG BREAK|BINGO BREAK-IN: ' + [regex]::Escape($published['second']) })) { $fail += 'no log line for the 2nd bingo decision' }
 }
-$p14 = V 'spot-14-leadin.mp3'; $psj = V 'stinger-jingle-bell-rock.mp3'
+$p14 = @(V 'spot-14-leadin.mp3'); $psj = @(V 'stinger-jingle-bell-rock.mp3')
 if ($p14.Count -ne 1 -or $p14[0].Slot -ne 28 -or $p14[0].Left -gt 10) { $fail += "spot 14 did not play once at its own break (end of the Carol): $(@($p14 | ForEach-Object { 'slot ' + $_.Slot + ' left ' + [int]$_.Left }) -join ', ')" }
-if ($psj.Count -ne 1 -or $psj[0].Slot -ne 34 -or $psj[0].Left -gt 10) { $fail += "S-JB did not play once at its own break (end of the Sugar Plum): $(@($psj | ForEach-Object { 'slot ' + $_.Slot + ' left ' + [int]$_.Left }) -join ', ')" }
+# Post-rehearsal 2 (Jeff t448u): no spot 14 + S-JB pair, and the 3rd bingo jumps straight to Santa Tell Me. In the 'pinned'
+# variant the 3rd bingo plays at the end of the cyberpunk Carol, so the jump leaves the Sugar Plum Fairy before S-JB's break.
+$jumpedBeforeSj = [bool](@($log | Where-Object { $_ -match 'AWARDS JUMP: from Dance of the Sugar Plum Fairy' }).Count)
+if ($jumpedBeforeSj -and $psj.Count -eq 0) { "  S-JB not played: the awards jump left the Sugar Plum Fairy right after the 3rd bingo (expected)" }
+elseif ($psj.Count -ne 1 -or $psj[0].Slot -ne 34 -or $psj[0].Left -gt 10) { $fail += "S-JB did not play once at its own break (end of the Sugar Plum): $(@($psj | ForEach-Object { 'slot ' + $_.Slot + ' left ' + [int]$_.Left }) -join ', ')" }
 $v3 = @($starts | Where-Object { $_.Name -like '15-*' })
 if ($v3.Count -ne 1) { $fail += "3rd bingo (slot 15) played $($v3.Count) times (want 1)" }
 else {
@@ -486,7 +490,9 @@ else {
 if (-not ($log | Where-Object { $_ -match 'AWARDS JUMP' })) { $fail += 'no awards jump after the game over' }
 if ($Variant -eq 'pinned') {
     $aj = @($log | Where-Object { $_ -match 'AWARDS JUMP: from' })
-    if ($aj.Count -and $aj[0] -notmatch 'Jingle Bell Rock') { $fail += "awards jump not from Jingle Bell Rock (right after S-JB): $($aj[0])" }
+    # Post-rehearsal 2 (Jeff t448u): no spot 14 + S-JB pair; the 3rd bingo jumps straight to Santa Tell Me after its tail.
+    if ($aj.Count -and $aj[0] -notmatch 'Dance of the Sugar Plum Fairy') { $fail += "awards jump not straight from Dance of the Sugar Plum Fairy (the song after the 3rd bingo's break): $($aj[0])" }
+    if (@(V 'stinger-jingle-bell-rock.mp3').Count) { $fail += 'S-JB played before the awards jump (the jump should leave the Sugar Plum Fairy right after the 3rd bingo)' }
 }
 "  bed/music overlap violations: " + $script:Violations.Count
 if ($script:Violations.Count) { $fail += "bed/music overlap violations: $($script:Violations.Count)" }

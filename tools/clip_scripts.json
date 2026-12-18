@@ -417,13 +417,14 @@
       "type": "bingo-tail",
       "night_id": "1st bingo tail",
       "output": "clips/final/bingo-1st-tail.mp3",
-      "raw": "clips/raw/bingo-1st-tail-take1.mp3",
+      "raw": "clips/raw/bingo-1st-tail-take2.mp3",
       "dry_master": "clips/raw/bingo-1st-tail-dry.mp3",
       "example": false,
-      "marked_text": "Pending North Pole review. <break time=\"0.3s\" /> OK! Crowbar just hit the door! We don't have much time, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
-      "text": "Pending North Pole review. OK! Crowbar just hit the door! We don't have much time, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
-      "sfx": "clips/sfx/crowbar-wood.mp3 (multi-hit) opens the tail at mix t=0; voice starts 0.15 s later. -12 dB, highpass 70, no limiter, no sidechain.",
-      "status": "Recorded (Jeff t324u/pt324u, Dec 15; one take, 82 billed; preview 81.5). FINAL (Jeff t327u, Dec 15). Mixed 11.73 s mono, -16.3 LUFS, TP -1.8. Whisper: all words present. Played by the helper right after the night-of 1st-bingo prefix (400 ms join)."
+      "marked_text": "Pending North Pole review. <break time=\"0.3s\" /> OK! That's one down, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
+      "text": "Pending North Pole review. OK! That's one down, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
+      "sfx": "none. Voice-only (Dec 18, post-rehearsal 2): the crowbar-wood SFX and the timeline-dependent line \"Crowbar just hit the door!\" were dropped because the tail plays whenever 1st bingo lands.",
+      "status": "Take 2, revised wording approved by Jeff (t453u/pt456u, Dec 18): \"OK! That's one down, people!\" replaces \"OK! Crowbar just hit the door! We don't have much time, people!\". FINAL (Jeff pt456u, Dec 18: \"1st bingo tail is good to go\"). Leveled with live_update.level(): 8.59 s mono 44.1 kHz, -16.4 LUFS, TP -2.0. Previous FINAL mix (take 1 with crowbar-wood, Jeff t327u, Dec 15) backed up as clips/raw/bingo-1st-tail-v1.mp3. Played by the helper right after the night-of 1st-bingo prefix (400 ms join).",
+      "earlier_take1": "Recorded (Jeff t324u/pt324u, Dec 15; one take, 82 billed; preview 81.5). FINAL (Jeff t327u, Dec 15). Mixed with crowbar-wood (multi-hit) opening the tail at mix t=0, voice 0.15 s later, -12 dB, highpass 70, no limiter: 11.73 s mono, -16.3 LUFS, TP -1.8. Raw take clips/raw/bingo-1st-tail-take1.mp3; dry master clips/raw/bingo-1st-tail-dry.mp3."
     },
     {
       "id": "bingo-3rd-tail",
@@ -463,7 +464,7 @@
       "type": "bingo-live",
       "night_id": "2nd bingo",
       "example": false,
-      "marked_text": "Bingo number TWO! <break time=\"0.3s\" /> Last I checked, second place goes to... <break time=\"0.3s\" /> {second_team}! Pending North Pole review. <break time=\"0.3s\" /> Blitzen just buzzed the roof! One podium spot left, and it wants a home!",
+      "marked_text": "Bingo number TWO! <break time=\"0.3s\" /> Last I checked, second place goes to... <break time=\"0.3s\" /> {second_team}! Pending North Pole review. <break time=\"0.3s\" /> Two down, one to go! One podium spot left, and it wants a home!",
       "status": "Wording APPROVED (Jeff t324u, Dec 15). All live, generated on the night, no pre-recorded tail. Template: tools/bingo_templates.json."
     },
     {

@@ -892,6 +892,85 @@ def auto_route_publish(a) -> None:
     a.slot = slot
 
 
+DOWNLOAD_UA = "curl/8.14.1"
+
+
+def copy_unless_same(src, dst) -> None:
+    """shutil.copyfile, but a no-op when src and dst are the same file (e.g. --mp3 already points at the work copy)."""
+    src, dst = Path(src), Path(dst)
+    try:
+        if dst.exists() and os.path.samefile(src, dst):
+            return
+    except OSError:
+        pass
+    if os.path.abspath(src) == os.path.abspath(dst):
+        return
+    shutil.copyfile(src, dst)
+
+
+def _looks_like_audio(path: Path) -> bool:
+    try:
+        head = path.read_bytes()[:16]
+    except OSError:
+        return False
+    if len(head) < 1024 and path.stat().st_size < 1024:
+        return False
+    return head.startswith(b"ID3") or (len(head) > 1 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0) or head[4:8] == b"ftyp"
+
+
+def _download_curl(url: str, dst: Path) -> str:
+    """'' on success, else an error string."""
+    if not shutil.which("curl"):
+        return "curl not installed"
+    tmp = dst.with_suffix(dst.suffix + ".part")
+    r = subprocess.run(["curl", "-fsSL", "--max-time", "90", "-o", str(tmp), url], capture_output=True, text=True)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        return f"curl exit {r.returncode}: {(r.stderr or '').strip()[:200]}"
+    if not tmp.exists() or not _looks_like_audio(tmp):
+        tmp.unlink(missing_ok=True)
+        return "curl: downloaded file is not audio"
+    os.replace(tmp, dst)
+    return ""
+
+
+def _download_urllib(url: str, dst: Path) -> str:
+    tmp = dst.with_suffix(dst.suffix + ".part")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": DOWNLOAD_UA, "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=60) as r, tmp.open("wb") as f:
+            shutil.copyfileobj(r, f)
+    except Exception as e:  # HTTPError, URLError, timeouts
+        tmp.unlink(missing_ok=True)
+        return f"urllib: {e}"
+    if not _looks_like_audio(tmp):
+        tmp.unlink(missing_ok=True)
+        return "urllib: downloaded file is not audio"
+    os.replace(tmp, dst)
+    return ""
+
+
+def download_audio(url: str, dst, fallback_url: str | None = None) -> str:
+    """Download TTS audio to dst. ElevenLabs download URLs answered urllib with HTTP 403 (rehearsal 2) while
+    curl -fsSL worked, so curl is tried first, then urllib with a curl User-Agent; then the same for
+    --fallback-url (ElevenLabs fallback_download_url). Exits with a clear message if every attempt fails."""
+    dst = Path(dst)
+    urls = [("--url", url)] + ([("--fallback-url", fallback_url)] if fallback_url and fallback_url != url else [])
+    errors = []
+    for label, u in urls:
+        for how, fn in (("curl -fsSL", _download_curl), ("urllib", _download_urllib)):
+            err = fn(u, dst)
+            if not err:
+                if errors:
+                    print(f"download: {label} via {how} OK (after: {'; '.join(errors)})")
+                return f"{label} via {how}"
+            errors.append(f"{label} via {how}: {err}")
+    for e in errors:
+        print("download failed: " + e, file=sys.stderr)
+    sys.exit("could not download the TTS audio from --url" + (" or --fallback-url" if fallback_url else
+             " (tip: pass --fallback-url '<fallback_download_url>')") + "; or download it yourself and pass --mp3")
+
+
 def cmd_publish(a) -> int:
     import hashlib
     from_file = getattr(a, "from_file", None)
@@ -916,19 +995,17 @@ def cmd_publish(a) -> int:
         if not src.is_file() or src.stat().st_size < 1024:
             sys.exit(f"--from-file: missing or too small: {src}")
         leveled = workdir / f"{a.slot}-from-file.mp3"
-        shutil.copyfile(src, leveled)   # already a finished, leveled live clip: no re-encode
+        copy_unless_same(src, leveled)   # already a finished, leveled live clip: no re-encode
         sha_src = hashlib.sha256(src.read_bytes()).hexdigest()
         li, lt = loudness(leveled)
         res = {"lufs": li, "true_peak": lt, "duration": round(duration(leveled), 3), "input_lufs": li}
         print(f"from-file: {src} ({src.stat().st_size} bytes, sha256 {sha_src}); copied unchanged, no leveling")
     else:
         if a.url:
-            req = urllib.request.Request(a.url, headers={"User-Agent": "dj-santa-live-update"})
-            with urllib.request.urlopen(req, timeout=60) as r, raw.open("wb") as f:
-                shutil.copyfileobj(r, f)
-            mark(a.run, "TTS downloaded", f"{raw.stat().st_size} bytes", a.log)
+            used = download_audio(a.url, raw, getattr(a, "fallback_url", None))
+            mark(a.run, "TTS downloaded", f"{raw.stat().st_size} bytes ({used})", a.log)
         elif a.mp3:
-            shutil.copyfile(a.mp3, raw)
+            copy_unless_same(a.mp3, raw)
         else:
             sys.exit("give --url, --mp3 or --from-file")
         leveled = workdir / f"{a.slot}-live-leveled.mp3"
@@ -1887,6 +1964,7 @@ def main() -> int:
     sp.add_argument("--event-key", default="clb-dryrun-5")
     sp.add_argument("--url", default=None, help="TTS audio URL (master_url / full_res_url)")
     sp.add_argument("--mp3", default=None, help="TTS mp3 already on disk")
+    sp.add_argument("--fallback-url", default=None, help="ElevenLabs fallback_download_url: tried when --url fails")
     sp.add_argument("--from-file", default=None, help="existing FINISHED live clip (e.g. live/clb-dryrun-2/03-....mp3): published byte-for-byte, no leveling, no TTS")
     sp.add_argument("--dry-run", action="store_true", help="prepare the file and print the planned path + sha256; no git, no Supabase row, no benchmark marks")
     sp.add_argument("--text", default=None)

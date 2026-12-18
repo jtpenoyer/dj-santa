@@ -217,8 +217,7 @@
             "artist": "Thomas Rhett"
           }
         }
-      ],
-      "before_first_bingo": true
+      ]
     },
     {
       "id": "11",
@@ -303,7 +302,6 @@
           }
         }
       ],
-      "pair": "S-JB",
       "standin": "clips/dryrun/live-update-inserted-here.mp3",
       "missing": "standin"
     }
@@ -539,8 +537,7 @@
       },
       "before_end_seconds": 5,
       "mode": "duck",
-      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix). AFTER SPOT 14 (Jeff t296u; loosened Dec 17, 2026, story map confirmed t420u): plays at its own break (Sugar Plum Fairy -> Jingle Bell Rock Deep House) any time after spot 14 has played ('after': '14'), not necessarily right after it; OT filler may play in between. If spot 14 has not played yet when the break comes, S-JB stays pending (not consumed) and plays on a later pass. Take 5 (no-LIVE text) FINAL (Jeff t302u); takes 1-4 are backups in clips/raw/.",
-      "after": "14"
+      "_note": "Pinned stinger (Jeff t182u): fires 5 s before the end of the song it leads out of, ducked into Jingle Bell Rock (Deep House Remix). AFTER SPOT 14 (Jeff t296u; loosened Dec 17, 2026, story map confirmed t420u): plays at its own break (Sugar Plum Fairy -> Jingle Bell Rock Deep House) any time after spot 14 has played ('after': '14'), not necessarily right after it; OT filler may play in between. If spot 14 has not played yet when the break comes, S-JB stays pending (not consumed) and plays on a later pass. Take 5 (no-LIVE text) FINAL (Jeff t302u); takes 1-4 are backups in clips/raw/."
     }
   ]
 }

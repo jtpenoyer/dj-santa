@@ -1,7 +1,7 @@
-"""Config tests for the spot 14 + S-JB pair guarantee (Jeff t296u; loosened Dec 17, 2026, story map confirmed t420u): the night
-list and the generated dry-run list keep the pair coherent (S-JB only after spot 14 has played, any time after it, spot 14 never
-dropped by first_pass_only, spot 14's break before S-JB's, no other spot on spot 14's break), spots 11-14 and OT1-OT4 sit on the
-confirmed story-map breaks, and every recorded lead-in/stinger file the lists name exists."""
+"""Config tests for the Dec 17 story-map pins (Jeff t420u) and the post-rehearsal 2 fixes (Jeff pt451u/t448u): the spot 14 + S-JB
+pair is removed (no 'pair' on spot 14, no 'after' on S-JB, in the night list and the generated dry-run list), spot 10 is no longer
+guaranteed before the 1st bingo (no 'before_first_bingo'), spots 11-14 and OT1-OT4 sit on the confirmed story-map breaks, and every
+recorded lead-in/stinger file the lists name exists."""
 import json
 import unittest
 from pathlib import Path
@@ -25,15 +25,24 @@ class PairTests(unittest.TestCase):
     def lists(self):
         return [json.loads((REPO / f).read_text(encoding='utf-8')) for f in ('helper/run-of-show.json', 'helper/run-of-show.dryrun.json')]
 
-    def test_pair_wiring(self):
+    def test_pair_removed(self):
+        # Jeff t448u: "There is absolutely no reason for S-JB to be linked as a pair with 14. Nix that for sure."
         for ros in self.lists():
             items = {i['id']: i for i in ros['items']}
             st = {s['id']: s for s in ros['stingers']}
-            self.assertEqual(st['S-JB'].get('after'), '14')
-            it = items['14']
-            self.assertEqual(it.get('pair'), 'S-JB')
-            self.assertNotEqual(it.get('on_miss'), 'wait')   # loosened: spot 14 no longer waits for a back-to-back pair
-            self.assertNotIn('first_pass_only', it)   # would drop spot 14 after one pass and strand S-JB
+            self.assertNotIn('after', st['S-JB'])
+            self.assertNotIn('pair', items['14'])
+            self.assertNotEqual(items['14'].get('on_miss'), 'wait')
+            for s_ in ros['stingers']:
+                self.assertNotIn('after', s_, s_['id'])
+            for it in ros['items']:
+                self.assertNotIn('pair', it, it['id'])
+
+    def test_spot_10_not_guaranteed_before_first_bingo(self):
+        # Jeff pt451u: only bingo calls may play mid-song; spot 10 stays at its pinned break.
+        for ros in self.lists():
+            for it in ros['items']:
+                self.assertNotIn('before_first_bingo', it, it['id'])
 
     def test_breaks_are_back_to_back(self):
         ros = self.lists()[0]

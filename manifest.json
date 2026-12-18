@@ -1,6 +1,6 @@
 {
   "updated": "2026-12-18T06:06:51Z",
-  "event_key": "clb-rehearsal-1",
+  "event_key": "clb-2026-12-18",
   "final": false,
   "live": [
     {
@@ -26,101 +26,6 @@
       "example": false,
       "duration": 8.62,
       "text": "Last I checked, Team Jingle Jammers is one square from bingo! All three spots still up for grabs. No celebrating YET! Jingle UP!"
-    },
-    {
-      "slot": "05",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/05-20261218T052235Z.mp3",
-      "size": 341724,
-      "sha256": "22f9a8d41502495355548e3db8ad8bac70912a2e85b12604d047dbbe99be0f3c",
-      "created_at": "2026-12-18T05:22:35Z",
-      "final": false,
-      "example": false,
-      "duration": 14.211,
-      "text": "Lights must be bright out there! \"Rockin' in a Winchell WONDERland\" is posting some big numbers, but \"Hopkin' around the Christmas Tree\" isn't taking it sitting down. Just one square back, last I peeked. [excited] Drama! Back to it!"
-    },
-    {
-      "slot": "07",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/07-20261218T052944Z.mp3",
-      "size": 452692,
-      "sha256": "f7907cd19876236d1bdb2f7201725c641841b938db14e6ebd8608a28d9db9fb9",
-      "created_at": "2026-12-18T05:29:44Z",
-      "final": false,
-      "example": false,
-      "duration": 18.834,
-      "text": "Bingo update! Last I checked, \"Jingle All the Way with the McKlimBirds\" has seven squares. All three spots still up for grabs. The mix is rising... [excited] and so is this race! Big mover: \"The Penoyer Express\" just jumped four squares. That's not a comeback... [excited] that's a sequel. Music, quick!"
-    },
-    {
-      "slot": "next",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/next-20261218T053922Z.mp3",
-      "size": 185616,
-      "sha256": "19985620065c77e7eb1d652013f03603d757bd814d5bc3dad79b475c68f2fe5a",
-      "created_at": "2026-12-18T05:39:22Z",
-      "final": false,
-      "example": false,
-      "duration": 7.706,
-      "text": "[excited] We have a BINGO! Last I checked, first place goes to... \"Rieses hap hap happiest bingo crew\"!"
-    },
-    {
-      "slot": "09",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/09-20261218T054132Z.mp3",
-      "size": 295331,
-      "sha256": "3712a36948ea1f2a74b797a88aef0db5576b8ac713cfe12c73cad8e1a1d9cf65",
-      "created_at": "2026-12-18T05:41:32Z",
-      "final": false,
-      "example": false,
-      "duration": 12.278,
-      "text": "Bingo update! Last I checked, \"Jingle All the Way with the McKlimBirds\" has seven squares. Second and third still up for grabs. The mix is rising... [excited] and so is this race! Jingle UP!"
-    },
-    {
-      "slot": "next",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/next-20261218T055115Z.mp3",
-      "size": 306616,
-      "sha256": "26c69792ea2d9ec1f44ec0e99a14a4cbc3c6299ab6868f6ef86015d4a718b3e2",
-      "created_at": "2026-12-18T05:51:15Z",
-      "final": false,
-      "example": false,
-      "duration": 12.748,
-      "text": "[excited] Bingo number TWO! Last I checked, second place goes to... \"The Penoyer Express\"! Pending North Pole review. Blitzen just buzzed the roof! One podium spot left, and it wants a home!"
-    },
-    {
-      "slot": "11",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/11-20261218T055457Z.mp3",
-      "size": 441408,
-      "sha256": "46f7cc988282509f7defe0f7541effd68e2a6bec85fb09e4a61be933a166e294",
-      "created_at": "2026-12-18T05:54:57Z",
-      "final": false,
-      "example": false,
-      "duration": 18.364,
-      "text": "CODE RED! \"Jingle All the Way with the McKlimBirds\" needs just one square! Third place still up for grabs! [nervous] Is it as tense out there as it is in here? Big mover: \"Jingle All the Way with the McKlimBirds\" just jumped five squares! That's not a comeback... [excited] that's a LAUNCH! Jingle UP!"
-    },
-    {
-      "slot": "13",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/13-20261218T060357Z.mp3",
-      "size": 272134,
-      "sha256": "3dce6d3892acf0899ca1fa24f4005e78b8c7ae27b679b6c20ea0ce35839b856f",
-      "created_at": "2026-12-18T06:03:57Z",
-      "final": false,
-      "example": false,
-      "duration": 11.311,
-      "text": "Bingo update! \"Jingle All the Way with the McKlimBirds\" needs just one square! Third place still up for grabs! [nervous] Is it as tense out there as it is in here? Jingle UP!"
-    },
-    {
-      "slot": "15",
-      "event_key": "clb-rehearsal-1",
-      "file": "live/clb-rehearsal-1/15-20261218T060651Z.mp3",
-      "size": 164928,
-      "sha256": "375cfdd4ffe56c901809a551bdc9516a8d627ea087f0768f7197f1bf4ae4a943",
-      "created_at": "2026-12-18T06:06:51Z",
-      "final": false,
-      "example": false,
-      "duration": 6.844
     }
   ],
   "clips": [

@@ -18,19 +18,19 @@
       },
       "tail": {
         "file": "clips/final/bingo-1st-tail.mp3",
-        "text": "Pending North Pole review. <break time=\"0.3s\" /> OK! Crowbar just hit the door! We don't have much time, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
-        "recorded": "take 1 (Jeff t324u), pending Jeff FINAL",
-        "sfx": "crowbar-wood (multi-hit)"
+        "text": "Pending North Pole review. <break time=\"0.3s\" /> OK! That's one down, people! Second and third are still wide open. Jingle UP! DOUBLE TIME!",
+        "recorded": "take 2, revised wording (Jeff t453u, pt456u, Dec 18), FINAL; take 1 mix with crowbar backed up as clips/raw/bingo-1st-tail-v1.mp3",
+        "sfx": "none (voice-only, Dec 18)"
       },
       "helper": "Plays the published prefix, 400 ms join, then clips/final/bingo-1st-tail.mp3. Only the FIRST slot 'next' clip gets this tail.",
       "after": "Jump to AFROPIANO: Last Christmas (slot 32).",
       "live_chars_with_placeholder": 79
     },
     "2nd": {
-      "live_text": "[excited] Bingo number TWO! Last I checked, second place goes to... {second_team}! Pending North Pole review. Blitzen just buzzed the roof! One podium spot left, and it wants a home!",
+      "live_text": "[excited] Bingo number TWO! Last I checked, second place goes to... {second_team}! Pending North Pole review. Two down, one to go! One podium spot left, and it wants a home!",
       "live_placeholder": "{second_team}",
       "live_kind": "full (all live, no tail)",
-      "live_chars_without_name": 169,
+      "live_chars_without_name": 163,
       "publish": {
         "slot": "next",
         "final": false
@@ -38,7 +38,7 @@
       "tail": null,
       "helper": "Plays the published clip as-is (a later slot 'next' clip gets no tail).",
       "after": "No playlist jump; the current song resumes.",
-      "live_chars_with_placeholder": 182
+      "live_chars_with_placeholder": 173
     },
     "3rd": {
       "live_text": "[excited] And that's bingo number THREE! Last I checked, third place goes to... {third_team}!",
