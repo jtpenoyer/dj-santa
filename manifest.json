@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-18T06:06:51Z",
-  "event_key": "clb-2026-12-18",
+  "updated": "2026-12-18T21:38:08Z",
+  "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
     {
@@ -26,6 +26,18 @@
       "example": false,
       "duration": 8.62,
       "text": "Last I checked, Team Jingle Jammers is one square from bingo! All three spots still up for grabs. No celebrating YET! Jingle UP!"
+    },
+    {
+      "slot": "03",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/03-20261218T213808Z.mp3",
+      "size": 339216,
+      "sha256": "c65b32b48cc68786dbce9ec610b5646018ac53b15045f02c23341b2af0ea0720",
+      "created_at": "2026-12-18T21:38:08Z",
+      "final": false,
+      "example": false,
+      "duration": 14.106,
+      "text": "Let's check our leaderboard! Last I checked, \"Jingle All the Way with the McKlimBirds\" and \"Hopkin' around the Christmas Tree\" are tied at one square. They're hitched up like reindeer... [mischievously] Even Rudolph can't see who's winning. Jingle UP!"
     }
   ],
   "clips": [
