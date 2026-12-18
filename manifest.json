@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T22:44:55Z",
+  "updated": "2026-12-18T22:45:59Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -134,6 +134,18 @@
       "example": false,
       "duration": 13.166,
       "text": "[excited] Bingo number TWO! Last I checked, second place goes to... \"Hopkin' around the Christmas Tree\"! Pending North Pole review. Two down, one to go! One podium spot left, and it wants a home!"
+    },
+    {
+      "slot": "OT2",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/OT2-20261218T224559Z.mp3",
+      "size": 249564,
+      "sha256": "1cace8bb250e78fb2498e3e43800cc9d0cfac6c986feb12eb0bb143c55a51b63",
+      "created_at": "2026-12-18T22:45:59Z",
+      "final": false,
+      "example": false,
+      "duration": 10.371,
+      "text": "CODE RED! \"The Penoyer Express\" needs just one square! Third place still up for grabs! [nervous] Is it as tense out there as it is in here? Jingle UP!"
     }
   ],
   "clips": [
