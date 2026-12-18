@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T22:40:23Z",
+  "updated": "2026-12-18T22:44:55Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -122,6 +122,18 @@
       "example": false,
       "duration": 7.811,
       "text": "[excited] We have a BINGO! Last I checked, first place goes to... \"Rieses hap hap happiest bingo crew\"!"
+    },
+    {
+      "slot": "next",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/next-20261218T224455Z.mp3",
+      "size": 316647,
+      "sha256": "65082bdb556da67b87d0440cac95bb4f2aa6a3210528921d35c3ce260d6c138f",
+      "created_at": "2026-12-18T22:44:55Z",
+      "final": false,
+      "example": false,
+      "duration": 13.166,
+      "text": "[excited] Bingo number TWO! Last I checked, second place goes to... \"Hopkin' around the Christmas Tree\"! Pending North Pole review. Two down, one to go! One podium spot left, and it wants a home!"
     }
   ],
   "clips": [
