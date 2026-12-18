@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T22:34:24Z",
+  "updated": "2026-12-18T22:37:07Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -98,6 +98,18 @@
       "example": false,
       "duration": 19.722,
       "text": "CODE RED! \"Rieses hap hap happiest bingo crew\" needs just one square! All three spots still up for grabs! [nervous] Is it as tense out there as it is in here? Big mover: \"Rockin' in a Winchell WONDERland\" just jumped six squares! That's not a comeback... [excited] that's a LAUNCH! Jingle UP!"
+    },
+    {
+      "slot": "14",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/14-20261218T223707Z.mp3",
+      "size": 295331,
+      "sha256": "b0d7696dd07f37691693603933d53de79751056c9746ab8d5fcd36603ce7a135",
+      "created_at": "2026-12-18T22:37:07Z",
+      "final": false,
+      "example": false,
+      "duration": 12.278,
+      "text": "Bingo update! \"Rieses hap hap happiest bingo crew\" needs just one square! All three spots still up for grabs! [nervous] Is it as tense out there as it is in here? Jingle UP!"
     }
   ],
   "clips": [
