@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T05:29:44Z",
+  "updated": "2026-12-18T05:39:22Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -50,6 +50,18 @@
       "example": false,
       "duration": 18.834,
       "text": "Bingo update! Last I checked, \"Jingle All the Way with the McKlimBirds\" has seven squares. All three spots still up for grabs. The mix is rising... [excited] and so is this race! Big mover: \"The Penoyer Express\" just jumped four squares. That's not a comeback... [excited] that's a sequel. Music, quick!"
+    },
+    {
+      "slot": "next",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/next-20261218T053922Z.mp3",
+      "size": 185616,
+      "sha256": "19985620065c77e7eb1d652013f03603d757bd814d5bc3dad79b475c68f2fe5a",
+      "created_at": "2026-12-18T05:39:22Z",
+      "final": false,
+      "example": false,
+      "duration": 7.706,
+      "text": "[excited] We have a BINGO! Last I checked, first place goes to... \"Rieses hap hap happiest bingo crew\"!"
     }
   ],
   "clips": [
