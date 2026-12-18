@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18T05:41:32Z",
+  "updated": "2026-12-18T05:51:15Z",
   "event_key": "clb-rehearsal-1",
   "final": false,
   "live": [
@@ -74,6 +74,18 @@
       "example": false,
       "duration": 12.278,
       "text": "Bingo update! Last I checked, \"Jingle All the Way with the McKlimBirds\" has seven squares. Second and third still up for grabs. The mix is rising... [excited] and so is this race! Jingle UP!"
+    },
+    {
+      "slot": "next",
+      "event_key": "clb-rehearsal-1",
+      "file": "live/clb-rehearsal-1/next-20261218T055115Z.mp3",
+      "size": 306616,
+      "sha256": "26c69792ea2d9ec1f44ec0e99a14a4cbc3c6299ab6868f6ef86015d4a718b3e2",
+      "created_at": "2026-12-18T05:51:15Z",
+      "final": false,
+      "example": false,
+      "duration": 12.748,
+      "text": "[excited] Bingo number TWO! Last I checked, second place goes to... \"The Penoyer Express\"! Pending North Pole review. Blitzen just buzzed the roof! One podium spot left, and it wants a home!"
     }
   ],
   "clips": [
