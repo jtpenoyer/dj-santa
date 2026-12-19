@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T02:44:12Z",
+  "updated": "2026-12-19T02:45:50Z",
   "event_key": "clb-2026-12-18",
   "final": false,
   "live": [
@@ -62,6 +62,18 @@
       "example": false,
       "duration": 10.762,
       "text": "Bingo update! \"Rockin' in a Winchell WONDERland\" is one square from bingo on the latest board! Second and third still up for grabs. [excited] No celebrating YET! Big mover: \"Rockin' in a Winchell WONDERland\" just jumped six squares. That's not a comeback... [excited] that's a sequel. Back to it!"
+    },
+    {
+      "slot": "next",
+      "event_key": "clb-2026-12-18",
+      "file": "live/clb-2026-12-18/next-20261219T024550Z.mp3",
+      "size": 326051,
+      "sha256": "efe9d7ecab2ce3283ca9a86d20719d9c128e4fea9792df89a30be697b4d345a4",
+      "created_at": "2026-12-19T02:45:50Z",
+      "final": false,
+      "example": false,
+      "duration": 13.558,
+      "text": "[excited] Bingo number TWO! Last I checked, second place goes to... \"Rockin' in a Winchell WONDERland\"! Pending North Pole review. Two down, one to go! One podium spot left, and it wants a home!"
     }
   ],
   "clips": [
