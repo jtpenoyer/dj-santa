@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T02:45:50Z",
+  "updated": "2026-12-19T02:52:17Z",
   "event_key": "clb-2026-12-18",
   "final": false,
   "live": [
@@ -74,6 +74,18 @@
       "example": false,
       "duration": 13.558,
       "text": "[excited] Bingo number TWO! Last I checked, second place goes to... \"Rockin' in a Winchell WONDERland\"! Pending North Pole review. Two down, one to go! One podium spot left, and it wants a home!"
+    },
+    {
+      "slot": "07",
+      "event_key": "clb-2026-12-18",
+      "file": "live/clb-2026-12-18/07-20261219T025217Z.mp3",
+      "size": 347367,
+      "sha256": "8ad6582a09e8de54e4a16c67ef4d43aa8e44c877e0b85861967b32b0ff6a9106",
+      "created_at": "2026-12-19T02:52:17Z",
+      "final": false,
+      "example": false,
+      "duration": 14.446,
+      "text": "It's a sprint to the podium! Last I checked, \"Jingle All the Way with the McKlimBirds\" is way out front with eleven squares. Third place still up for grabs. Pending North Pole review... [excited] and the heat is ON! Music, quick!"
     }
   ],
   "clips": [
