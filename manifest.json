@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T03:17:25Z",
+  "updated": "2026-12-19T03:26:34Z",
   "event_key": "clb-2026-12-18",
   "final": false,
   "live": [
@@ -110,6 +110,18 @@
       "example": false,
       "duration": 11.886,
       "text": "Let's check our leaderboard! \"Jingle All the Way with the McKlimBirds\" is two squares from bingo! Third place still up for grabs! Cards up... [nervous] do NOT blink! Jingle UP!"
+    },
+    {
+      "slot": "13",
+      "event_key": "clb-2026-12-18",
+      "file": "live/clb-2026-12-18/13-20261219T032634Z.mp3",
+      "size": 270253,
+      "sha256": "ae3e94d4939eefadead5cad509f43400b269bdd1131883a9e1490574ac1016f2",
+      "created_at": "2026-12-19T03:26:34Z",
+      "final": false,
+      "example": false,
+      "duration": 11.233,
+      "text": "CODE RED! \"Jingle All the Way with the McKlimBirds\" needs just one square! Third place still up for grabs! [nervous] Is it as tense out there as it is in here? Jingle UP!"
     }
   ],
   "clips": [
