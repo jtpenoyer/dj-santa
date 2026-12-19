@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19T02:30:05Z",
+  "updated": "2026-12-19T02:43:51Z",
   "event_key": "clb-2026-12-18",
   "final": false,
   "live": [
@@ -38,6 +38,18 @@
       "example": false,
       "duration": 15.647,
       "text": "Let's check our leaderboard! Last I checked, \"Jingle All the Way with the McKlimBirds\" and \"Rieses hap hap happiest bingo crew\" are tied at seven squares. They're hitched up like reindeer... [mischievously] Even Rudolph can't see who's winning. Jingle UP!"
+    },
+    {
+      "slot": "next",
+      "event_key": "clb-2026-12-18",
+      "file": "live/clb-2026-12-18/next-20261219T024351Z.mp3",
+      "size": 185616,
+      "sha256": "e488d9e8cbea9f6fc48dfec8b712099a4fad8e537dff088528807d33299d542d",
+      "created_at": "2026-12-19T02:43:51Z",
+      "final": false,
+      "example": false,
+      "duration": 7.706,
+      "text": "[excited] We have a BINGO! Last I checked, first place goes to... \"Rieses hap hap happiest bingo crew\"!"
     }
   ],
   "clips": [
