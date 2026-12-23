@@ -1263,6 +1263,7 @@ function Read-RunOfShow {
     $script:EncoreDone = $false
     $script:LastSongSeen = $false      # the last song (Hosanna) has been playing
     $script:LastSongAbsentSince = $null # when the browser media session vanished after Hosanna
+    $script:TimelineRejectedKey = ''   # last song key whose bogus media timeline was logged
     # Paced jumps (Jeff pt408u): run-of-show "skip_jumps"; defaults when the section is missing.
     $sj = Get-Prop $ros 'skip_jumps' $null
     $maxAdv = [int](Get-Prop $sj 'max_confirmed_advances' 60)
@@ -1756,7 +1757,19 @@ function Format-Sec { param([double]$S) $m = [Math]::Floor($S / 60.0); return ("
 function Update-TrackClock {
     # Keeps played seconds for the current song, counted from its detected start.
     param($Snap, [bool]$Boundary, [DateTime]$Now)
-    if (-not $Snap.Key) { return }
+    if (-not $Snap.Key) {
+        # Chrome/Apple Music can tear the media session down at the end of the playlist.
+        # Keep the last-song duration clock moving so the encore timer can still fire.
+        if ($null -ne $script:Track -and $script:ClosingDone -and $script:LastSongSeen -and -not $script:EncoreDone) {
+            $t = $script:Track
+            $dt = ($Now - $t.LastAt).TotalSeconds
+            $t.LastAt = $Now
+            if ($dt -lt 0) { $dt = 0 }
+            if ($dt -gt 5) { $dt = 5 }
+            $t.PlayedSec = [double]$t.PlayedSec + $dt
+        }
+        return
+    }
     $ps = $script:PostSpot
     $script:PostSpot = $null
     $newTrack = ($Boundary -or $null -eq $script:Track -or $Snap.Key -ne $script:Track.Key)
@@ -4681,11 +4694,58 @@ function Invoke-Encore {
 }
 
 function Get-SongPlayedSec {
-    # Seconds played of the current song: the media timeline position when the session reports one, else the track clock.
+    # Seconds played of the current song. Prefer the local track clock. A Windows media timeline is used only
+    # when it looks like this song's own position: Apple Music web has reported playlist-level cumulative
+    # values (hundreds of seconds into a song that just started), which must not fire mid-song cues.
     param($Snap)
-    if ($null -ne $Snap -and $Snap.HasTimeline -and [double]$Snap.PositionSec -ge 0) { return [double]$Snap.PositionSec }
-    if ($null -ne $script:Track -and $null -ne $Snap -and $script:Track.Key -eq $Snap.Key) { return [double]$script:Track.PlayedSec }
-    return -1.0
+    $clock = -1.0
+    $dur = $null
+    $clockValid = $false
+    if ($null -ne $script:Track -and $null -ne $Snap -and $Snap.Key -and $script:Track.Key -eq $Snap.Key) {
+        $clock = [double]$script:Track.PlayedSec
+        $clockValid = [bool]$script:Track.Valid
+        if ($null -ne $script:Track.Duration) { $dur = [double]$script:Track.Duration }
+    }
+    if ($null -eq $dur -and $null -ne $Snap -and $Snap.Title) {
+        $entry = Get-TrackDuration -Title ([string]$Snap.Title) -Artist ([string]$Snap.Artist)
+        if ($null -ne $entry) { $dur = [double]$entry.Seconds }
+    }
+    if ($null -ne $Snap -and $Snap.HasTimeline -and [double]$Snap.PositionSec -ge 0) {
+        $pos = [double]$Snap.PositionSec
+        $ok = $true
+        $slack = 8.0
+        if ($null -ne $dur -and $pos -gt ($dur + $slack)) { $ok = $false }
+        if ($clockValid -and $clock -ge 0 -and [Math]::Abs($pos - $clock) -gt $slack) { $ok = $false }
+        if ($ok) { return $pos }
+        if ($Snap.Key -and $script:TimelineRejectedKey -ne [string]$Snap.Key) {
+            $script:TimelineRejectedKey = [string]$Snap.Key
+            Write-DjLog ("  song clock: ignoring media timeline {0:n1}s (track clock {1:n1}s, length {2}); using the track clock." -f $pos, $clock, $(if ($null -ne $dur) { ('{0:n1}s' -f $dur) } else { 'unknown' }))
+        }
+    }
+    return $clock
+}
+
+function Test-TrackIsLastSong {
+    if ($null -eq $script:Track -or -not $script:Track.Title) { return $false }
+    $fake = @{ Title = [string]$script:Track.Title; Artist = [string]$script:Track.Artist; Key = [string]$script:Track.Key }
+    return (Test-SnapSongIs $fake $script:Awards.LastTitle $script:Awards.LastArtist)
+}
+
+function Get-LastSongDurationSec {
+    if ($null -ne $script:Track -and $null -ne $script:Track.Duration) { return [double]$script:Track.Duration }
+    $entry = Get-TrackDuration -Title $script:Awards.LastTitle -Artist $script:Awards.LastArtist
+    if ($null -ne $entry) { return [double]$entry.Seconds }
+    return $null
+}
+
+function Test-LastSongDurationDue {
+    # Primary encore trigger: duration-table timer on the last song, with a short lead so a clock that
+    # froze a fraction of a second before the table length (Dec 18: 330.0s of 330.373s) still fires.
+    param([double]$LeadSec = 0.5)
+    if (-not $script:LastSongSeen -or -not (Test-TrackIsLastSong)) { return $false }
+    $dur = Get-LastSongDurationSec
+    if ($null -eq $dur -or $null -eq $script:Track) { return $false }
+    return ([double]$script:Track.PlayedSec -ge ([double]$dur - $LeadSec))
 }
 
 function Step-Awards {
@@ -4697,8 +4757,9 @@ function Step-Awards {
     Write-LateFinalNote
     $a = $script:Awards
     if ($script:AwardsJumpPending) { Invoke-AwardsJump; return $true }
-    if ($null -eq $Snap -or -not $Snap.Key) { return $true }
+    $sessionGone = ($null -eq $Snap -or -not $Snap.Present -or -not $Snap.Key)
     if (-not $script:ClosingDone) {
+        if ($sessionGone) { return $true }
         $onCue = (Test-SnapSongIs $Snap $a.CueTitle $a.CueArtist)
         if ($onCue) {
             if (-not $script:SantaBabySeen) {
@@ -4724,16 +4785,33 @@ function Step-Awards {
         return $true
     }
     if (-not $script:EncoreDone) {
-        if (Test-SnapSongIs $Snap $a.LastTitle $a.LastArtist) {
+        if (-not $sessionGone -and (Test-SnapSongIs $Snap $a.LastTitle $a.LastArtist)) {
             $script:LastSongAbsentSince = $null
             if ($Snap.Status -eq 'Playing') { $script:LastSongSeen = $true }
-            elseif ($script:LastSongSeen) { Invoke-Encore; return $true }
-        } elseif ($script:LastSongSeen -and $Boundary) {
+        }
+        if ($script:LastSongSeen -and (Test-TrackIsLastSong)) {
+            $durLeft = Get-LastSongDurationSec
+            if ($null -ne $durLeft -and $null -ne $script:Track) {
+                $left = [double]$durLeft - [double]$script:Track.PlayedSec
+                if ($left -le 8.0) { $script:FineWait = $true }
+            }
+        }
+        # Primary: duration-table timer on Hosanna, same family as the other duration-timed spots.
+        if (Test-LastSongDurationDue) {
+            $durNow = Get-LastSongDurationSec
+            Write-DjLog ("ENCORE: duration table {0:n1}s of {1:n1}s on {2}; firing encore." -f [double]$script:Track.PlayedSec, [double]$durNow, $a.LastTitle)
+            Invoke-Encore; return $true
+        }
+        # Fallbacks: last song paused, skipped to a later item, or the media session vanished / ended early.
+        if (-not $sessionGone -and (Test-SnapSongIs $Snap $a.LastTitle $a.LastArtist)) {
+            if ($script:LastSongSeen -and $Snap.Status -ne 'Playing') { Invoke-Encore; return $true }
+        } elseif (-not $sessionGone -and $script:LastSongSeen -and $Boundary) {
             $script:LastSongAbsentSince = $null
             Invoke-Encore; return $true
-        } elseif ($script:LastSongSeen -and -not $Snap.Present) {
+        } elseif ($script:LastSongSeen -and $sessionGone) {
             # Playlist ended after Hosanna: Chrome/Apple Music tears down the browser media session
             # completely instead of pausing. Require 2 s continuous absence so a brief blip cannot fire early.
+            # Reachable even when Snap.Key is empty (the Dec 18 vanished-session path).
             $now = Get-Date
             if ($null -eq $script:LastSongAbsentSince) {
                 $script:LastSongAbsentSince = $now
@@ -4742,7 +4820,7 @@ function Step-Awards {
                 Write-DjLog ("ENCORE: browser media session ended after {0}; firing encore." -f $a.LastTitle)
                 Invoke-Encore; return $true
             }
-        } else {
+        } elseif (-not $sessionGone) {
             $script:LastSongAbsentSince = $null
         }
     }

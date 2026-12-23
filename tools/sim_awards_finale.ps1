@@ -5,6 +5,7 @@
     awards songs -> Santa Baby 1:09: Santa chimney clip + chimney reaction (ducked) -> pause -> sincere sign-off -> advance to
     Josh Garrels Silent Night -> resume -> encore after Hosanna -> autopilot stops.
     Run: pwsh -NoProfile -File tools/sim_awards_finale.ps1 [-Encore] [-GoodbyeBed]   (-Encore swaps in a dummy encore; -GoodbyeBed adds a dummy goodbye bed)
+    Default run also covers Dec 18 reliability: bogus Santa Baby media timeline, vanished session after Hosanna, and Hosanna skipped/ended early.
 
 .DESCRIPTION
     Same harness as tools/sim_full_dryrun.ps1 (fake media session, volume, clip players and clock; no network, no credits), but it runs
@@ -34,8 +35,18 @@ param(
     [switch]$Live14,               # publish a live clip for board 14 (default: lead-in + stand-in)
     [double]$PollMs = 500,
     [double]$DetectLagSec = 0.6,
-    [double]$DurationErrorSec = 0.0
+    [double]$DurationErrorSec = 0.0,
+    [switch]$BogusSantaTimeline,  # Apple Music reports a playlist-level timeline (481.5 s at Santa Baby start)
+    [switch]$VanishAfterHosanna,  # media session disappears after Hosanna (empty key / Present = $false)
+    [switch]$SkipLastSong,        # Hosanna skipped / ended early
+    [switch]$ReliabilityChild     # internal: this process is a child reliability case
 )
+# Default invocation covers the Dec 18 reliability cases unless a child/plain flag is set.
+if (-not $ReliabilityChild -and -not $SkipLastSong) {
+    if (-not $PSBoundParameters.ContainsKey('BogusSantaTimeline')) { $BogusSantaTimeline = $true }
+    if (-not $PSBoundParameters.ContainsKey('VanishAfterHosanna')) { $VanishAfterHosanna = $true }
+}
+if ($SkipLastSong) { $VanishAfterHosanna = $true }
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoSrc = Split-Path -Parent $PSScriptRoot
@@ -158,6 +169,7 @@ $script:SongStartAt = @{}
 $script:NoLag = @{}
 $script:SongAudible = @{}; $script:Blips = @()
 $script:PendingSkipAt = $null
+$script:LastSongSkipped = $false
 $script:ExtraAudible = 0.0
 $script:BedUnderMusic = 0.0
 $script:Events = New-Object System.Collections.Generic.List[string]
@@ -189,7 +201,23 @@ function Sim-Advance([double]$sec) {
         }
         if ($script:MStatus -eq 'Playing') {
             $script:Pos += $dt
-            if ($script:Pos -ge $script:Playlist[$script:SongIx].L) {
+            if ($SkipLastSong -and -not $script:LastSongSkipped -and $script:Playlist[$script:SongIx].T -like 'Hosanna*' -and $script:Pos -ge 12.0) {
+                $script:LastSongSkipped = $true
+                $script:SongIx = $script:Playlist.Count - 1
+                $script:Pos = 0.0
+                $script:MStatus = 'Stopped'
+                $script:EndReachedAt = $script:Now
+                Ev '[music] Hosanna skipped/ended early; media session gone'
+            }
+            elseif ($VanishAfterHosanna -and $script:Playlist[$script:SongIx].T -like 'Hosanna*' -and $script:Pos -ge $script:Playlist[$script:SongIx].L) {
+                # Night model: Hosanna is last; Chrome/Apple Music tears the media session down instead of advancing.
+                $script:SongIx = $script:Playlist.Count - 1
+                $script:Pos = 0.0
+                $script:MStatus = 'Stopped'
+                $script:EndReachedAt = $script:Now
+                Ev '[music] playlist ended after Hosanna; media session gone'
+            }
+            elseif ($script:Pos -ge $script:Playlist[$script:SongIx].L) {
                 $script:SongIx++; $script:Pos = 0.0; Song-Started
                 if ($script:SongIx -ge ($script:Playlist.Count - 1)) { $script:EndReachedAt = $script:Now; Ev '[music] playlist ended after Hosanna' }
                 Ev ("[music] song starts: {0} -- {1}" -f $script:Playlist[$script:SongIx].T, $script:Playlist[$script:SongIx].A)
@@ -220,11 +248,21 @@ function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) Sim-Adva
 function Get-SessionSnapshot {
     Sim-Advance ($StepCostMs / 1000.0)
     $ix = $script:SongIx
+    $playlistEnded = ($ix -ge ($script:Playlist.Count - 1)) -or $script:LastSongSkipped
+    if (($VanishAfterHosanna -or $SkipLastSong) -and $playlistEnded) {
+        return @{ Present = $false; Status = 'None'; Title = ''; Artist = ''; Key = ''; HasTimeline = $false; PositionSec = -1.0; EndSec = -1.0; Info = $null }
+    }
     # The media session shows the NEW title only DetectLagSec after the audio changed (never during a pause).
     if ($ix -gt 0 -and $script:Pos -lt $DetectLagSec -and $script:MStatus -eq 'Playing' -and $script:SongStartAt.ContainsKey($ix) -and -not $script:NoLag.ContainsKey($ix)) { $ix = $ix - 1 }
     $s = $script:Playlist[$ix]
     $hasTl = $false; $pos = -1.0; $endS = -1.0
     if ($Timeline -ne 'none') { $hasTl = $true; $endS = $s.L; if ($Timeline -eq 'good') { $pos = if ($ix -eq $script:SongIx) { $script:Pos } else { $s.L } } else { $pos = 0.5 } }
+    if ($BogusSantaTimeline -and $s.T -like 'Santa Baby*') {
+        # Dec 18: Windows media timeline reported playlist-level cumulative values (481.5 s at Santa Baby start).
+        $hasTl = $true
+        $endS = 1800.0
+        $pos = 481.5 + $(if ($ix -eq $script:SongIx) { [double]$script:Pos } else { 0.0 })
+    }
     return @{ Present = $true; Status = $script:MStatus; Title = $s.T; Artist = $s.A; Key = ("{0}|{1}" -f $s.T, $s.A); HasTimeline = $hasTl; PositionSec = $pos; EndSec = $endS; Info = $null }
 }
 function Get-BrowserMediaSession { return New-Object psobject -Property @{ AppId = 'chrome'; Status = $script:MStatus } }
@@ -498,6 +536,11 @@ else {
         $cueLog = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'SANTA CUE: ([0-9.]+) s into Santa Baby' })
         if ($cueLog.Count -lt 1) { $fail += 'no Santa cue trigger logged' }
         else { [void]($cueLog[0] -match 'SANTA CUE: ([0-9.]+) s into'); $ct = [double]$Matches[1]; "  Santa cue triggered at {0:n1} s into Santa Baby (want 69)" -f $ct; if ($ct -lt 69.0 -or $ct -gt 69.6) { $fail += ("Santa cue triggered at {0:n1} s, want 69 s" -f $ct) } }
+        if ($BogusSantaTimeline) {
+            $rej = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'ignoring media timeline' })
+            if ($rej.Count -lt 1) { $fail += 'bogus Santa Baby timeline was not rejected' }
+            if ($santa.Count -eq 1 -and [double]$santa[0].Pos -lt 68.5) { $fail += ("Santa cue fired early at {0:n1} s with a bogus playlist-level timeline" -f $santa[0].Pos) }
+        }
     }
     if ($react.Count -eq 1 -and $santa.Count -eq 1) {
         $se = @($script:Voice | Where-Object { $_.Kind -eq 'end' -and $_.Name -eq 'santa-chimney.mp3' })
@@ -598,6 +641,15 @@ else {
         elseif ($starts.Count -gt 0 -and $starts[-1].Name -ne $enc[0].Name) { $fail += 'encore was not the last voice' }
     }
     "  encore voices: " + $(if ($enc.Count) { ($enc | ForEach-Object { $_.Name }) -join ', ' } else { '(none)' })
+    $encLog = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'ENCORE:' })
+    if ($VanishAfterHosanna -and -not $SkipLastSong) {
+        if (-not ($encLog | Where-Object { $_ -match 'duration table' })) { $fail += 'encore did not fire via the Hosanna duration-table timer after the media session vanished' }
+        if (@($encLog | Where-Object { $_ -match 'playing the encore|no encore clip' }).Count -gt 1) { $fail += 'encore fired more than once after the media session vanished' }
+    }
+    if ($SkipLastSong) {
+        if (-not ($encLog | Where-Object { $_ -match 'media session ended|duration table|Hosanna ended' })) { $fail += 'encore fallback did not fire after Hosanna was skipped/ended early' }
+        if ($enc.Count -ne 1) { $fail += "skip/early-end encore played $($enc.Count) times (want 1)" }
+    }
 }
 $lg = @(Get-Content "$work/logs/sim.log" -ErrorAction SilentlyContinue)
 $lg | Where-Object { $_ -match 'AWARDS|CLOSING|ENCORE|GAME OVER|bingo splice|Encore done' } | ForEach-Object { '  log: ' + ($_ -replace '^\S+ \S+ ', '') }
@@ -663,4 +715,20 @@ if ($enS) {
     "  update bed starts: {0} total; near the encore: {1}; goodbye bed starts: {2}" -f $ubPlays.Count, $ubEnc.Count, $gbPlays.Count
 }
 if ($script:Violations.Count -gt 0) { $fail += 'bed/music overlap' }
-if ($fail.Count) { "AWARDS/FINALE: FAIL - " + ($fail -join '; '); exit 1 } else { "AWARDS/FINALE: PASS"; exit 0 }
+if ($fail.Count) { "AWARDS/FINALE: FAIL - " + ($fail -join '; '); exit 1 }
+"AWARDS/FINALE: PASS"
+if (-not $ReliabilityChild -and -not $SkipLastSong) {
+    "RELIABILITY: running Hosanna skip/early-end fallback case"
+    $childArgs = @('-NoProfile', '-File', $PSCommandPath, '-SkipLastSong', '-ReliabilityChild', '-Case', $Case)
+    if ($DryRunList) { $childArgs += '-DryRunList' }
+    if ($Encore) { $childArgs += '-Encore' }
+    if ($GoodbyeBed) { $childArgs += '-GoodbyeBed' }
+    if ($NoTails) { $childArgs += '-NoTails' }
+    if ($Live14) { $childArgs += '-Live14' }
+    if ($NoBreakIn) { $childArgs += '-NoBreakIn' }
+    $pwshExe = (Get-Process -Id $PID).Path
+    & $pwshExe @childArgs
+    if ($LASTEXITCODE -ne 0) { "AWARDS/FINALE: FAIL - skip/early-end reliability case"; exit 1 }
+    "RELIABILITY: PASS (bogus Santa Baby timeline, vanished session after Hosanna, skip/early-end fallback)"
+}
+exit 0
